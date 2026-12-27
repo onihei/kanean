@@ -167,6 +167,8 @@ export interface GeneralLedger {
   accountName: string
   normalBalance: Side
   openingBalance: Yen
+  /** 開始残高のある補助科目の名前。補助科目を付けずに入れた分は null。 */
+  openingSubs: (string | null)[]
   rows: LedgerRow[]
   closingBalance: Yen
 }
@@ -249,6 +251,8 @@ export interface DepartmentMatrixRow {
   accountName: string
   reportType: ReportType
   section: string
+  /** 区分の合計から差し引く科目。 */
+  contra: boolean
   /** 差し引く科目（減価償却累計額・売上値引など）は負。 */
   byDept: Yen[]
   total: Yen

@@ -103,7 +103,7 @@ function Trend({ trend, view, figures }: { trend: MonthlyTrend; view: View; figu
       width,
     })),
     ...(isPl && figures === 'amount'
-      ? [{ label: '合計', kind: 'money' as const, width: 58, stay: true }]
+      ? [{ label: '合計', kind: 'money' as const, width: 66, stay: true }]
       : []),
   ]
   /** 押した列の月の元帳を開く。期首と合計は、年の全体。 */
@@ -130,11 +130,7 @@ function Trend({ trend, view, figures }: { trend: MonthlyTrend; view: View; figu
       <div className="screen-only">
         <Panel
           title={title}
-          note={
-            line
-              ? undefined
-              : '表の科目を選ぶとその科目のグラフに、数字を押すとその月の元帳になります'
-          }
+          note={line ? undefined : '科目を押すとグラフが変わり、数字を押すとその月の元帳が開きます'}
           actions={
             line && (
               <>

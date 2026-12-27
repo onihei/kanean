@@ -65,7 +65,7 @@ export function AccountsSection() {
   return (
     <Section
       title="勘定科目"
-      lead="行を押すと、ふだん使う税区分や補助科目を決められます。"
+      lead="行を押すと、ふだんの税区分や補助科目を決められます。"
       actions={
         <button type="button" className="btn btn-primary" onClick={() => setAdding(true)}>
           <Icon name="plus" />
@@ -98,7 +98,11 @@ function Accounts({ chart }: { chart: Chart }) {
     () => new Map(chart.taxCategories.map((t) => [t.id, shortTaxLabel(t.label)])),
     [chart.taxCategories],
   )
-  const outside = taxIdOf(chart, 'OUT')
+  /** ふだんの税区分。お金や資産の科目は、対象外に決まっているので書かない。 */
+  const taxOf = (a: Account) => {
+    const label = a.defaultTaxCategoryId === null ? '対象外' : taxLabels.get(a.defaultTaxCategoryId)
+    return label === '対象外' && a.reportType !== 'PL' ? '' : label
+  }
   const hit = matcher(q)
   const shown = chart.accounts.filter(
     (a) =>
@@ -127,7 +131,7 @@ function Accounts({ chart }: { chart: Chart }) {
         <Seg label="科目の種類" value={kind} options={KINDS} onChange={setKind} />
       </ListBar>
       {shown.length === 0 ? (
-        <Empty icon="ledger" title="当てはまる科目はありません" />
+        <Empty icon="ledger" title="条件に合う科目はありません" />
       ) : (
         <div className="tbl-wrap sticky-head">
           <table className="tbl fixed">
@@ -140,7 +144,7 @@ function Accounts({ chart }: { chart: Chart }) {
             <thead>
               <tr>
                 <th>科目</th>
-                <th>既定の税区分</th>
+                <th>ふだんの税区分</th>
                 <th>補助科目</th>
                 <th className="num">明細の数</th>
               </tr>
@@ -164,11 +168,7 @@ function Accounts({ chart }: { chart: Chart }) {
                             {a.name}
                           </button>
                         </td>
-                        <td>
-                          {a.defaultTaxCategoryId !== null && a.defaultTaxCategoryId !== outside
-                            ? taxLabels.get(a.defaultTaxCategoryId)
-                            : a.reportType === 'PL' && <span className="muted">対象外</span>}
-                        </td>
+                        <td className={taxOf(a) === '対象外' ? 'muted' : undefined}>{taxOf(a)}</td>
                         <td className="sub" title={subs.map((s) => s.name).join('、')}>
                           {subs.map((s) => s.name).join('、')}
                         </td>
@@ -237,7 +237,7 @@ function AccountDrawer({
               void setUsed(a.name, !a.isActive, (active) => api.setAccountActive(a.id, active))
             }
           >
-            {a.isActive ? 'この科目を使わない' : 'この科目を使う'}
+            {a.isActive ? 'この科目を使わない' : 'この科目をまた使う'}
           </button>
         </>
       }
@@ -263,7 +263,7 @@ function AccountDrawer({
               return searchKey.trim()
             }}
           />
-          <Field label="既定の税区分" hint="仕訳でこの科目を選ぶと、最初にこれが入ります">
+          <Field label="ふだんの税区分" hint="仕訳でこの科目を選ぶと、最初にこれが入ります">
             <TaxCategorySelect
               date={today}
               account={{ accountId: a.id, subAccountId: null }}
@@ -326,7 +326,7 @@ function SubAccounts({
           <thead>
             <tr>
               <th>名前</th>
-              <th>既定の税区分</th>
+              <th>ふだんの税区分</th>
               <th aria-label="操作" />
             </tr>
           </thead>
@@ -372,7 +372,7 @@ function SubAccounts({
                           }),
                       },
                       {
-                        label: s.isActive ? 'この補助科目を使わない' : 'この補助科目を使う',
+                        label: s.isActive ? 'この補助科目を使わない' : 'この補助科目をまた使う',
                         onSelect: () =>
                           void setUsed(s.name, !s.isActive, (active) =>
                             api.setSubAccountActive(s.id, active),
@@ -449,14 +449,14 @@ function AddAccount({ chart, onClose }: { chart: Chart; onClose: () => void }) {
           <input
             data-autofocus
             value={name}
-            placeholder="例 新聞図書費"
+            placeholder="例 教材費"
             onChange={(e) => setName(e.target.value)}
           />
         </Field>
         <Field label="読み" hint="科目を探すときに使います">
           <input
             value={searchKey}
-            placeholder="しんぶんとしょひ"
+            placeholder="例 きょうざいひ"
             onChange={(e) => setSearchKey(e.target.value)}
           />
         </Field>
@@ -475,7 +475,7 @@ function AddAccount({ chart, onClose }: { chart: Chart; onClose: () => void }) {
             onChange={setItemId}
           />
         </Field>
-        <Field label="既定の税区分">
+        <Field label="ふだんの税区分">
           <TaxCategorySelect date={todayIso()} value={taxId} onChange={setTaxId} />
         </Field>
       </form>

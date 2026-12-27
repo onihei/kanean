@@ -4,6 +4,7 @@ import { App } from './App.js'
 import { drawsWindowBar } from './lib/shell.js'
 import { finishWriting, leaveScreen } from './lib/unsaved.js'
 import { normalizeLegacyTabParam } from './nav/route.js'
+import { trackScroll } from './nav/scroll.js'
 import { ignoreStrayClicks } from './ui/clicks.js'
 import './styles/app.css'
 
@@ -14,6 +15,7 @@ if (drawsWindowBar) document.documentElement.dataset.window = 'mac'
 window.finishWriting = finishWriting
 window.leaveScreen = leaveScreen
 ignoreStrayClicks()
+trackScroll()
 
 const root = document.getElementById('root')
 if (!root) throw new Error('#root not found')

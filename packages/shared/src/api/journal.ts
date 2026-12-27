@@ -40,6 +40,8 @@ export interface EntryView {
   creditTotal: number
   /** 添付している証憑の数。 */
   attachmentCount: number
+  /** 請求書の入金の仕訳。直すのは請求書の画面から。 */
+  payment: boolean
   lines: EntryLineView[]
 }
 
@@ -127,11 +129,13 @@ export interface AccountPick {
   subAccountId: number | null
 }
 
-/** POST /api/entries/bulk-edit。選んだ仕訳の、科目か取引先をまとめて変える。 */
+/** POST /api/entries/bulk-edit。選んだ仕訳の、科目・税区分・取引先・部門をまとめて変える。 */
 export interface BulkEditInput {
   ids: number[]
   /** from の行を to の科目にする。 */
   account?: { from: AccountPick; to: AccountPick }
+  /** from の税区分の行を to にする。null は税区分の無い行。 */
+  tax?: { from: number | null; to: number }
   /** 仕訳のすべての行に付ける取引先。null なら外す。 */
   counterpartyId?: number | null
   /** 仕訳のすべての行に付ける部門。null なら外す。 */
@@ -254,7 +258,8 @@ export interface DraftView {
 /** 確認待ちの仕訳の件数。開いている年度の合計と、年度ごとの内訳。 */
 export interface DraftCount {
   count: number
-  years: { year: number; count: number }[]
+  /** typed は、そのうち取込明細から来ていないもの（手で入力した仕訳など）。 */
+  years: { year: number; count: number; typed: number }[]
 }
 
 export interface ListDraftsOpts {

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   api,
   type BookedInputKey,
@@ -39,10 +39,18 @@ const guide = (year: number): Record<DeductionKey, string> => ({
 /** 確定申告書の所得控除。欄を開いて、証明書や領収書の額を入れると控除額を計算する。 */
 export function Deductions({ report }: { report: IncomeTaxReturn }) {
   const [open, setOpen] = useState<DeductionKey | null>(null)
+  // 窓の下のほうの行を開いたら、中身が見えるところまで送る（画面の外に開くと、何も起きなかったように見える）。
+  const list = useRef<HTMLUListElement>(null)
+  useEffect(() => {
+    if (open)
+      void list.current
+        ?.querySelector('li.open')
+        ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+  }, [open])
   // 「その他」は様式に欄が無い。以前の入力が残っているときだけ出す。
   const boxes = report.deductions.filter((d) => d.key !== 'other' || d.amount > 0)
   return (
-    <ul className="deductions">
+    <ul className="deductions" ref={list}>
       {boxes.map((d) => {
         const paid = report.payments.filter((p) => p.box === d.key)
         const slips = d.key === 'socialInsurance' ? report.salary.socialInsurance : 0
@@ -226,7 +234,7 @@ function CalculatedSheet({
       )}
       {Worksheet && !disabled && (
         <button type="button" className="btn-link small" onClick={() => setDirect(!direct)}>
-          {direct ? '払った額や人数から計算する' : '控除額が分かっているので、そのまま入れる'}
+          {direct ? '払った額や人数から計算する' : '控除額をそのまま入れる'}
         </button>
       )}
     </div>

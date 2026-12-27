@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { api, type Rule } from '../../api.js'
 import { matcher, searchTarget } from '../../lib/kana.js'
-import { useMasters } from '../../lib/masters.js'
+import { findIn, useMasters } from '../../lib/masters.js'
 import { useKept, useQuery } from '../../lib/query.js'
 import { describeRule } from '../../lib/rules.js'
 import { TextCol } from '../../ui/cols.js'
@@ -60,9 +60,8 @@ function Rules({ list, onOpen }: { list: readonly Rule[]; onOpen: (rule: Rule) =
   const rules =
     order?.from === list ? order.ids.flatMap((id) => list.find((r) => r.id === id) ?? []) : list
   const name = {
-    account: (r: Rule) =>
-      masters.accounts.find((a) => a.id === r.resultAccountId)?.name ?? '使わない科目',
-    sub: (r: Rule) => masters.subAccounts.find((s) => s.id === r.resultSubAccountId)?.name ?? null,
+    account: (r: Rule) => findIn(masters, 'accounts', r.resultAccountId)?.name ?? '使わない科目',
+    sub: (r: Rule) => findIn(masters, 'subAccounts', r.resultSubAccountId)?.name ?? null,
     tax: (r: Rule) => masters.taxCategories.find((t) => t.id === r.resultTaxCategoryId)?.label,
     source: (r: Rule) => masters.subAccounts.find((s) => s.linkedAccountRef === r.accountRef)?.name,
   }
@@ -89,7 +88,7 @@ function Rules({ list, onOpen }: { list: readonly Rule[]; onOpen: (rule: Rule) =
   }
   const setActive = async (rule: Rule, on: boolean) => {
     if (!(await attempt(() => api.setRuleActive(rule.id, on)))) return
-    toast(on ? 'ルールをまた使います' : 'ルールを止めました', {
+    toast(on ? 'ルールをまた使えるようにしました' : 'ルールを使わないことにしました', {
       label: '元に戻す',
       key: 'used',
       onSelect: () => void attempt(() => api.setRuleActive(rule.id, !on)),
@@ -110,7 +109,7 @@ function Rules({ list, onOpen }: { list: readonly Rule[]; onOpen: (rule: Rule) =
         </div>
       )}
       {shown.length === 0 ? (
-        <Empty icon="list" title="当てはまるルールはありません" />
+        <Empty icon="list" title="条件に合うルールはありません" />
       ) : (
         <div className="tbl-wrap sticky-head">
           <table className="tbl fixed rules">
@@ -159,7 +158,7 @@ function Rules({ list, onOpen }: { list: readonly Rule[]; onOpen: (rule: Rule) =
                             {text}
                           </span>
                         ))}
-                        {!r.isActive && <span className="badge">止めています</span>}
+                        {!r.isActive && <span className="badge">使わない</span>}
                         {r.memo && <span className="muted ellipsis yields">{r.memo}</span>}
                       </span>
                     </td>
@@ -216,7 +215,7 @@ function Rules({ list, onOpen }: { list: readonly Rule[]; onOpen: (rule: Rule) =
                             onSelect: () => moveTo(r, 0),
                           },
                           {
-                            label: r.isActive ? 'このルールを止める' : 'このルールをまた使う',
+                            label: r.isActive ? 'このルールを使わない' : 'このルールをまた使う',
                             onSelect: () => void setActive(r, !r.isActive),
                           },
                           {

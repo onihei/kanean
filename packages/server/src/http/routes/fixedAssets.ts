@@ -67,6 +67,21 @@ export function fixedAssetsRoutes(router: DbRouter): Hono<{ Variables: BookVaria
     >(c)
     return c.json({ id: createFixedAsset(dbOf(c), input, { purchase, bookIntake }) }, 201)
   })
+  // 選んだ年度の償却を仕訳に入れる（入っていれば入れ替える）・取り消す。/:id より先に置く（あとに置くと、id とみなされて届かない）。
+  app.post('/fixed-assets/post-depreciation', async (c) => {
+    const { outside } =
+      ((await c.req.json().catch(() => null)) as { outside?: OutsideChoice } | null) ?? {}
+    if (outside !== undefined && outside !== 'replace' && outside !== 'keep')
+      throw new DomainError('outside は replace か keep で指定してください')
+    const { db, fyId } = requireOpenYear(c)
+    return c.json({ result: postDepreciation(db, fyId, outside) })
+  })
+  app.delete('/fixed-assets/post-depreciation', (c) => {
+    const { db, fyId } = requireOpenYear(c)
+    cancelDepreciation(db, fyId)
+    return c.json({ ok: true })
+  })
+
   app.put('/fixed-assets/:id', async (c) => {
     updateFixedAsset(dbOf(c), idOf(c), await bodyOf<FixedAssetInput>(c))
     return c.json({ ok: true })
@@ -84,21 +99,6 @@ export function fixedAssetsRoutes(router: DbRouter): Hono<{ Variables: BookVaria
   })
   app.put('/fixed-assets/:id/purchase', async (c) => {
     linkPurchase(dbOf(c), idOf(c), await bodyOf<AssetPurchase>(c))
-    return c.json({ ok: true })
-  })
-
-  // 選んだ年度の償却を仕訳に入れる（入っていれば入れ替える）・取り消す。
-  app.post('/fixed-assets/post-depreciation', async (c) => {
-    const { outside } =
-      ((await c.req.json().catch(() => null)) as { outside?: OutsideChoice } | null) ?? {}
-    if (outside !== undefined && outside !== 'replace' && outside !== 'keep')
-      throw new DomainError('outside は replace か keep で指定してください')
-    const { db, fyId } = requireOpenYear(c)
-    return c.json({ result: postDepreciation(db, fyId, outside) })
-  })
-  app.delete('/fixed-assets/post-depreciation', (c) => {
-    const { db, fyId } = requireOpenYear(c)
-    cancelDepreciation(db, fyId)
     return c.json({ ok: true })
   })
 

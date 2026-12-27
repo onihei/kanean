@@ -18,7 +18,7 @@ import { lineTaxResolver } from './lineTax.js'
  */
 export function bulkEdit(
   db: DataDb,
-  { ids, account, counterpartyId, departmentId, note }: BulkEditInput,
+  { ids, account, tax, counterpartyId, departmentId, note }: BulkEditInput,
 ): BulkEditResult {
   /** すべての行に付けるもの。 */
   const mark = {
@@ -26,7 +26,7 @@ export function bulkEdit(
     ...(departmentId !== undefined && { departmentId }),
   }
   const marks = Object.entries(mark) as [keyof typeof mark, number | null][]
-  if (!account && marks.length === 0) throw new Error('変える内容を選んでください')
+  if (!account && !tax && marks.length === 0) throw new Error('変える内容を選んでください')
   if (ids.length > BULK_EDIT_LIMIT)
     throw new Error(`まとめて直せるのは、1回に${BULK_EDIT_LIMIT.toLocaleString()}件までです`)
   const taxOf = lineTaxResolver(db)
@@ -34,7 +34,9 @@ export function bulkEdit(
     requireStandalone(db, entryId)
     const { entryDate, description, memo, slipNo, lines } = getEntry(db, entryId)
     const hit = (l: EntryLineView) => account !== undefined && isAccount(l, account.from)
-    if (!lines.some((l) => hit(l) || marks.some(([key, id]) => l[key] !== id))) return null
+    const taxed = (l: EntryLineView) => tax !== undefined && l.taxCategoryId === tax.from
+    if (!lines.some((l) => hit(l) || taxed(l) || marks.some(([key, id]) => l[key] !== id)))
+      return null
     return {
       entryDate,
       description,
@@ -42,7 +44,8 @@ export function bulkEdit(
       slipNo,
       note,
       lines: lines.map((l) => {
-        const line = { ...l, ...mark }
+        // 税額は、新しい税区分で計算し直す。
+        const line = { ...l, ...mark, ...(taxed(l) && { taxCategoryId: tax!.to, taxAmount: null }) }
         if (!hit(l)) return line
         // 前の科目の既定の税区分だった行は、新しい科目の既定にする。自分で選んだ税区分は変えない。
         const usual =

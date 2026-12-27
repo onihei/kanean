@@ -230,12 +230,12 @@ const SIDE_LABEL: Record<Side, string> = { debit: '借方', credit: '貸方' }
 /** 登録できない理由。無ければ null。 */
 export function draftProblem(draft: EntryDraft): string | null {
   const used = usedSides(draft)
-  if (used.length === 0) return '科目と金額を入力してください'
-  if (!draft.entryDate) return '日付を入力してください'
+  if (used.length === 0) return '科目と金額を入れてください'
+  if (!draft.entryDate) return '日付を入れてください'
   for (const { side, row, value } of used) {
     const at = draft.rows.length > 1 ? `${row + 1}行目の${SIDE_LABEL[side]}` : SIDE_LABEL[side]
     if (!value.account) return `${at}の科目を選んでください`
-    if (!value.amount) return `${at}の金額を入力してください`
+    if (!value.amount) return `${at}の金額を入れてください`
   }
   const { debit, credit } = draftTotals(draft)
   if (debit !== credit) return `借方と貸方が${yenText(Math.abs(debit - credit))}円合っていません`

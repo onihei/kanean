@@ -39,17 +39,21 @@ export function trialBalanceCsv(tb: TrialBalance, subs = false): string {
     sub: string,
     amounts: readonly CsvValue[],
   ): CsvValue[] => [section, account, ...(subs ? [sub] : []), ...amounts]
-  const amounts = (r: { opening: number; debit: number; credit: number; balance: number }) => [
-    amt(r.opening),
-    amt(r.debit),
-    amt(r.credit),
-    r.balance,
-  ]
+  // 減価償却累計額のように差し引く科目の残高は、画面と同じくマイナスにする（列を足せば、合計と合う）。
+  const amounts = (
+    r: { opening: number; debit: number; credit: number; balance: number },
+    contra: boolean,
+  ) => {
+    const sign = contra ? -1 : 1
+    return [amt(sign * r.opening), amt(r.debit), amt(r.credit), sign * r.balance || 0]
+  }
   return toCsv([
     line('区分', '勘定科目', '補助科目', ['期首残高', '借方', '貸方', '残高']),
     ...tb.rows.flatMap((r) => [
-      line(r.section, r.accountName, '', amounts(r)),
-      ...(subs ? r.subs.map((s) => line(r.section, r.accountName, s.name, amounts(s))) : []),
+      line(r.section, r.accountName, '', amounts(r, r.contra)),
+      ...(subs
+        ? r.subs.map((s) => line(r.section, r.accountName, s.name, amounts(s, r.contra)))
+        : []),
     ]),
     line('合計', '', '', ['', tb.totalDebit, tb.totalCredit, '']),
   ])

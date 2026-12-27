@@ -1,17 +1,29 @@
 import { useEffect, useRef, useState } from 'react'
-import { api, type AcquisitionJob, type CsvImportResult, type LinkedService } from '../../api.js'
+import type { BalanceBreak } from '@kanean/shared'
+import {
+  api,
+  ApiError,
+  type AcquisitionJob,
+  type CsvImportResult,
+  type CsvLayout,
+  type FiscalYearView,
+  type LinkedService,
+} from '../../api.js'
 import { isRunning, type Acquisition } from '../../lib/acquisition.js'
-import { slashDate } from '../../lib/date.js'
+import { monthDay, slashDate } from '../../lib/date.js'
+import { yen } from '../../lib/format.js'
 import { notifyChanged, useQuery } from '../../lib/query.js'
+import { useWorkspace } from '../../lib/workspace.js'
 import { navigate } from '../../nav/route.js'
 import { YenCol } from '../../ui/cols.js'
 import { FileDrop } from '../../ui/FileDrop.js'
 import { Icon } from '../../ui/Icon.js'
 import { Callout } from '../../ui/layout.js'
 import { Money } from '../../ui/Money.js'
-import { Dialog } from '../../ui/overlay.js'
+import { attempt, Dialog } from '../../ui/overlay.js'
 import { openingFix } from '../opening.js'
-import { CSV_ACCEPT, FixCsvDialog } from './CsvDialogs.js'
+import { CSV_ACCEPT, FixCsvDialog, ReadCsvDialog } from './CsvDialogs.js'
+import { ImportRuns } from './ImportRuns.js'
 
 /** 1つの口座・サービスの明細を取り込む。アプリが取りに行く方法と、ファイルを渡す方法の2つがある。 */
 export function ImportDialog({
@@ -27,19 +39,29 @@ export function ImportDialog({
 }) {
   const target = acquisition.targetOf(service.serviceKey)
   const job = acquisition.jobOf(service.serviceKey)
-  const [file, setFile] = useState(given)
+  const [csv, setCsv] = useState<Csv | undefined>(given && { file: given })
+  /** 下の「これまでの取り込み」から取り消した回。上に出ている結果が同じ回なら、結果を下げる。 */
+  const [undone, setUndone] = useState<number | null>(null)
   /** 読み方を直している CSV。直したら、そのまま取り込む。 */
   const [fixing, setFixing] = useState<File | null>(null)
   if (fixing) {
-    const resume = () => {
-      setFile(fixing)
+    const resume = (layout?: CsvLayout) => {
+      setCsv({ file: fixing, layout })
       setFixing(null)
     }
-    return (
+    // 自分で登録した読み方は直して覚え、組込の読み方は変えずに、この1回だけ別の読み方をする。
+    return service.serviceKey.startsWith('format:') ? (
       <FixCsvDialog
         service={service}
         file={fixing}
-        onSaved={resume}
+        onSaved={() => resume()}
+        onClose={() => setFixing(null)}
+      />
+    ) : (
+      <ReadCsvDialog
+        service={service}
+        file={fixing}
+        onRead={resume}
         onClose={() => setFixing(null)}
       />
     )
@@ -94,8 +116,9 @@ export function ImportDialog({
         {service.csv && (
           <CsvImport
             service={service}
-            file={file}
+            csv={csv}
             alone={!target}
+            undone={undone}
             onFix={setFixing}
             onReview={review}
           />
@@ -106,6 +129,7 @@ export function ImportDialog({
             から取り込みます。ブラウザで開いているときは取り込めません。
           </Callout>
         )}
+        <ImportRuns service={service} onUndone={setUndone} />
       </div>
     </Dialog>
   )
@@ -186,7 +210,7 @@ function Outcome({ job, onReview }: { job: AcquisitionJob; onReview: () => void 
 }
 
 const ReviewButton = ({ onClick }: { onClick: () => void }) => (
-  <button type="button" className="btn btn-sm" onClick={onClick}>
+  <button type="button" className="btn btn-sm btn-primary" onClick={onClick}>
     確認する
   </button>
 )
@@ -200,43 +224,59 @@ function Breakdown({ parts }: { parts: readonly (readonly [number, string])[] })
   )
 }
 
+/** 取り込む CSV と、組込の読み取りの代わりに使う読み方。 */
+interface Csv {
+  file: File
+  layout?: CsvLayout
+}
+
 function CsvImport({
   service,
-  file,
+  csv: given,
   alone,
+  undone,
   onFix,
   onReview,
 }: {
   service: LinkedService
-  file?: File
+  csv?: Csv
   alone: boolean
+  undone: number | null
   onFix: (file: File) => void
   onReview: () => void
 }) {
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState<{ file: File; reason: string } | null>(null)
-  const [result, setResult] = useState<CsvImportResult | null>(null)
-  const started = useRef<File>(undefined)
+  /** 残高が取込済みの明細とつながらず、取り込んでよいかを尋ねている CSV。 */
+  const [asking, setAsking] = useState<(Csv & { broken: BalanceBreak }) | null>(null)
+  const [last, setResult] = useState<CsvImportResult | null>(null)
+  const result = last?.import.batchId === undone ? null : last
+  const started = useRef<Csv>(undefined)
 
-  const take = async (csv: File) => {
+  const take = async (csv: Csv, anyway = false) => {
     setBusy(true)
     setFailed(null)
+    setAsking(null)
     setResult(null)
     try {
-      setResult(await api.importCsv(service.serviceKey, service.accountRef, csv))
+      setResult(await api.importCsv(service, csv.file, { layout: csv.layout, anyway }))
       notifyChanged()
     } catch (e) {
-      setFailed({ file: csv, reason: e instanceof Error ? e.message : String(e) })
+      if (e instanceof ApiError && e.broken) setAsking({ ...csv, broken: e.broken })
+      else setFailed({ file: csv.file, reason: e instanceof Error ? e.message : String(e) })
     } finally {
       setBusy(false)
     }
   }
   // カードに直接置かれたファイルは、開いたらすぐ取り込む（同じファイルを2度送らない）。
   useEffect(() => {
-    if (!file || started.current === file) return
-    started.current = file
-    void take(file)
+    if (!given || started.current === given) return
+    started.current = given
+    void take(given)
   })
+  const undo = async (batchId: number) => {
+    if (await attempt(() => api.undoImport(batchId), '取り込みを取り消しました')) setResult(null)
+  }
 
   return (
     <section className="stack">
@@ -247,12 +287,12 @@ function CsvImport({
         icon="upload"
         accept={CSV_ACCEPT}
         multiple={false}
-        label="CSV ファイルを選ぶ、またはここに置く"
+        label="CSV ファイルを選ぶか、ここに置く"
         busyLabel="取り込んでいます…"
         busy={busy}
-        onFiles={([f]) => void take(f)}
+        onFiles={([f]) => void take({ file: f })}
       />
-      {!result && !failed && (
+      {!result && !failed && !asking && (
         <p className="muted small">
           {service.label ?? service.name}のサイトからダウンロードした明細の CSV
           を、そのまま渡せます。取り込んだ分は重複しません。
@@ -262,17 +302,44 @@ function CsvImport({
         <Callout
           kind="error"
           actions={
-            service.serviceKey.startsWith('format:') && (
-              <button type="button" className="btn btn-sm" onClick={() => onFix(failed.file)}>
-                読み方を直す
-              </button>
-            )
+            <button type="button" className="btn btn-sm" onClick={() => onFix(failed.file)}>
+              {service.serviceKey.startsWith('format:') ? '読み方を直す' : '列を選んで読む'}
+            </button>
           }
         >
+          <b className="break-anywhere">「{failed.file.name}」を読み取れませんでした</b>
+          <br />
           {failed.reason}
         </Callout>
       )}
-      {result && <CsvOutcome result={result} onReview={onReview} />}
+      {asking && (
+        <Callout
+          kind="warn"
+          actions={
+            <>
+              <button type="button" className="btn btn-sm" onClick={() => setAsking(null)}>
+                取り込まない
+              </button>
+              <button type="button" className="btn btn-sm" onClick={() => void take(asking, true)}>
+                このまま取り込む
+              </button>
+            </>
+          }
+        >
+          <b>残高が、取込済みの明細とつながりません</b>
+          <br />
+          {monthDay(asking.broken.date)} の残高は{yen(asking.broken.balance)}ですが、次の{' '}
+          {monthDay(asking.broken.nextDate)} の取引の前は{yen(asking.broken.nextBalance)}
+          です。別の口座の明細か、間の明細が抜けていないかを確かめてください。
+        </Callout>
+      )}
+      {result && (
+        <CsvOutcome
+          result={result}
+          onReview={onReview}
+          onUndo={() => void undo(result.import.batchId)}
+        />
+      )}
       {result && <OpeningNotice service={service} />}
     </section>
   )
@@ -299,33 +366,64 @@ function OpeningNotice({ service }: { service: LinkedService }) {
   )
 }
 
+/** 開いている年度に入らず、取り込まなかった明細の断り。 */
+function outsideText(
+  count: number,
+  outside: readonly number[],
+  years: readonly FiscalYearView[],
+): string {
+  const why = outside.map(
+    (y) =>
+      `${y}年度は${years.some((f) => f.year === y) ? '締めてあります' : y > years[years.length - 1].year ? 'まだ始めていません' : 'この帳簿にありません'}`,
+  )
+  return `${count}件は取り込んでいません（${why.join('。')}）`
+}
+
 function CsvOutcome({
   result: { import: r },
   onReview,
+  onUndo,
 }: {
   result: CsvImportResult
   onReview: () => void
+  onUndo: () => void
 }) {
+  const { years } = useWorkspace()
+  const nothing =
+    r.inserted === 0 && (r.errorCount > 0 || (r.skippedOutOfPeriod > 0 && r.skippedDup === 0))
   return (
     <>
       <Callout
-        kind={r.errorCount > 0 ? 'warn' : 'ok'}
-        actions={r.inserted > 0 && <ReviewButton onClick={onReview} />}
+        kind={r.errorCount > 0 || nothing ? 'warn' : 'ok'}
+        actions={
+          r.inserted > 0 && (
+            <>
+              <button type="button" className="btn btn-sm btn-ghost" onClick={onUndo}>
+                取り消す
+              </button>
+              <ReviewButton onClick={onReview} />
+            </>
+          )
+        }
       >
         <b>
           {r.inserted > 0
             ? `${r.inserted}件を取り込みました`
-            : r.errorCount > 0
+            : nothing
               ? '取り込める明細がありませんでした'
               : '新しい明細はありませんでした'}
         </b>
         <Breakdown
           parts={[
             [r.skippedDup, '取込済み'],
-            [r.skippedOutOfPeriod, '会計年度の外'],
             [r.errorCount, '読み取れない行'],
           ]}
         />
+        {r.skippedOutOfPeriod > 0 && (
+          <div className="small sub">
+            {outsideText(r.skippedOutOfPeriod, r.outsideYears, years)}
+          </div>
+        )}
       </Callout>
       {r.errorCount > 0 && (
         <details open>

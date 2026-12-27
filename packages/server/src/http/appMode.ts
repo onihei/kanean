@@ -41,7 +41,7 @@ export function appModeRoutes(router: DbRouter): Hono {
         {
           error: {
             code: 'books_not_single',
-            message: `アクティブな帳簿が${active.length}冊あります。1冊だけ残して他をアーカイブしてから「じぶんの帳簿」へ切り替えてください（データは削除されません）`,
+            message: `アクティブな帳簿が${active.length}冊あります。1冊だけ残して他をアーカイブしてから切り替えてください（データは消えません）`,
           },
           books: active.map((b) => ({ id: b.id, name: b.name })),
         },

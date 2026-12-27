@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Account, SubAccount } from '../../api.js'
-import type { Masters } from '../masters.js'
+import { NOTHING_RETIRED, type Masters } from '../masters.js'
 import { openAccounts, sameService } from '../services.js'
 
 const account = (id: number, name: string) => ({ id, name }) as Account
@@ -30,6 +30,7 @@ const masters = (...subAccounts: SubAccount[]): Masters => ({
   taxCategories: [],
   counterparties: [],
   departments: [],
+  retired: NOTHING_RETIRED,
 })
 const names = (subs: SubAccount[], kind: 'bank' | 'card' | 'ec', ...of: string[]) =>
   sameService(openAccounts(masters(...subs), kind), of, kind).map((s) => s.name)

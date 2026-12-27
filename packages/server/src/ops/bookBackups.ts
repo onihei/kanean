@@ -313,11 +313,15 @@ class BackupError extends Error {}
 function explained(e: unknown): Error {
   if (e instanceof BackupError) return e
   const because = (message: string) => new BackupError(message, { cause: e })
-  if (e instanceof BrokenDbError)
-    return because(
+  const broken = () =>
+    because(
       '帳簿のデータに壊れたところがあります。設定の「データの保管」から、前の控えに戻してください',
     )
+  if (e instanceof BrokenDbError) return broken()
   switch ((e as NodeJS.ErrnoException).code) {
+    case 'SQLITE_NOTADB':
+    case 'SQLITE_CORRUPT':
+      return broken()
     case 'ENOSPC':
       return because('控えの置き場所に、空きがありません')
     case 'EACCES':
@@ -332,6 +336,30 @@ function explained(e: unknown): Error {
 const statusOf = (router: DbRouter, bookId: string) =>
   router.controlDb().select().from(backupStatus).where(eq(backupStatus.bookId, bookId)).get()
 
+function saveStatus(
+  router: DbRouter,
+  bookId: string,
+  values: Omit<typeof backupStatus.$inferInsert, 'bookId' | 'id'>,
+): void {
+  const control = router.controlDb()
+  if (statusOf(router, bookId))
+    control.update(backupStatus).set(values).where(eq(backupStatus.bookId, bookId)).run()
+  else
+    control
+      .insert(backupStatus)
+      .values({ bookId, ...values })
+      .run()
+}
+
+/** いまの内容と同じ控えがあることを残す。 */
+const saveCopied = (router: DbRouter, bookId: string, { madeAt, sha256 }: StoredCopy): void =>
+  saveStatus(router, bookId, {
+    lastBackupAt: madeAt,
+    lastStatus: 'success',
+    destination: backupFolder(router),
+    detail: sha256,
+  })
+
 /** 帳簿を1冊控えて、結果を backup_status に残す（失敗しても、最後に控えた日時は残す）。 */
 async function keepCopy(
   router: DbRouter,
@@ -339,30 +367,14 @@ async function keepCopy(
   now: Date,
   spare?: string,
 ): Promise<StoredCopy | null> {
-  const save = (values: Omit<typeof backupStatus.$inferInsert, 'bookId' | 'id'>) => {
-    const control = router.controlDb()
-    if (statusOf(router, book.id))
-      control.update(backupStatus).set(values).where(eq(backupStatus.bookId, book.id)).run()
-    else
-      control
-        .insert(backupStatus)
-        .values({ bookId: book.id, ...values })
-        .run()
-  }
   try {
     const copy = await copyBook(router, book, now, spare)
-    if (copy)
-      save({
-        lastBackupAt: copy.madeAt,
-        lastStatus: 'success',
-        destination: backupFolder(router),
-        detail: copy.sha256,
-      })
+    if (copy) saveCopied(router, book.id, copy)
     return copy
   } catch (e) {
     const reason = explained(e)
     console.error(`[backup] 帳簿 ${book.id} を控えられません`, e)
-    save({ lastStatus: 'failed', detail: reason.message })
+    saveStatus(router, book.id, { lastStatus: 'failed', detail: reason.message })
     throw reason
   }
 }
@@ -473,6 +485,7 @@ export function restoreBackup(
     // いまの帳簿が壊れていて控えられなくても、戻すのは止めない。元のファイルは pre-import-… に残る。
     const before = await keepCopy(router, book, now, file).catch(() => null)
     await placeBook(router, copySource(found, copy, book.name), 'replace', now)
+    saveCopied(router, bookId, copy)
     return { madeAt: copy.madeAt, before: before?.file ?? null }
   })
 }

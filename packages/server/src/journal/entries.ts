@@ -14,6 +14,7 @@ import {
   type SQL,
 } from 'drizzle-orm'
 import {
+  foldSearch,
   MADE_ON,
   type EntryDetail,
   type EntryLineView,
@@ -25,10 +26,10 @@ import {
 
 export type { EntryLineView, EntryListPage, EntryView, ListEntriesFilter }
 import type { DataDb, DataTx } from '../db/router.js'
-import { containsText } from '../db/like.js'
+import { containsText, everyWord } from '../db/like.js'
 import { requireAccountIdByName, requireOpenYearId, requireOpenYearOn } from '../db/lookups.js'
 import { SUSPENSE_ACCOUNT } from '../import/precondition.js'
-import { moveAttachments } from '../attachments/service.js'
+import { returnToRaws } from '../attachments/service.js'
 import { snapshot, writeAudit } from './audit.js'
 import {
   accounts,
@@ -75,6 +76,7 @@ function chunked<T>(items: readonly T[], size = 500): T[][] {
 function toEntryViews(db: DataDb, entries: readonly EntryRow[]): EntryView[] {
   const linesOf = new Map<number, EntryLineView[]>()
   const attachmentsOf = new Map<number, number>()
+  const payments = new Set<number>()
   for (const ids of chunked(entries.map((e) => e.id))) {
     const lines = db
       .select({
@@ -117,6 +119,12 @@ function toEntryViews(db: DataDb, entries: readonly EntryRow[]): EntryView[] {
       .groupBy(attachments.targetId)
       .all()
     for (const c of counts) attachmentsOf.set(c.entryId, c.n)
+    for (const { id } of db
+      .select({ id: documents.paymentEntryId })
+      .from(documents)
+      .where(inArray(documents.paymentEntryId, ids))
+      .all())
+      payments.add(id!)
   }
 
   return entries.map((e) => {
@@ -137,14 +145,16 @@ function toEntryViews(db: DataDb, entries: readonly EntryRow[]): EntryView[] {
       debitTotal: total('debit'),
       creditTotal: total('credit'),
       attachmentCount: attachmentsOf.get(e.id) ?? 0,
+      payment: payments.has(e.id) && e.status === 'confirmed',
       lines,
     }
   })
 }
 
-/** 検索語の条件。文字は摘要・メモ・科目・補助科目・取引先の部分一致、数字なら金額と伝票番号も見る。 */
-function textCondition(db: DataDb, q: string): SQL {
-  const number = /^[\d,]+$/.test(q) ? Number(q.replaceAll(',', '')) : null
+/** 検索語1つの条件。文字は摘要・メモ・科目・補助科目・取引先の部分一致、数字なら金額と、帳簿に出している番号（No.）も見る。 */
+function wordCondition(db: DataDb, q: string, number: number | null): SQL {
+  const no = q.replace(/^no\.?/i, '')
+  const slip = foldSearch(no)
   // 名前は、明細ごとにではなくマスタの側で1度だけ比べる。
   const lineHit = db
     .select({ id: journalLines.entryId })
@@ -175,7 +185,11 @@ function textCondition(db: DataDb, q: string): SQL {
   return or(
     containsText(journalEntries.description, q),
     containsText(journalEntries.memo, q),
-    eq(journalEntries.slipNo, q),
+    sql`fold(${journalEntries.slipNo}) in (${slip}, ${`no.${slip}`}, ${`no${slip}`})`,
+    // 伝票番号を付けていない仕訳は、通し番号を No. として見せている。
+    /^\d+$/.test(no)
+      ? and(eq(journalEntries.id, Number(no)), sql`coalesce(${journalEntries.slipNo}, '') = ''`)
+      : undefined,
     inArray(journalEntries.id, lineHit),
   )!
 }
@@ -193,7 +207,7 @@ function entryConditions(
     filter.source ? eq(journalEntries.source, filter.source) : undefined,
     filter.from ? gte(journalEntries.entryDate, filter.from) : undefined,
     filter.to ? lte(journalEntries.entryDate, filter.to) : undefined,
-    filter.q?.trim() ? textCondition(db, filter.q.trim()) : undefined,
+    filter.q ? everyWord(filter.q, (word, amount) => wordCondition(db, word, amount)) : undefined,
     filter.counterpartyId === 'none'
       ? notInArray(
           journalEntries.id,
@@ -467,7 +481,7 @@ export function reopenInvoices(db: DataDb | DataTx, paymentEntryId: number): num
     .run().changes
 }
 
-/** 確定のときに入れ替えた相手の行（請求書ごとの売掛金・分けた科目）をやめ、取り込んだときの2行に戻す。すでに2行なら変えない。 */
+/** 確定のときに入れ替えた相手の行（請求書ごとの売掛金・分けた科目）と摘要をやめ、取り込んだときの2行と摘要に戻す。 */
 function restoreImportedLines(tx: DataTx, entryId: number, date: string): void {
   const raw = tx
     .select()
@@ -485,6 +499,10 @@ function restoreImportedLines(tx: DataTx, entryId: number, date: string): void {
     accountId: raw.suggestedAccountId ?? requireAccountIdByName(tx, SUSPENSE_ACCOUNT),
     subAccountId: raw.suggestedSubAccountId,
   }
+  tx.update(journalEntries)
+    .set({ description: raw.description })
+    .where(eq(journalEntries.id, entryId))
+    .run()
   tx.delete(journalLines)
     .where(and(eq(journalLines.entryId, entryId), ne(journalLines.id, own.id)))
     .run()
@@ -515,18 +533,17 @@ export function deleteEntry(db: DataDb, entryId: number, note?: string | null): 
   const before = snapshot(db, entryId)
   db.transaction((tx) => {
     if (entry.status === 'confirmed') reverseMappingLearning(db, entryId)
-    const [raw] = tx
+    const raws = tx
       .select({ id: rawTransactions.id })
       .from(rawTransactions)
       .where(eq(rawTransactions.journalEntryId, entryId))
       .orderBy(asc(rawTransactions.id))
       .all()
-    if (raw)
-      moveAttachments(
-        tx,
-        { type: 'journal_entry', id: entryId },
-        { type: 'raw_transaction', id: raw.id },
-      )
+    returnToRaws(
+      tx,
+      entryId,
+      raws.map((r) => r.id),
+    )
     // 取込明細を pending に戻す（FK 解除＋再仕訳可能化）。決済リンク（口座間振替）も解除し、
     // 振替 entry を削除した時に settlement_raw_id が相互に宙吊りで残らないようにする（名寄せ整合の維持）。
     tx.update(rawTransactions)

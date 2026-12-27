@@ -16,7 +16,7 @@ export function BooksSection() {
   return (
     <Section
       title="帳簿"
-      lead="帳簿ごとに、仕訳・取引先・証憑などをまるごと分けて持ちます。名前は、押すとその場で直せます。"
+      lead="帳簿ごとに、仕訳・取引先・領収書などをまるごと分けて持ちます。名前は、押すとその場で直せます。"
     >
       <Loaded query={query}>{(books) => <Books books={books} />}</Loaded>
       <Mode />
@@ -106,7 +106,11 @@ function Books({ books }: { books: readonly BookInfo[] }) {
       {archived.length > 0 && (
         <Panel
           title="アーカイブした帳簿"
-          note={office ? undefined : 'もう一度使うには、下で「事務所」に切り替えます'}
+          note={
+            office
+              ? undefined
+              : 'もう一度使うには、下で「複数の事業者の帳簿を預かる」に切り替えます'
+          }
           flush
         >
           <ul className="name-list">
@@ -140,14 +144,14 @@ function Mode() {
     setBlocked(false)
     try {
       onModeChanged(await api.setAppMode(to))
-      toast('アプリモードを切り替えました')
+      toast('使い方を切り替えました')
     } catch (e) {
       if (e instanceof ApiError && e.code === 'books_not_single') setBlocked(true)
       else toastError(e)
     }
   }
   return (
-    <Panel title="アプリモード" note="帳簿の中身や計算は変わりません">
+    <Panel title="使い方" note="帳簿の中身や計算は変わりません">
       <div className="methods">
         {APP_MODE_CHOICES.map((c) => (
           <label key={c.mode}>
@@ -158,7 +162,7 @@ function Mode() {
               onChange={() => void change(c.mode)}
             />
             <span>
-              {c.label}
+              {c.action}
               <span className="small muted">{c.detail}</span>
             </span>
           </label>
@@ -166,7 +170,7 @@ function Mode() {
       </div>
       {blocked && (
         <Callout kind="warn">
-          「じぶんの帳簿」にするには、使う帳簿を1冊だけ残して、ほかをアーカイブしてください。
+          「自分の帳簿をつける」にするには、使う帳簿を1冊だけ残して、ほかをアーカイブしてください。
         </Callout>
       )}
     </Panel>

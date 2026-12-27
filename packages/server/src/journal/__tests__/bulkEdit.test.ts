@@ -87,6 +87,26 @@ describe('仕訳をまとめて直す', () => {
     expect(listAuditLogs(db, usual)).toMatchObject([{ action: 'update', note: '科目の誤り' }])
   })
 
+  it('税区分だけを、まとめて変える。税額は計算し直し、ほかの税区分の行は変えない', () => {
+    const { db } = setup()
+    const lunch = spend(db, '会議費', 1_080)
+    const other = spend(db, '会議費', 1_080, taxId(db, 'OUT'))
+    const { logIds, skipped } = bulkEdit(db, {
+      ids: [lunch, other],
+      tax: { from: taxId(db, 'PUR_10'), to: taxId(db, 'PUR_8') },
+    })
+    expect(skipped).toEqual([])
+    expect(logIds).toHaveLength(1)
+    expect(debit(db, lunch)).toMatchObject({
+      accountName: '会議費',
+      taxCategoryId: taxId(db, 'PUR_8'),
+      taxAmount: 80,
+    })
+    expect(debit(db, other)).toMatchObject({ taxCategoryId: taxId(db, 'OUT') })
+    revertBulkEdit(db, logIds)
+    expect(debit(db, lunch)).toMatchObject({ taxCategoryId: taxId(db, 'PUR_10'), taxAmount: 98 })
+  })
+
   it('取引先は、すべての行に付ける。もう付いている仕訳は変えない', () => {
     const { db } = setup()
     const cp = createCounterparty(db, { name: '架空商店' })

@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { attachments, fixedAssets, journalEntries } from '../../db/data/schema.js'
+import { advanceWatermark, getWatermark } from '../../acquisition/watermark.js'
 import {
   deleteAttachmentFile,
   readAttachmentFile,
@@ -161,12 +162,32 @@ describe('自動の控え', () => {
     expect(failure).toMatch(/壊れたところがあります/)
     expect(lastAt).toBe(at('27 10:00').toISOString())
 
+    // アプリが「どこまで取ったか」の記録は、戻した帳簿の中身と合わないので捨てる。
+    advanceWatermark(mac, book.id, 'bank_ufj', { since: '2026-01-01', until: '2026-12-27' })
     expect(await restoreBackup(router, book.id, copies![0].file, at('28 11:00'))).toEqual({
       madeAt: at('27 10:00').toISOString(),
       before: null,
     })
+    expect(getWatermark(mac, book.id, 'bank_ufj')).toBeNull()
     expect(names(router.bookDb(book.id))).toEqual(['パソコン'])
     await backupBooks(router, at('28 12:00'))
+    expect((await listBackups(router, book.id)).failure).toBeNull()
+  })
+
+  it('読めないファイルになっていても、理由を言い、戻せば知らせは消える', async () => {
+    const router = start()
+    const book = createBook(router, 'マイ帳簿')
+    addAsset(router.bookDb(book.id), 'パソコン')
+    await backupBooks(router)
+    router.closeBook(book.id)
+    const file = bookDbPath(book.id)
+    for (const rest of ['-wal', '-shm']) fs.rmSync(file + rest, { force: true })
+    fs.writeFileSync(file, 'x'.repeat(8192))
+    await backupBooks(router)
+    const { failure, copies } = await listBackups(router, book.id)
+    expect(failure).toMatch(/壊れたところがあります/)
+    expect(await restoreBackup(router, book.id, copies![0].file)).toMatchObject({ before: null })
+    expect(names(router.bookDb(book.id))).toEqual(['パソコン'])
     expect((await listBackups(router, book.id)).failure).toBeNull()
   })
 })

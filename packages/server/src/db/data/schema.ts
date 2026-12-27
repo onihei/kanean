@@ -352,6 +352,8 @@ export const attachments = sqliteTable(
     id: integer('id').primaryKey({ autoIncrement: true }),
     targetType: text('target_type').notNull(), // journal_entry / raw_transaction（仕訳を消した明細の証憑） / filing_record / document（発行した書類の控え）
     targetId: integer('target_id').notNull(),
+    /** 取り込んだ明細から来た証憑なら、その明細。2つの明細を振替の1件にまとめても、やめたときに元の明細へ戻せる。 */
+    rawId: integer('raw_id'),
     fileName: text('file_name'),
     storagePath: text('storage_path'), // attachmentDir(bookId) 配下の相対リーフ名（自前生成。クライアント名は使わない）
     contentType: text('content_type'),

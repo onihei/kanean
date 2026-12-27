@@ -333,7 +333,7 @@ describe('importBookData（エクスポートの取り込み）', () => {
 
     await expect(importBookData(dst, bogus)).rejects.toThrow(ImportValidationError)
     await expect(importBookData(dst, bogus)).rejects.toThrow(
-      'Kanean の「すべて書き出す」で作った zip ではありません',
+      'Kanean の「この帳簿を書き出す」で作った zip ではありません',
     )
     expect(listBooks(dst)).toHaveLength(1)
   })

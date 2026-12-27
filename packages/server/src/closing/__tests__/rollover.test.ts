@@ -23,6 +23,7 @@ import { buildBlueBalanceSheet } from '../../reports/blueBalanceSheet.js'
 import { previewCapitalTransfer } from '../capitalTransfer.js'
 import {
   executeRollover,
+  openingEdits,
   openNextFiscalYear,
   reopenFiscalYear,
   rolloverPrecheck,
@@ -406,6 +407,23 @@ describe('締めの取消（reopenFiscalYear）', () => {
     addEntry(db, fyId, '普通預金', '売上高', 50_000)
     syncCarryForward(db)
     expect(balanceSheet(db, r.nextFiscalYearId).totalAssets).toBe(1_660_000)
+  })
+
+  it('手で直した翌年度の開始残高は、取り消すと元に戻るので、先に名前を返す', () => {
+    const { db, fyId } = balancedYear()
+    const { nextFiscalYearId } = executeRollover(db, fyId)
+    expect(openingEdits(db, fyId)).toEqual([])
+    const cash = accId(db, '現金')
+    upsertOpeningBalance(db, {
+      fiscalYearId: nextFiscalYearId,
+      accountId: cash,
+      side: 'debit',
+      amount: 5_000,
+    })
+    expect(openingEdits(db, fyId)).toEqual(['現金'])
+    reopenFiscalYear(db, fyId)
+    syncCarryForward(db)
+    expect(openingEdits(db, fyId)).toEqual([])
   })
 
   it('取り消すのは新しい年度から順に限る', () => {

@@ -33,7 +33,7 @@ export function bookRoutes(router: DbRouter): Hono {
           error: {
             code: 'mode_personal',
             message:
-              '「じぶんの帳簿」モードでは帳簿を作成できません。事務所モードへ切り替えてください',
+              '自分の帳簿をつける使い方では、帳簿を増やせません。設定の「帳簿」で、使い方を切り替えてください',
           },
         },
         409,

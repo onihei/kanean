@@ -25,8 +25,8 @@ export function ServicesSection() {
       title="口座・カード"
       lead={
         <>
-          明細を取り込む銀行の口座・カード・ネット通販です。取り込みは
-          <a href={formatHash({ tab: 'services' })}>取込と確認</a>で行います。
+          明細を取り込む銀行の口座・カード・ネット通販です。明細は
+          <a href={formatHash({ tab: 'services' })}>取込と確認</a>から取り込みます。
         </>
       }
       actions={
@@ -160,7 +160,7 @@ function Services({
                           ]
                         : []),
                       {
-                        label: s.isActive ? 'この口座を使わない' : 'この口座を使う',
+                        label: s.isActive ? 'この口座を使わない' : 'この口座をまた使う',
                         onSelect: () =>
                           void setUsed(s.name, !s.isActive, (active) =>
                             api.setSubAccountActive(s.subAccountId, active),

@@ -1,4 +1,5 @@
 /** 連絡先の書き方の揃え方。事業者と取引先に共通。 */
+import { foldText } from './text.js'
 
 const plain = (text: string): string =>
   text
@@ -43,3 +44,20 @@ export function phoneNumber(text: string): string | null {
       .join('-') ?? null
   )
 }
+
+const FORMS: Record<string, string> = {
+  '(株)': '株式会社',
+  '(有)': '有限会社',
+  '(同)': '合同会社',
+  '(一社)': '一般社団法人',
+  '(一財)': '一般財団法人',
+}
+
+/**
+ * 取引先の名前が同じかを比べるための形。全角と半角、空白、㈱ と 株式会社 の違いをそろえる。
+ * 法人格そのものは外さない（株式会社ミナトと有限会社ミナトは、別の会社）。
+ */
+export const partnerKey = (name: string): string =>
+  foldText(name)
+    .replace(/\((?:株|有|同|一社|一財)\)/g, (form) => FORMS[form])
+    .replace(/[\s・.,]/g, '')

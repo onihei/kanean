@@ -112,6 +112,53 @@ describe('仕訳一覧のページと検索（listEntriesPage）', () => {
     expect(hits('四半期')).toEqual(['保守料'])
     expect(hits('3,300')).toEqual(['保守料'])
     expect(hits('330')).toEqual([])
+    // 全角の数字でも、いくつかの言葉を並べても探せる（どの言葉も当たるものだけ）
+    expect(hits('３，３００')).toEqual(['保守料'])
+    expect(hits('山川　3300')).toEqual(['保守料'])
+    expect(hits('山川 5000')).toEqual([])
+  })
+
+  it('一覧に出ている番号で探せる。伝票番号を付けた仕訳は、その番号だけで当たる', () => {
+    const { db, fyId } = setup()
+    const lines = [
+      { side: 'debit' as const, accountId: accId(db, '現金'), amount: 10_000 },
+      { side: 'credit' as const, accountId: accId(db, '売上高'), amount: 10_000 },
+    ]
+    const plain = createManualEntry(db, { entryDate: '2026-04-01', description: '番号なし', lines })
+    const slip = createManualEntry(db, {
+      entryDate: '2026-04-02',
+      description: '伝票',
+      slipNo: '701',
+      lines,
+    })
+    const hits = (q: string) => listEntries(db, fyId, { q }).map((e) => e.description)
+    expect(hits(String(plain))).toEqual(['番号なし'])
+    expect(hits(`No.${plain}`)).toEqual(['番号なし'])
+    expect(hits('701')).toEqual(['伝票'])
+    expect(hits(String(slip))).toEqual([])
+    // 文字の入った伝票番号も、一覧に出ているとおりに打てば当たる。
+    for (const [description, slipNo, ...words] of [
+      ['あ', 'No.77', 'No.77', 'no77', '77'],
+      ['い', '伝票７', '伝票７', '伝票7'],
+      ['う', 'A-12', 'a-12', 'Ａ－１２'],
+    ]) {
+      createManualEntry(db, { entryDate: '2026-04-03', description, slipNo, lines })
+      for (const word of words) expect(hits(word), word).toEqual([description])
+    }
+    expect(hits('7')).toEqual([])
+  })
+
+  it('銀行やカードの書き方（大きい字・ハイフン・半角カナ）の摘要を、ふつうの書き方で探せる', () => {
+    const { db, fyId } = setup()
+    addConfirmed(db, fyId, '2026-04-02', 'ｽﾀｰﾊﾞﾂｸｽ ｺｰﾋｰ', 500)
+    addConfirmed(db, fyId, '2026-04-03', 'カ-ド引出 セブン銀行', 10_000)
+    const hits = (q: string) => listEntries(db, fyId, { q }).length
+    expect([
+      hits('スターバックス'),
+      hits('すたーばっくす'),
+      hits('カード引出'),
+      hits('スターバックス コーヒー'),
+    ]).toEqual([1, 1, 1, 1])
   })
 
   it('明細への絞り込みは、同じ1行がすべてを満たすものだけに当たる', () => {

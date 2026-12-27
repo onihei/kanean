@@ -169,7 +169,10 @@ export function openReceivables(db: DataDb): OpenReceivables {
     due,
     take(date, sub, amount) {
       const year = yearOf(date)
-      if (year) year.pileOf(sub).settled += amount
+      if (!year) return
+      // あとの年度の開始残高にも入っている売掛金なので、そちらからも減らす。
+      for (const y of years)
+        if (y.year.startDate >= year.year.startDate) y.pileOf(sub).settled += amount
     },
   }
 }

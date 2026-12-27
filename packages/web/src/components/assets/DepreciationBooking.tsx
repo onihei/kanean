@@ -58,6 +58,7 @@ function Own({
   disposed: number
 }) {
   const { readOnly, year } = useWorkspace()
+  const account = useMasters().accounts.find((a) => a.name === '減価償却費')
   const rest = disposed > 0 && `手放した物の${yen(disposed)}は、手放した日の仕訳に入っています。`
   const post = (label: string) =>
     !readOnly && (
@@ -82,8 +83,9 @@ function Own({
   if (!upToDate) {
     return (
       <Callout kind="warn" actions={post('入れ直す')}>
-        台帳が変わりました。いま入っている仕訳は{yen(bookedAmount!)}、計算し直すと{yen(amount)}
-        です。
+        {bookedAmount === amount
+          ? `いま入っている仕訳の科目が、台帳の計算と違います（経費の${yen(amount)}は変わりません）。`
+          : `台帳が変わりました。いま入っている仕訳は${yen(bookedAmount!)}、計算し直すと${yen(amount)}です。`}
       </Callout>
     )
   }
@@ -92,15 +94,27 @@ function Own({
     <Callout
       kind="ok"
       actions={
-        !readOnly && (
-          <button
-            type="button"
-            className="btn-link quiet muted small"
-            onClick={() => void attempt(api.cancelDepreciation, '減価償却の仕訳を取り消しました')}
-          >
-            取り消す
-          </button>
-        )
+        <>
+          {!readOnly && (
+            <button
+              type="button"
+              className="btn-link quiet muted small"
+              onClick={() => void attempt(api.cancelDepreciation, '減価償却の仕訳を取り消しました')}
+            >
+              取り消す
+            </button>
+          )}
+          {account && (
+            <a
+              className="btn btn-sm"
+              href={formatHash(
+                ledgerRoute('assets', { accountId: account.id, subAccountId: null }),
+              )}
+            >
+              仕訳を見る
+            </a>
+          )}
+        </>
       }
     >
       {year.year}年12月31日の仕訳で、{yen(amount)}を経費に入れてあります。{rest}

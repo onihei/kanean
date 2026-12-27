@@ -1,7 +1,7 @@
 import type { GeneralLedger, LedgerRow, SubLedger } from '../api.js'
 import { monthDay } from '../lib/date.js'
 import { yenText } from '../lib/format.js'
-import { shortCompany, tableTaxLabel } from '../lib/labels.js'
+import { remarkText, shortCompany, tableTaxLabel } from '../lib/labels.js'
 import { ledgerPeriod } from '../lib/ledger.js'
 import { TextCol, YenCol } from '../ui/cols.js'
 import { Money } from '../ui/Money.js'
@@ -28,7 +28,7 @@ export function LedgerTable({
   const { months, opening, closing } = ledgerPeriod(ledger, month)
   const rows = months.flatMap((m) => m.rows)
   // どの行も同じ補助科目なら、列にしない（題の下に書く。補助元帳では題にある）。
-  const showSub = !('subAccountName' in ledger) && commonSub(ledger) === undefined
+  const showSub = commonSub(ledger) === undefined
   const showTax = ledger.rows.some((r) => taxText(r) !== '')
   const lead = 3 + [paper, showSub, showTax].filter(Boolean).length
   // 紙では、続けて刷るどの科目の表も、列の位置をそろえる。
@@ -142,6 +142,14 @@ export function commonSub(ledger: GeneralLedger | SubLedger): string | null | un
   return names.size > 1 ? undefined : ([...names][0] ?? null)
 }
 
+/** 題の下に書く、補助科目のこと。動きの無い補助科目の残高も、繰越と残高には入っているので、そう断る。 */
+export function subNote(ledger: GeneralLedger | SubLedger): string | null {
+  const sub = 'subAccountName' in ledger ? null : commonSub(ledger)
+  if (!sub) return null
+  const others = 'openingSubs' in ledger && ledger.openingSubs.some((name) => name !== sub)
+  return others ? `動きは「${sub}」だけ（残高は補助科目の合計）` : `補助科目: ${sub}`
+}
+
 const numberOf = (r: LedgerRow): string => r.slipNo || String(r.entryId)
 
 const taxText = (r: LedgerRow): string => tableTaxLabel(r.taxCategoryLabel)
@@ -163,10 +171,13 @@ function Row({
     partner !== null &&
     ([row.subAccountName, row.counterSubAccount].includes(partner) ||
       description?.includes(partner))
-  const text = [!named && partner, description].filter(Boolean).join('　')
+  const text = [!named && partner, description && remarkText(description)]
+    .filter(Boolean)
+    .join('　')
   const day = monthDay(row.entryDate)
   return (
     <tr
+      data-entry={row.entryId}
       className={
         [onOpen && 'clickable', selected && 'selected'].filter(Boolean).join(' ') || undefined
       }

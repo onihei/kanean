@@ -10,6 +10,7 @@ import {
   type PDFDocument,
   type PDFFont,
   type PDFPage,
+  type PDFImage,
 } from 'pdf-lib'
 import { wrapText } from './textWrap.js'
 
@@ -109,6 +110,12 @@ export class Sheet {
     const lines = this.wrap(value, width, style.size)
     lines.forEach((line, i) => this.text(line, x, y + i * style.leading, style))
     return lines.length * style.leading
+  }
+
+  /** 画像を、縦横 size に収まる大きさで置く。x は右端、y は上端。 */
+  image(image: PDFImage, right: number, y: number, size: number): void {
+    const { width, height } = image.scaleToFit(size, size)
+    this.page.drawImage(image, { x: right - width, y: A4.height - y - height, width, height })
   }
 
   rule(x0: number, x1: number, y: number, weight: 'hair' | 'normal' | 'strong' = 'hair'): void {

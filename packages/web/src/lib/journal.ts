@@ -1,6 +1,7 @@
 import { MADE_ON, type EntryView, type ListEntriesFilter } from '@kanean/shared'
-import { monthBounds } from './format.js'
-import { accountKey, parseAccountKey } from './masters.js'
+import { monthBounds, yen } from './format.js'
+import { shortTaxLabel } from './labels.js'
+import { accountKey, findIn, parseAccountKey, type Masters } from './masters.js'
 import { useKept } from './query.js'
 import { navigate } from '../nav/route.js'
 
@@ -59,9 +60,34 @@ export function toFilter(v: JournalView): ListEntriesFilter {
   }
 }
 
+/** 紙の仕訳帳に書く、絞り込みの条件。後から見て、何の一覧か分かるように書く（月と状態は、ここには入れない）。 */
+export function describeView(
+  { q, account, counterpartyId, taxCategoryId, amountMin, amountMax }: JournalView,
+  masters: Masters,
+): string[] {
+  const ref = account ? parseAccountKey(account) : null
+  const names = ref && [
+    findIn(masters, 'accounts', ref.accountId)?.name,
+    findIn(masters, 'subAccounts', ref.subAccountId)?.name,
+  ]
+  const tax = masters.taxCategories.find((t) => t.id === taxCategoryId)
+  return [
+    q && `「${q}」で探したもの`,
+    names && `科目: ${names.filter(Boolean).join(' ／ ')}`,
+    counterpartyId != null &&
+      `取引先: ${counterpartyId === 'none' ? 'なし' : (findIn(masters, 'counterparties', counterpartyId)?.name ?? '')}`,
+    tax && `税区分: ${shortTaxLabel(tax.label)}`,
+    (amountMin !== null || amountMax !== null) &&
+      `金額: ${[amountMin === null ? '' : yen(amountMin), amountMax === null ? '' : yen(amountMax)].join('〜')}`,
+  ].filter((t) => typeof t === 'string' && t !== '') as string[]
+}
+
 /** まとめて直せない仕訳なら、その理由。 */
-export function fixedElsewhere({ source }: Pick<EntryView, 'source'>): string | null {
-  const screen = source === 'invoice' ? '請求書' : MADE_ON[source]?.label
+export function fixedElsewhere({
+  source,
+  payment,
+}: Pick<EntryView, 'source' | 'payment'>): string | null {
+  const screen = source === 'invoice' || payment ? '請求書' : MADE_ON[source]?.label
   return screen ? `${screen}の画面で入れた仕訳なので、ここでは直せません` : null
 }
 

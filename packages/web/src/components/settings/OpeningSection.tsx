@@ -1,5 +1,7 @@
+import { PARTNER_ACCOUNTS } from '@kanean/shared'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, type Counterparty, type OpeningBalancesResponse } from '../../api.js'
+import { CounterpartyDialog } from '../CounterpartyDialog.js'
 import { giveToSub, shiftOpening } from '../opening.js'
 import { yen } from '../../lib/format.js'
 import { searchTarget } from '../../lib/kana.js'
@@ -20,12 +22,12 @@ import { formatHash } from '../../nav/route.js'
 import { Combo, SavedMoney, type ComboOption } from '../../ui/inputs.js'
 import { Callout, Loaded } from '../../ui/layout.js'
 import { Money } from '../../ui/Money.js'
-import { attempt } from '../../ui/overlay.js'
+import { attempt, toast } from '../../ui/overlay.js'
 import { Section } from './layout.js'
 
 const CAPITAL = '元入金'
 /** 取引先ごとに分ける科目。まだ補助科目が無い取引先も、ここから選べる。 */
-const BY_CUSTOMER = ['売掛金', '買掛金']
+const BY_CUSTOMER: readonly string[] = PARTNER_ACCOUNTS
 
 const withBalance = (a: OpeningAccount): OpeningAccount[] => {
   const rows = a.rows.filter((r) => r.amount)
@@ -304,6 +306,8 @@ function AddRow({
   onAdd: (key: string) => void
 }) {
   const { counterparties, accounts: masters } = useMasters()
+  /** 取引先に追加する名前。 */
+  const [adding, setAdding] = useState<string | null>(null)
   const options = useMemo<ComboOption[]>(() => {
     const subsOf = Map.groupBy(data.subAccounts, (s) => s.accountId)
     const reading = new Map(masters.map((a) => [a.id, a.searchKey]))
@@ -350,13 +354,31 @@ function AddRow({
       onAdd(accountKey({ accountId: Number(accountId), subAccountId }))
     }
   }
+  // 資産の側で取引先ごとに分けるのは売掛金だけ。負債の側は買掛金か未払金かが分からないので、追加したあとに選んでもらう。
+  const receivable =
+    side === 'assets' &&
+    data.accounts.find((a) => BY_CUSTOMER.includes(a.name) && sideOf(a) === side)
   return (
-    <Combo
-      aria-label={`${side === 'assets' ? '資産' : '負債・資本'}の科目を足す`}
-      placeholder="ほかの科目を足す"
-      value={null}
-      options={options.filter((o) => !shown.has(o.key))}
-      onChange={(key) => void choose(key)}
-    />
+    <>
+      <Combo
+        aria-label={`${side === 'assets' ? '資産' : '負債・資本'}の科目を足す`}
+        placeholder="ほかの科目・取引先を足す"
+        value={null}
+        options={options.filter((o) => !shown.has(o.key))}
+        create={{ label: '取引先に追加', onSelect: setAdding }}
+        onChange={(key) => void choose(key)}
+      />
+      {adding !== null && (
+        <CounterpartyDialog
+          name={adding}
+          onSaved={(id) =>
+            receivable
+              ? void choose(`${receivable.id}/取引先/${id}`)
+              : toast('取引先に追加しました。もう一度名前を入れて、買掛金か未払金を選んでください')
+          }
+          onClose={() => setAdding(null)}
+        />
+      )}
+    </>
   )
 }

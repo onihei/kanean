@@ -22,7 +22,11 @@ import { buildBlueBalanceSheet } from '../reports/blueBalanceSheet.js'
 import { depreciationBreakdown } from '../reports/breakdowns.js'
 import { buildBlueReturnSummary } from '../taxreturn/blueReturn.js'
 import { buildBlueStatementReport } from '../taxreturn/blueStatement.js'
-import { buildIncomeTaxReturn, type IncomeTaxReturn } from '../taxreturn/incomeTax.js'
+import {
+  buildIncomeTaxReturn,
+  unevenPrepaid,
+  type IncomeTaxReturn,
+} from '../taxreturn/incomeTax.js'
 import { buildConsumptionTaxReturn, collectTaxableSales } from '../taxreturn/consumptionTax.js'
 import { taxProfile } from '../taxreturn/profile.js'
 
@@ -35,7 +39,7 @@ import { taxProfile } from '../taxreturn/profile.js'
  */
 
 const PRECHECK_DISCLAIMER =
-  '不備が見つからない場合も「提出可能」を意味しません。申告の最終確認は税理士に委ねてください。'
+  'ここで何も見つからなくても、そのまま出せるとは限りません。最後は税理士か税務署に確かめてください。'
 
 /** 申告前の点検。帳簿・決算の仕訳・申告の入力を順に見て、直すところを開く画面とともに返す。 */
 export function filingPrecheck(db: DataDb, fiscalYearId: number): FilingPrecheck {
@@ -224,6 +228,14 @@ function closingIssues(
       level: 'warning',
       code: 'stock_missing',
       message: `仕入高が${yenText(stock.purchases)}ありますが、期末の在庫（棚卸）が入っていません`,
+      screen: 'closing',
+    })
+  }
+  if (stock.outdated) {
+    issues.push({
+      level: 'warning',
+      code: 'stock_outdated',
+      message: '棚卸の仕訳の期首の額が、いまの開始残高と合っていません',
       screen: 'closing',
     })
   }
@@ -440,6 +452,15 @@ function taxInputIssues(db: DataDb, fiscalYearId: number): FilingIssue[] {
       code: 'deduction_inputs_missing',
       message:
         '所得控除が、基礎控除しか入っていません。社会保険料や生命保険料などを払っていれば入れてください',
+      screen: 'incometax',
+    })
+  }
+  const uneven = unevenPrepaid(incomeTax)
+  if (uneven !== null) {
+    issues.push({
+      level: 'warning',
+      code: 'prepaid_uneven',
+      message: `帳簿の予定納税${yenText(uneven)}に、100円未満の端数があります。決済手数料などが混ざっていないかを確かめて、税務署の通知書の額を入れてください`,
       screen: 'incometax',
     })
   }

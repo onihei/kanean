@@ -48,6 +48,30 @@ export function advanceWatermark(
   return true
 }
 
+/** 取り込みを取り消して、from からの明細が抜けたとき。次の取得で from から取り直すように、連続終端を戻す。 */
+export function rewindWatermark(
+  dataDir: string,
+  bookId: string,
+  source: string,
+  from: string,
+): void {
+  const all = readWatermarks(dataDir)
+  const key = keyOf(bookId, source)
+  if (!all[key] || all[key] < from) return
+  all[key] = prevDay(from)
+  writeJsonAtomic(watermarkFile(dataDir), all)
+}
+
+/** 帳簿の中身が入れ替わったとき（控えに戻した・置き換えた・始める年度を変えた）。その帳簿の記録は、もう中身と合わないので捨てる。 */
+export function forgetWatermarks(dataDir: string, bookId: string): void {
+  const all = readWatermarks(dataDir)
+  const kept = Object.fromEntries(
+    Object.entries(all).filter(([key]) => !key.startsWith(`${bookId}:`)),
+  )
+  if (Object.keys(kept).length < Object.keys(all).length)
+    writeJsonAtomic(watermarkFile(dataDir), kept)
+}
+
 export function nextDay(isoDate: string): string {
   const d = new Date(`${isoDate}T00:00:00Z`)
   d.setUTCDate(d.getUTCDate() + 1)

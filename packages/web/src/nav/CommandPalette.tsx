@@ -1,7 +1,9 @@
+import { wideKana } from '@kanean/shared'
 import { useMemo, useState } from 'react'
 import { api } from '../api.js'
 import { wordsOf } from '../lib/accountWords.js'
 import { monthDay } from '../lib/date.js'
+import { headline } from '../lib/documents.js'
 import { yenText } from '../lib/format.js'
 import { ALL_ENTRIES, useJournalView, type JournalView } from '../lib/journal.js'
 import { searchTarget } from '../lib/kana.js'
@@ -136,7 +138,7 @@ export function CommandPalette({
   const documents: Target[] = (results?.documents ?? []).map((d) => ({
     key: `document ${d.id}`,
     label: [d.docNo, d.counterpartyName, d.subject].filter(Boolean).join('　'),
-    amount: d.total,
+    amount: headline(d),
     icon: 'invoice',
     search: '',
     run: () => navigate({ tab: 'invoices', documentId: d.id }),
@@ -145,7 +147,9 @@ export function CommandPalette({
   const amount = Number(wanted.replaceAll(',', ''))
   const entries: Target[] = (results?.entries ?? []).map((e) => ({
     key: `entry ${e.id}`,
-    label: `${monthDay(e.entryDate)}　${e.description || e.lines.map((l) => l.accountName).join('・')}`,
+    label: wideKana(
+      `${monthDay(e.entryDate)}　${e.description || e.lines.map((l) => l.accountName).join('・')}`,
+    ),
     amount: e.lines.find((l) => l.amount === amount)?.amount ?? e.debitTotal,
     icon: 'journal',
     search: '',
@@ -156,7 +160,18 @@ export function CommandPalette({
       ),
   }))
   // 探している間に行が動かないように、あとから届くものは下に足す。
-  const hits = [...places, ...(query ? [journalSearch] : []), ...documents, ...entries]
+  // 仕訳帳にも無いと分かった言葉では、0件の仕訳帳へ飛ばさない。
+  const nothing =
+    results?.q === query &&
+    results.total === 0 &&
+    results.documents.length === 0 &&
+    places.length === 0
+  const hits = [
+    ...places,
+    ...(query && !(results?.q === query && results.total === 0) ? [journalSearch] : []),
+    ...documents,
+    ...entries,
+  ]
   const headings = new Map([
     [documents[0]?.key, '書類'],
     [entries[0]?.key, '仕訳'],
@@ -196,6 +211,7 @@ export function CommandPalette({
         />
       </span>
       <div className="palette" id="palette" role="listbox" aria-label="候補">
+        {nothing && <p className="palette-none">「{query}」は見つかりませんでした</p>}
         {hits.map((t, i) => (
           <div key={t.key} role="presentation">
             {headings.has(t.key) && <div className="palette-heading">{headings.get(t.key)}</div>}

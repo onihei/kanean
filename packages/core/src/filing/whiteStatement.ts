@@ -4,6 +4,7 @@ import {
   type FilingSheetGroup,
   type FilingSheetItem,
   type FormBox,
+  type Yen,
 } from '@kanean/shared'
 import { assetGroups } from './assets.js'
 import { ask, box, money, screen, tableRow } from './items.js'
@@ -35,6 +36,7 @@ export function whiteStatementGroups(
   year: number,
 ): FilingSheetGroup[] {
   const { pl, summary } = bs
+  const { beforeFamily } = whiteTotals(bs)
   return [
     startScreen(year, '収支内訳書', askSubmission),
     screen('statement', 'sales', '収入金額の入力', salesItems(bs), {
@@ -67,7 +69,7 @@ export function whiteStatementGroups(
       guide: '金額の見出しを押すと欄が開く。合計が帳簿と同じになったら［次へ進む］',
     }),
     screen('statement', 'income', '所得金額の確認', [
-      money('verify', '専従者控除前の所得金額', pl.netBeforeAdjust.amount),
+      money('verify', '専従者控除前の所得金額', beforeFamily),
       ...(summary.familyDeduction !== 0
         ? [money('verify', '専従者控除', summary.familyDeduction)]
         : []),
@@ -77,10 +79,26 @@ export function whiteStatementGroups(
   ]
 }
 
-function salesItems({ monthly: m, salesPartners }: BlueStatementReport): FilingSheetItem[] {
+/** 青色申告決算書では経費の下で足し引きする貸倒引当金の戻入と繰入を、収入（その他の収入）と経費に入れたときの合計。 */
+function whiteTotals({ pl }: BlueStatementReport): {
+  revenue: Yen
+  expense: Yen
+  beforeFamily: Yen
+} {
+  return {
+    revenue: yen(pl.sales.amount + pl.reserveBack.amount),
+    expense: yen(pl.expenseTotal.amount + pl.reserveIn.amount),
+    beforeFamily: yen(pl.netBeforeAdjust.amount + pl.reserveBack.amount - pl.reserveIn.amount),
+  }
+}
+
+function salesItems({
+  monthly: m,
+  salesPartners,
+  pl: { reserveBack },
+}: BlueStatementReport): FilingSheetItem[] {
   const sales = yen(m.salesTotal - m.homeConsumption - m.miscIncome)
-  // 取引先別の合計には家事消費と雑収入も入っているので、売上だけの額に合わせる。
-  const partners = partnerItems('売上先', '売上（収入）金額', { ...salesPartners, total: sales }, 4)
+  const partners = partnerItems('売上先', '売上（収入）金額', salesPartners, 4)
   return [
     ...(partners.length > 0
       ? partners
@@ -95,7 +113,14 @@ function salesItems({ monthly: m, salesPartners }: BlueStatementReport): FilingS
     money('verify', '売上（収入）金額の合計', sales),
     money('input', '売上（収入）金額の合計のうち軽減税率対象', m.reducedSales),
     money('input', '家事消費', m.homeConsumption),
-    money('input', 'その他の収入', m.miscIncome),
+    money(
+      'input',
+      'その他の収入',
+      yen(m.miscIncome + reserveBack.amount),
+      reserveBack.amount !== 0
+        ? `貸倒引当金の戻入（${reserveBack.amount.toLocaleString('ja-JP')}円）を含む`
+        : null,
+    ),
   ]
 }
 
@@ -161,7 +186,11 @@ const BLANK_LINES = 5
 function incomeStatementItems(bs: BlueStatementReport): FilingSheetItem[] {
   const { pl, summary } = bs
   const used = (b: FormBox): boolean => b.amount !== 0
-  const lines = withoutFees(bs)
+  const { revenue, expense, beforeFamily } = whiteTotals(bs)
+  const lines = [
+    { ...pl.reserveIn, code: 'AOIRO.PL.EXP_BLANK_RESERVE', label: '貸倒引当金繰入額' },
+    ...withoutFees(bs),
+  ]
   const lineOf = (code: string) => lines.find((e) => e.code === `AOIRO.PL.${code}`)
   const total = (of: readonly FormBox[]) => yen(of.reduce((sum, e) => sum + e.amount, 0))
   const fees = feeLine(bs)
@@ -172,7 +201,7 @@ function incomeStatementItems(bs: BlueStatementReport): FilingSheetItem[] {
   const own = EXPENSES.filter((e) => /^[⑪-⑯]$/.test(e.box)).flatMap((e) => lineOf(e.code) ?? [])
   return [
     periodItem(bs),
-    money('verify', '④ 収入金額の合計', pl.sales.amount),
+    money('verify', '④ 収入金額の合計', revenue),
     ...(used(pl.costOfSales) ? [money('verify', '⑨ 差引原価', pl.costOfSales.amount)] : []),
     ...EXPENSES.flatMap(({ code, box: number, kind }) => {
       const line = lineOf(code)
@@ -192,9 +221,9 @@ function incomeStatementItems(bs: BlueStatementReport): FilingSheetItem[] {
           ),
         ]
       : []),
-    money('verify', '⑰ その他の経費の小計', yen(pl.expenseTotal.amount - total(own))),
-    money('verify', '⑱ 経費計', pl.expenseTotal.amount),
-    money('verify', '⑲ 専従者控除前の所得金額', pl.netBeforeAdjust.amount),
+    money('verify', '⑰ その他の経費の小計', yen(expense - total(own))),
+    money('verify', '⑱ 経費計', expense),
+    money('verify', '⑲ 専従者控除前の所得金額', beforeFamily),
     ...(summary.familyDeduction !== 0
       ? [money('verify', '⑳ 専従者控除', summary.familyDeduction)]
       : [

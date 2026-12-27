@@ -10,6 +10,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import { store } from '../lib/store.js'
+import { AGAIN_WITHIN } from './clicks.js'
 import { Icon, type IconName } from './Icon.js'
 import { Field } from './layout.js'
 import { submitNow } from './submit.js'
@@ -37,6 +38,17 @@ export function Dialog({
   children: ReactNode
 }) {
   const ref = useRef<HTMLDialogElement>(null)
+  /** 焦点を置く欄が、読み込みを待ってあとから現れたら、そこへ移す。 */
+  const placed = useRef(false)
+  useEffect(() => {
+    const field = placed.current
+      ? null
+      : ref.current?.querySelector<HTMLElement>('[data-autofocus]')
+    if (!field) return
+    placed.current = true
+    if (document.activeElement === ref.current || document.activeElement === document.body)
+      field.focus()
+  })
   /** 保存していない入力があるか。欄を離れたときに保存する画面は form を使わないので、数えない。 */
   const typed = useRef(false)
   const leave = async () => {
@@ -55,9 +67,11 @@ export function Dialog({
       return
     onClose()
   }
+  const openedAt = useRef(0)
   // 閉じるのは要素が外れる前に（外れたあとでは、開く前にいた欄へ焦点が戻らない）。
   useLayoutEffect(() => {
     const dialog = ref.current!
+    openedAt.current = performance.now()
     // 前のダイアログと入れ替わりに出すとき（CSV を選んで、読み方の確認へ進むなど）は、浮かび上がる動きを付けない。いったん消えたように見える。
     if (lastClosed && lastClosed.dialog !== dialog && performance.now() - lastClosed.at < 50)
       dialog.setAttribute('data-in-place', '')
@@ -109,6 +123,8 @@ export function Dialog({
       onMouseDown={(e) => {
         if (e.target !== e.currentTarget) return
         e.preventDefault() // 焦点を背景へ移さない（問い合わせのボタンに置いたままにする）
+        // 開くボタンの二度押しの2回目は、開いた窓の背景に当たる。それでは閉じない。
+        if (e.detail > 1 || performance.now() - openedAt.current < AGAIN_WITHIN) return
         void leave()
       }}
     >
@@ -233,6 +249,14 @@ export function Menu({
           if (e.newState === 'open') move(1)
         }}
         onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            // メニューだけを閉じる。外のダイアログまで伝わると、一緒に閉じてしまう。
+            e.preventDefault()
+            e.stopPropagation()
+            menu.current?.hidePopover()
+            anchor.current?.focus()
+            return
+          }
           if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
           e.preventDefault()
           move(e.key === 'ArrowDown' ? 1 : -1)

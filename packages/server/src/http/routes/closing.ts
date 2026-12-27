@@ -33,7 +33,12 @@ import {
   type UpsertOpeningBalanceInput,
 } from '../../closing/openingBalances.js'
 import { previewCapitalTransfer } from '../../closing/capitalTransfer.js'
-import { executeRollover, reopenFiscalYear, rolloverPrecheck } from '../../closing/rollover.js'
+import {
+  executeRollover,
+  openingEdits,
+  reopenFiscalYear,
+  rolloverPrecheck,
+} from '../../closing/rollover.js'
 import { bookHelpers, intParam } from '../helpers.js'
 
 /**
@@ -189,6 +194,12 @@ export function closingRoutes(router: DbRouter): Hono<{ Variables: BookVariables
       return c.json({ error: 'confirm:true が必要（年度繰越は確定操作）' }, 400)
     const { db, fyId } = requireOpenYear(c)
     return c.json({ result: executeRollover(db, fyId) })
+  })
+  // 締めを取り消す前の確認。手で直した、翌年度の開始残高（取り消すと元に戻る）。
+  app.get('/closing/reopen/:id', (c) => {
+    const id = intParam(c)
+    if (id == null) return c.json({ error: 'id が不正' }, 400)
+    return c.json({ edited: openingEdits(dbOf(c), id) })
   })
   // 締めの取消（翌年度は残り、その開始残高は暫定値に戻る）。
   app.post('/closing/reopen/:id', (c) => {

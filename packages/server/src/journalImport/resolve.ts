@@ -1,5 +1,7 @@
 import {
   FOOD_RATE_CUT,
+  foldSearch,
+  partnerKey,
   type Account,
   type Counterparty,
   type Department,
@@ -58,10 +60,25 @@ export const readBook = (db: DataDb): Book => ({
   taxes: db.select().from(taxCategories).all(),
 })
 
+/**
+ * 取引先の名前を比べる形。法人格の有無と、取引先の登録で同じ名前とみなす違い（かな・記号など。{@link partnerKey}）をそろえる。
+ * 法人格はカタカナでも書いてあるので、先にひらがなをカタカナにする。
+ */
+const foldPartner = (name: string): string =>
+  foldSearch(
+    partnerKey(
+      foldName(name.replace(/[ぁ-ゖ]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 0x60))),
+    ),
+  )
+
 /** 取引先ごとに補助科目を分ける科目。請求書や入金の照合と、同じ補助科目を使う。 */
 const BY_PARTNER = ['売掛金', '買掛金']
 /** 口座やカードを補助科目にする分類・科目。 */
 const holdsAccounts = (a: Account): boolean => a.category === '現金及び預金' || a.name === '未払金'
+
+/** 使わないことにしたもの（ほかにまとめた取引先など）より、使っているものを先に見る。 */
+const activeFirst = <T extends { isActive: boolean }>(rows: readonly T[]): T[] =>
+  [...rows].sort((a, b) => Number(b.isActive) - Number(a.isActive))
 
 /** 名前から引く表。同じ名前とみなすものが2つあれば、先のもの。 */
 function lookup<T extends { name: string }>(
@@ -112,10 +129,7 @@ export function resolver(
 ) {
   const accountById = new Map(book.accounts.map((a) => [a.id, a]))
   const subsOf = (accountId: number) => book.subs.filter((s) => s.accountId === accountId)
-  const byName = lookup(
-    [...book.accounts].sort((a, b) => Number(b.isActive) - Number(a.isActive)),
-    foldAccount,
-  )
+  const byName = lookup(activeFirst(book.accounts), foldAccount)
 
   const valid = (t: JournalAccountTarget | undefined): boolean => {
     if (!t) return false
@@ -171,7 +185,7 @@ export function resolver(
     a[side] += amount
   }
 
-  const partnerRefs = refs(book.partners, foldName)
+  const partnerRefs = refs(activeFirst(book.partners), foldPartner)
   const departmentRefs = refs(book.departments, foldBankText)
   const subs = new Map<string, JournalImportSub>()
   const freshSubs = new Map<string, Ref>()
@@ -267,12 +281,12 @@ export function resolver(
     if (
       byPartner &&
       partner &&
-      (line.sub === '' || foldName(line.sub) === foldName(partner.name))
+      (line.sub === '' || foldPartner(line.sub) === foldPartner(partner.name))
     ) {
       const own = subsOf(account.id)
       const known =
         (partner.id === null ? undefined : own.find((s) => s.counterpartyId === partner.id)) ??
-        own.find((s) => foldName(s.name) === foldName(partner.name))
+        own.find((s) => foldPartner(s.name) === foldPartner(partner.name))
       return {
         ...base,
         sub: known

@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { api, type AppMode } from '../api.js'
 import { BookDrop } from '../components/BookDrop.js'
+import { InitialYearField, useSuggestedYear } from '../components/InitialYear.js'
 import { JournalDrop } from '../components/journalImport/JournalDrop.js'
 import { Icon } from '../ui/Icon.js'
-import { Field } from '../ui/layout.js'
 import { attempt } from '../ui/overlay.js'
 import { Welcome } from '../ui/Welcome.js'
 
@@ -20,19 +20,10 @@ export function FiscalYearSetup({
   onMovedIn: (bookId: string) => Promise<void>
   back: { label: string; go: () => void }
 }) {
-  const [year, setYear] = useState<number | null>(null)
-  const [suggested, setSuggested] = useState<number | null>(null)
+  const suggested = useSuggestedYear()
+  const [picked, setPicked] = useState<number | null>(null)
+  const year = picked ?? suggested
   const [busy, setBusy] = useState(false)
-
-  useEffect(() => {
-    api
-      .suggestedFiscalYear()
-      .catch(() => new Date().getFullYear())
-      .then((y) => {
-        setSuggested(y)
-        setYear(y)
-      })
-  }, [])
 
   const start = async () => {
     if (year == null) return
@@ -47,28 +38,7 @@ export function FiscalYearSetup({
       lead="個人事業の会計年度は、1月1日から12月31日までです。次の年度は、いつでも続けて始められます。"
     >
       <section className="stack">
-        <Field
-          label="最初の会計年度"
-          hint={
-            year == null
-              ? undefined
-              : `${year}年分の確定申告（${year + 1}年の2〜3月に提出）に使う帳簿です`
-          }
-          style={{ maxWidth: 380 }}
-        >
-          <select
-            value={year ?? ''}
-            disabled={suggested == null}
-            onChange={(e) => setYear(Number(e.target.value))}
-          >
-            {suggested != null &&
-              [1, 0, -1, -2, -3].map((d) => (
-                <option key={d} value={suggested + d}>
-                  {suggested + d}年（1月1日〜12月31日）
-                </option>
-              ))}
-          </select>
-        </Field>
+        <InitialYearField value={year} suggested={suggested} onChange={setPicked} />
         <button
           type="button"
           className="btn btn-primary"
@@ -89,8 +59,8 @@ export function FiscalYearSetup({
       <section className="stack from-other">
         <h2>別のパソコンの Kanean から移るとき</h2>
         <p className="sub">
-          前のパソコンで、設定の「データの保管」にある「すべて書き出す」を押すと、zip
-          ができます。取り込むと、仕訳も証憑もそのまま、続きから使えます。
+          前のパソコンで、設定の「データの保管」にある「この帳簿を書き出す」を押すと、zip
+          ができます。取り込むと、仕訳も領収書などもそのまま、続きから使えます。
         </p>
         <BookDrop mode={mode} onImported={(r) => onMovedIn(r.bookId)} />
       </section>

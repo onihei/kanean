@@ -149,7 +149,7 @@ describe('filingPrecheck', () => {
       'year',
     ])
     expect(JSON.stringify(pre.issues)).not.toContain('提出可能')
-    expect(pre.disclaimer).toContain('「提出可能」を意味しません')
+    expect(pre.disclaimer).toContain('そのまま出せるとは限りません')
     expect(pre.disclaimer).toContain('税理士')
   })
 
@@ -406,6 +406,76 @@ describe('白色申告', () => {
       '収支内訳書（一般用・営業等）の入力',
     )
     expect(groups.some((g) => g.id === 'statement/balance')).toBe(false)
+  })
+
+  it('雑収入と家事消費は、売上先の行にも、軽減税率の売上にも数えない', () => {
+    const { db } = setup()
+    const fyId = fyIdOf(db)
+    const account = (name: string) =>
+      db.select().from(accounts).where(eq(accounts.name, name)).get()!.id
+    const reduced = db.select().from(taxCategories).where(eq(taxCategories.code, 'SALE_8')).get()!
+      .id
+    const aoi = createCounterparty(db, { name: '株式会社あおい' })
+    const ads = createCounterparty(db, { name: 'アフィリエイト社' })
+    const sell = (
+      name: string,
+      amount: number,
+      counterpartyId: number | null,
+      taxCategoryId?: number,
+    ) =>
+      createManualEntry(db, {
+        fiscalYearId: fyId,
+        entryDate: '2026-05-25',
+        lines: [
+          { side: 'debit', accountId: account('普通預金'), amount },
+          { side: 'credit', accountId: account(name), amount, counterpartyId, taxCategoryId },
+        ],
+      })
+    sell('売上高', 1_000_000, aoi)
+    sell('雑収入', 50_000, ads)
+    sell('雑収入', 20_000, aoi)
+    sell('家事消費等', 5_400, null, reduced)
+    updateTaxProfile(db, fyId, { filingType: 'white' })
+    const items = buildFilingSheet(db, fyId).groups.find((g) => g.id === 'statement/sales')!.items
+    expect(items.filter((i) => i.amount !== null).map((i) => [i.field, i.amount])).toEqual([
+      ['株式会社あおい 売上（収入）金額', 1_000_000],
+      ['売上（収入）金額の合計', 1_000_000],
+      ['売上（収入）金額の合計のうち軽減税率対象', 0],
+      ['家事消費', 5_400],
+      ['その他の収入', 70_000],
+    ])
+  })
+
+  it('青色だった前の年の貸倒引当金を戻した年は、第一表の収入金額にも、収支内訳書の収入金額の合計を使う', () => {
+    const { db } = setup()
+    const fyId = fyIdOf(db)
+    const account = (name: string) =>
+      db.select().from(accounts).where(eq(accounts.name, name)).get()!.id
+    for (const [debit, credit, amount] of [
+      ['普通預金', '売上高', 3_000_000],
+      ['貸倒引当金', '貸倒引当金戻入', 110_000],
+    ] as const) {
+      createManualEntry(db, {
+        fiscalYearId: fyId,
+        entryDate: '2026-05-25',
+        lines: [
+          { side: 'debit', accountId: account(debit), amount },
+          { side: 'credit', accountId: account(credit), amount },
+        ],
+      })
+    }
+    const revenues = () => {
+      const { groups } = buildFilingSheet(db, fyId)
+      const amount = (id: string, field: string) =>
+        groups.find((g) => g.id === id)!.items.find((i) => i.field === field)!.amount
+      return [
+        amount('statement/pl', '④ 収入金額の合計'),
+        amount('income_tax/handover', '営業等の収入金額'),
+        amount('income_tax/business', '収入金額'),
+      ]
+    }
+    updateTaxProfile(db, fyId, { filingType: 'white' })
+    expect(revenues()).toEqual([3_110_000, 3_110_000, 3_110_000])
   })
 })
 

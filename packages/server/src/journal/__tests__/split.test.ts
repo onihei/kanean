@@ -7,7 +7,9 @@ import type { DraftSuggestion, ManualEntryLineInput } from '@kanean/shared'
 import { accounts, counterparties, fiscalYears } from '../../db/data/schema.js'
 import { seedDataPlane } from '../../db/data/seed.js'
 import { DbRouter, type DataDb } from '../../db/router.js'
+import { syncCarryForward } from '../../closing/carryForward.js'
 import { upsertOpeningBalance } from '../../closing/openingBalances.js'
+import { openNextFiscalYear } from '../../closing/rollover.js'
 import { bankImport } from '../../import/bankImport.js'
 import { ignoreRawTransaction } from '../../import/rawStatus.js'
 import { registerService } from '../../masters/services.js'
@@ -113,6 +115,21 @@ describe('源泉徴収された入金', () => {
     unconfirmEntry(db, draft.id, null, { asImported: true })
     expect(slip(draft.id)).toEqual(['借 普通預金 49895', '貸 未確定勘定 49895'])
     expect(drafts()[0].suggestion).toMatchObject({ kind: 'split', ready: true })
+  })
+
+  it('確定のときに書き直した摘要も、取り消すと明細のままに戻る', () => {
+    const draft = take('フリコミ ブンゲイヒカリ', 49_895, '2026-04-10')
+    recordWithheldSale(db, {
+      entryDate: '2026-04-10',
+      draftId: draft.id,
+      counterpartyId: payer('文芸ひかり'),
+      gross: 55_000,
+      withholding: 5_105,
+      description: '4月 原稿料',
+    })
+    expect(getEntry(db, draft.id).description).toBe('4月 原稿料')
+    unconfirmEntry(db, draft.id, null, { asImported: true })
+    expect(getEntry(db, draft.id).description).toBe('フリコミ ブンゲイヒカリ')
   })
 
   it('次からは、額が違っても同じ分け方にする。手数料は前回と同じ額とみる', () => {
@@ -347,6 +364,44 @@ describe('売掛金が残っている取引先の入金', () => {
       ready: false,
       uncovered: true,
     })
+  })
+})
+
+describe('年をまたぐ入金', () => {
+  it('前の年の確認待ちの入金に当てた売掛金は、翌年の入金には当てない', () => {
+    const cp = payer('合同会社ルポ', 'ルポ')
+    const receivable = accountId('売掛金')
+    createManualEntry(db, {
+      entryDate: '2026-12-20',
+      lines: [
+        {
+          side: 'debit',
+          accountId: receivable,
+          subAccountId: getOrCreateCounterpartySubAccount(db, receivable, cp),
+          counterpartyId: cp,
+          amount: 100_000,
+        },
+        { side: 'credit', accountId: accountId('売上高'), counterpartyId: cp, amount: 100_000 },
+      ],
+    })
+    openNextFiscalYear(db)
+    bankImport(router, BOOK, {
+      accountRef: 'bank_ufj-1',
+      transactions: ['2026-12-30', '2027-01-29'].map((txnDate) => ({
+        txnDate,
+        amount: 100_000,
+        direction: 'in' as const,
+        description: 'フリコミ ド)ルポ',
+      })),
+    })
+    const reasons = () => {
+      syncCarryForward(db)
+      return withSuggestions(db, listDrafts(db, [1, 2])).map((d) => d.origin.reason)
+    }
+    const late = '売掛金の残りより多い入金（売上をまだ入れていないかもしれません）'
+    expect(reasons()).toEqual(['合同会社ルポからの入金', late])
+    confirmEntry(db, listDrafts(db, [1])[0].id)
+    expect(reasons()).toEqual([late])
   })
 })
 

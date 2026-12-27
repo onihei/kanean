@@ -41,11 +41,7 @@ export function JournalImportDialog({
         variant="modal wide"
         onClose={close}
         foot={
-          <button
-            type="button"
-            className={result.years.some((y) => y.filed) ? 'btn' : 'btn btn-primary'}
-            onClick={close}
-          >
+          <button type="button" className="btn" onClick={close}>
             閉じる
           </button>
         }
@@ -81,7 +77,7 @@ export function JournalImportDialog({
             </span>
           )}
           <button type="button" className="btn" onClick={cancel}>
-            やめる
+            キャンセル
           </button>
           <button
             type="submit"

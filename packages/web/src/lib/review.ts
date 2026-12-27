@@ -1,4 +1,4 @@
-import { foldText } from '@kanean/shared'
+import { foldSearch, foldText, searchWords } from '@kanean/shared'
 import type { DraftLineView, DraftView, LinkedService, RuleInput } from '../api.js'
 
 /** 取込の確認画面の判断（どの下書きに何をすればよいか）。 */
@@ -78,8 +78,8 @@ export function ruleFor(d: DraftView): Partial<RuleInput> {
 
 /** 検索の文字に当たるか（摘要・科目・金額）。 */
 export function matchesText(d: DraftView, query: string): boolean {
-  const terms = foldText(query).split(/\s+/).filter(Boolean)
-  const target = foldText(
+  const terms = searchWords(query).map(foldSearch)
+  const target = foldSearch(
     [d.description, ...d.lines.flatMap((l) => [l.accountName, l.subAccountName, l.amount])]
       .filter(Boolean)
       .join(' '),

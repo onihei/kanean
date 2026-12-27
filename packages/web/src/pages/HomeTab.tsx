@@ -9,6 +9,7 @@ import {
 } from '../api.js'
 import { TaxForecastPanel } from '../components/home/TaxForecastPanel.js'
 import { HouseholdNote } from '../components/report.js'
+import { monthDay } from '../lib/date.js'
 import { yen } from '../lib/format.js'
 import { useDueInvoices } from '../lib/dueInvoices.js'
 import { dateTime } from '../lib/history.js'
@@ -42,6 +43,14 @@ export function HomeTab() {
   const errors = queries.filter((q) => q.error)
   // 確定した仕訳が1件も無いうちは、0の並ぶ集計を出さない。
   const started = trend.data?.lastMonth !== null
+  // 年が明けたばかりで仕訳が無くても、前の年から持ち越した残高と、入金の予定はある。
+  const receivables = readOnly ? [] : (home.data?.receivables ?? [])
+  const side = home.data && (home.data.accounts.length > 0 || receivables.length > 0) && (
+    <>
+      <Accounts accounts={home.data.accounts} />
+      {receivables.length > 0 && <Receivables rows={receivables} today={home.data.today} />}
+    </>
+  )
 
   return (
     <Page
@@ -50,7 +59,10 @@ export function HomeTab() {
       actions={
         !readOnly && (
           <>
-            <a className="btn" href={formatHash({ tab: 'invoices' })}>
+            <a
+              className="btn"
+              href={formatHash({ tab: 'invoices', newDocument: { docType: 'invoice' } })}
+            >
               <Icon name="invoice" />
               請求書を作る
             </a>
@@ -71,18 +83,26 @@ export function HomeTab() {
             <Now home={home.data} link={link.data ?? null} backups={backups.data ?? undefined} />
           )}
           {started && home.data && <Kpis home={home.data} trend={trend.data ?? null} />}
-          {started ? (
+          {started || side ? (
             <div className="report-with-side">
               <div className="stack">
-                {trend.data && <SalesChart trend={trend.data} />}
-                {forecast.data && <TaxForecastPanel forecast={forecast.data} year={year.year} />}
-              </div>
-              <div className="stack">
-                {home.data && <Accounts accounts={home.data.accounts} />}
-                {home.data && !readOnly && home.data.receivables.length > 0 && (
-                  <Receivables rows={home.data.receivables} today={home.data.today} />
+                {started ? (
+                  <>
+                    {trend.data && <SalesChart trend={trend.data} />}
+                    {forecast.data && (
+                      <TaxForecastPanel forecast={forecast.data} year={year.year} />
+                    )}
+                  </>
+                ) : (
+                  <Panel title={`${year.year}年の売上と経費`}>
+                    <Empty
+                      icon="pl"
+                      title={`${year.year}年の仕訳を確定すると、ここに売上と経費・税金の見込みが出ます`}
+                    />
+                  </Panel>
                 )}
               </div>
+              <div className="stack on-paper">{side}</div>
             </div>
           ) : (
             <Empty
@@ -193,7 +213,7 @@ function Todo({ items, lastCopy }: { items: readonly TodoItem[]; lastCopy: strin
   const [, setRawView] = useKept('raw', RAW_VIEW)
   const copied = lastCopy && (
     <a className="muted small" href={formatHash({ tab: 'settings', settingsSection: 'data' })}>
-      最後の控え {dateTime(lastCopy)}
+      帳簿の控え {dateTime(lastCopy)}
     </a>
   )
   if (items.length === 0) {
@@ -283,8 +303,11 @@ function Kpis({ home, trend }: { home: HomeSummary; trend: MonthlyTrend | null }
 }
 
 function Prior({ label, current, prior }: { label: string; current: number; prior: number }) {
-  const { deltaPct } = compareCell(current, prior)
-  const pct = deltaPct === null ? null : Math.round(deltaPct)
+  // 小数1桁に丸めた率をもう一度丸めると1ポイントずれることがあるので、元の額から出す。
+  const pct =
+    compareCell(current, prior).deltaPct === null
+      ? null
+      : Math.round(((current - prior) / prior) * 100)
   return (
     <>
       {label} {yen(prior)}
@@ -376,7 +399,7 @@ function Receivables({ rows, today }: { rows: readonly HomeReceivable[]; today: 
             <span
               className={r.dueDate !== null && r.dueDate < today ? 'due error-text' : 'due muted'}
             >
-              {r.dueDate ? `${Number(r.dueDate.slice(5, 7))}/${Number(r.dueDate.slice(8))}` : '—'}
+              {r.dueDate ? monthDay(r.dueDate) : '—'}
             </span>
             <a
               className="plain cover ellipsis grow"

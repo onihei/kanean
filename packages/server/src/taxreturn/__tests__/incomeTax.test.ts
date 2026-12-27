@@ -16,6 +16,7 @@ import { setClosingCheck } from '../../closing/checks.js'
 import { createDocument } from '../../documents/documents.js'
 import { collectPayment, issueInvoice } from '../../documents/invoicing.js'
 import { createManualEntry } from '../../journal/manualEntry.js'
+import { filingPrecheck } from '../../filing/service.js'
 import { updateBusinessSettings } from '../../masters/businessSettings.js'
 import { createCounterparty } from '../../masters/counterparties.js'
 import { buildBlueReturnSummary } from '../blueReturn.js'
@@ -268,6 +269,30 @@ describe('確定申告書 第一表・第二表（所得税）組成', () => {
     expect(typed.estimatedPrepaid).toBe(100_000)
     upsertTaxReturnInputs(db, fyId, { socialInsurance: null, estimatedPrepaid: null })
     expect(buildIncomeTaxReturn(db, fyId)).toEqual(r)
+  })
+
+  it('予定納税と住宅ローン控除は100円単位。手数料の混ざった帳簿の額は、端数を落として知らせる', () => {
+    const { db, fyId } = setup()
+    expect(() => upsertTaxReturnInputs(db, fyId, { estimatedPrepaid: 100_836 })).toThrow(
+      '予定納税は100円単位の額です',
+    )
+    expect(() => upsertTaxReturnInputs(db, fyId, { housingLoanCredit: 123_456 })).toThrow(
+      '住宅ローン控除は100円単位の額です',
+    )
+    createManualEntry(db, {
+      fiscalYearId: fyId,
+      entryDate: '2026-07-31',
+      description: '所得税 予定納税',
+      lines: [
+        { side: 'debit', accountId: accId(db, '事業主貸'), amount: 100_836 },
+        { side: 'credit', accountId: accId(db, '普通預金'), amount: 100_836 },
+      ],
+    })
+    expect(buildIncomeTaxReturn(db, fyId).estimatedPrepaid).toBe(100_800)
+    const uneven = () => filingPrecheck(db, fyId).issues.filter((i) => i.code === 'prepaid_uneven')
+    expect(uneven()).toHaveLength(1)
+    upsertTaxReturnInputs(db, fyId, { estimatedPrepaid: 100_000 })
+    expect(uneven()).toEqual([])
   })
 
   it('予定納税は、百円未満を切り捨てた申告納税額から引く', () => {

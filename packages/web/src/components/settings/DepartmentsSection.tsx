@@ -16,7 +16,7 @@ export function DepartmentsSection() {
       lead={
         <>
           店・事業・案件など、損益を分けて見たいときに作ります。仕訳に付けた部門ごとの成績は
-          <a href={formatHash({ tab: 'dept' })}>部門別の損益</a>で見られます。
+          <a href={formatHash({ tab: 'dept' })}>部門別損益計算書</a>で見られます。
         </>
       }
     >
@@ -47,7 +47,7 @@ function Departments({ list }: { list: readonly Department[] }) {
                 align="right"
                 items={[
                   {
-                    label: d.isActive ? 'この部門を使わない' : 'この部門を使う',
+                    label: d.isActive ? 'この部門を使わない' : 'この部門をまた使う',
                     onSelect: () =>
                       void setUsed(d.name, !d.isActive, (used) =>
                         api.setDepartmentActive(d.id, used),

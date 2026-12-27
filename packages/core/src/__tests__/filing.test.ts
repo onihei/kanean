@@ -467,7 +467,12 @@ describe('白色申告の収支内訳書', () => {
   })
 
   it('売上は月別ではなく売上先ごとに入れ、雑収入は「その他の収入」に分ける', () => {
-    expect(brief(itemsOf(white(), 'statement/sales'))).toEqual([
+    const salesPartners = {
+      ...blueStatement().salesPartners,
+      unassigned: yen(900_000),
+      total: yen(10_900_000),
+    }
+    expect(brief(itemsOf(white({ salesPartners }), 'statement/sales'))).toEqual([
       '入 クライアントA 登録番号又は法人番号: 1234567890123',
       '入 クライアントA 売上先名: クライアントＡ',
       '入 クライアントA 所在地: 東京都千代田区１－１',
@@ -531,6 +536,44 @@ describe('白色申告の収支内訳書', () => {
       '確 ㉑ 所得金額: 9605040',
     ])
     expect(find(items, 'レ 雑費').note).toBe('書ききれないリース料を含む')
+  })
+
+  it('貸倒引当金の戻入は「その他の収入」に、繰入は経費に入れて、所得まで足し引きが合う', () => {
+    const { pl, summary } = blueStatement()
+    const sheet = white(
+      {
+        pl: {
+          ...pl,
+          reserveBack: { ...pl.reserveBack, amount: yen(110_000) },
+          reserveIn: { ...pl.reserveIn, amount: yen(40_000) },
+          income: { ...pl.income, amount: yen(9_465_040) },
+        },
+      },
+      {
+        ...summary,
+        filingType: 'white',
+        familyWorkers: { spouse: true, others: 0 },
+        familyDeduction: yen(860_000),
+      },
+    )
+    expect(find(itemsOf(sheet, 'statement/sales'), 'その他の収入')).toMatchObject({
+      amount: 210_000,
+      note: '貸倒引当金の戻入（110,000円）を含む',
+    })
+    const amounts = itemsOf(sheet, 'statement/pl').flatMap((i) =>
+      /^[④⑱⑲⑳㉑]|繰入/.test(i.field) ? [[i.field, i.amount]] : [],
+    )
+    expect(amounts).toEqual([
+      ['④ 収入金額の合計', 11_110_000],
+      ['貸倒引当金繰入額', 40_000],
+      ['⑱ 経費計', 784_960],
+      ['⑲ 専従者控除前の所得金額', 11_110_000 - 784_960],
+      ['⑳ 専従者控除', 860_000],
+      ['㉑ 所得金額', 11_110_000 - 784_960 - 860_000],
+    ])
+    expect(find(itemsOf(sheet, 'statement/income'), '専従者控除前の所得金額').amount).toBe(
+      10_325_040,
+    )
   })
 
   it('事業専従者がいれば、氏名などを聞き、控除の額はコーナーの計算と見比べる', () => {
@@ -1006,12 +1049,35 @@ describe('所得税', () => {
     expect(find(items, 'クライアントA 源泉徴収税額').amount).toBe(500_000)
     expect(find(items, '源泉徴収税額の合計')).toMatchObject({ kind: 'verify', amount: 500_000 })
 
+    // 給与から引かれた分は、給与の画面で入れる。
+    const slip = {
+      revenue: yen(1_200_000),
+      income: yen(550_000),
+      withholding: yen(24_000),
+      socialInsurance: yen(0),
+    }
+    const both = build({
+      incomeTax: { withholding: yen(524_000), salary: { ...incomeTax().salary, ...slip } },
+    })
+    expect(find(itemsOf(both, 'income_tax/business'), '源泉徴収税額の合計').amount).toBe(500_000)
+
     const without = build({ incomeTax: { incomeDetail: [], withholding: yen(0) } })
     expect(find(itemsOf(without, 'income_tax/start'), '源泉徴収された収入').value).toBe('ない')
     expect(brief(itemsOf(without, 'income_tax/business'))).toEqual([
       '選 帳簿の種類: 会計ソフト等で作成した帳簿',
       '確 収入金額: 11000000',
       '確 所得金額: 9605040',
+    ])
+  })
+
+  it('住宅ローン控除は、税額から引ききれない年も、控除額をそのまま入れる', () => {
+    const amount = (over: Partial<IncomeTaxReturn>) =>
+      itemsOf(
+        build({ incomeTax: { inputs: { ...INPUTS, housingLoanCredit: 50_000 }, ...over } }),
+        'income_tax/deductions-2',
+      ).find((i) => i.field === '住宅借入金等特別控除')?.amount
+    expect([amount({ taxCredit: yen(16_100) }), amount({ taxCredit: yen(0) })]).toEqual([
+      50_000, 50_000,
     ])
   })
 
@@ -1339,6 +1405,30 @@ describe('消費税', () => {
       '選 発生した貸倒金がありますか: はい',
       '入 発生した貸倒金・税率7.8％適用分: 22000',
     ])
+  })
+
+  it('税のかからない売上は、既定の区分に売上が無くても、1つの画面だけに入れる', () => {
+    const only1 = {
+      sales: [{ rate: 10, category: 1, gross: yen(3_300_000) }],
+    } satisfies Partial<TaxableSales>
+    const amounts = (over: Partial<TaxableSales>) =>
+      build({ taxableSales: taxable({ ...only1, ...over }) })
+        .groups.filter((g) => g.id.startsWith('consumption/sales/'))
+        .map((g) => [g.id.slice(-1), g.items[0].amount])
+    expect(amounts({ exports: yen(1_000_000) })).toEqual([
+      ['1', 3_300_000],
+      ['5', 1_000_000],
+    ])
+    expect(amounts({ badDebts: { 10: yen(22_000) } })).toEqual([['1', 3_300_000]])
+    expect(
+      find(
+        itemsOf(
+          build({ taxableSales: taxable({ ...only1, badDebts: { 10: yen(22_000) } }) }),
+          'consumption/sales/1',
+        ),
+        '発生した貸倒金・税率7.8％適用分',
+      ).amount,
+    ).toBe(22_000)
   })
 
   it('事業で使っていた固定資産を売った代金は、事業の売上と別の画面に入れる', () => {

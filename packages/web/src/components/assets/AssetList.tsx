@@ -34,7 +34,7 @@ export function AssetList() {
     <Page
       title="固定資産"
       paperTitle="固定資産台帳"
-      lead="10万円以上で長く使う物の台帳です。買った年にまとめてではなく、使う年数に分けて経費にします"
+      lead="10万円以上で長く使う物の台帳です。買った年にまとめてではなく、使う年数に分けて経費にします。"
       actions={
         <>
           {!!query.data?.assets.length && (
@@ -184,9 +184,9 @@ function AssetTable({
             <th className="num">取得価額</th>
             <th>償却のしかた</th>
             <th className="num">{year}年の償却費</th>
-            <th className="num">事業割合</th>
+            <th className="num wrap">事業で使う割合</th>
             <th className="num">経費になる額</th>
-            <th className="num">年末の残高</th>
+            <th className="num wrap">年末の帳簿価額</th>
             <th aria-label="操作" />
           </tr>
         </thead>

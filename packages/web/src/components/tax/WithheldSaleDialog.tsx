@@ -85,11 +85,12 @@ export function WithheldSaleDialog({
   const [busy, setBusy] = useState(false)
 
   // 報酬は振り込まれることが多いので、預金の口座を先に入れておく。
+  const usual = banks.filter((o) => !o.retired)
   const into =
     bank ??
     (
-      banks.find((o) => o.label.startsWith('普通預金 ／')) ??
-      banks.find((o) => o.label === '普通預金')
+      usual.find((o) => o.label.startsWith('普通預金 ／')) ??
+      usual.find((o) => o.label === '普通預金')
     )?.key ??
     null
   const place = own
@@ -114,7 +115,7 @@ export function WithheldSaleDialog({
       : null
 
   const problems = useProblems({
-    payer: !payer && '売上先を選んでください',
+    payer: !payer && '取引先を選んでください',
     gross: !gross
       ? '売上の額を入れてください'
       : received && gross < received
@@ -207,7 +208,7 @@ export function WithheldSaleDialog({
 
   return (
     <Dialog
-      title={deposit ? '源泉を引かれた売上として入れる' : '源泉徴収された売上を入れる'}
+      title={deposit ? '源泉徴収された売上として入れる' : '源泉徴収された売上を入れる'}
       onClose={onClose}
       foot={
         <>
@@ -239,7 +240,7 @@ export function WithheldSaleDialog({
           </p>
         )}
         <div className="grid-2">
-          <Field label="売上先" error={problems.of('payer')} style={{ gridColumn: '1 / -1' }}>
+          <Field label="取引先" error={problems.of('payer')} style={{ gridColumn: '1 / -1' }}>
             <Combo
               data-autofocus={known.payer === null || undefined}
               value={payer}
@@ -378,7 +379,7 @@ function Unpaid({
           )
         }
       >
-        この売上先の売掛金が{yen(left)}
+        この取引先の売掛金が{yen(left)}
         残っています。もう入れた売上の入金なら、ここで売上を入れると二重になります。
       </Callout>
     </div>

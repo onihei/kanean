@@ -569,8 +569,13 @@ const MISC_INCOME_ACCOUNT = '雑収入'
  * 売上は収益（貸方−借方）、仕入は費用（借方−貸方）の純額で集計（値引・返品も符号反映）。
  * 家事消費等・雑収入は月別の行から外し、年額を別に返す（様式の行と同じ）。
  * 年計は 売上==① / 仕入==③ に一致する。
+ * salesOnly は、軽減税率の売上に家事消費等と雑収入を数えない（{@link partnerBreakdown} と同じ）。
  */
-export function monthlySalesPurchase(db: DataDb, fiscalYearId: number): MonthlySalesPurchase {
+export function monthlySalesPurchase(
+  db: DataDb,
+  fiscalYearId: number,
+  { salesOnly = false }: { salesOnly?: boolean } = {},
+): MonthlySalesPurchase {
   const homeId = findAccountIdByName(db, HOME_CONSUMPTION_ACCOUNT)
   const miscId = findAccountIdByName(db, MISC_INCOME_ACCOUNT)
   const sales = new Array<number>(12).fill(0)
@@ -585,7 +590,11 @@ export function monthlySalesPurchase(db: DataDb, fiscalYearId: number): MonthlyS
     if (l.accountId === homeId) homeConsumption += v
     else if (l.accountId === miscId) miscIncome += v
     else sales[Number(l.entryDate.slice(5, 7)) - 1] += v
-    if (isReducedRate(l.taxRate)) reducedSales += v
+    if (
+      isReducedRate(l.taxRate) &&
+      !(salesOnly && (l.accountId === homeId || l.accountId === miscId))
+    )
+      reducedSales += v
   }
   for (const l of confirmedLines(db, fiscalYearId, accountIdsByLineCode(db, 'AOIRO.PL.PURCHASE'))) {
     const v = l.side === 'debit' ? l.amount : -l.amount // 費用＝借方−貸方
@@ -615,16 +624,21 @@ export function monthlySalesPurchase(db: DataDb, fiscalYearId: number): MonthlyS
 /**
  * 売上（仕入）を取引先ごとに集計する。明細行に取引先が無くても、同じ仕訳の相手行（売掛金など）に
  * 取引先が1つだけ付いていればそれを使う。2つ以上あるときは決めずに「取引先の分からない分」へ入れる。
+ * salesOnly は、家事消費等と雑収入を除く（どちらも決算書の「売上（収入）金額」に入る科目）。
  */
 export function partnerBreakdown(
   db: DataDb,
   fiscalYearId: number,
   kind: 'sales' | 'purchase',
+  { salesOnly = false }: { salesOnly?: boolean } = {},
 ): PartnerBreakdown {
+  const apart = salesOnly
+    ? [HOME_CONSUMPTION_ACCOUNT, MISC_INCOME_ACCOUNT].map((name) => findAccountIdByName(db, name))
+    : []
   const accountIds = accountIdsByLineCode(
     db,
     kind === 'sales' ? 'AOIRO.PL.SALES' : 'AOIRO.PL.PURCHASE',
-  )
+  ).filter((id) => !apart.includes(id))
   const lines = confirmedLines(db, fiscalYearId, accountIds)
 
   const partnerOf = partnerResolver(db, fiscalYearId)

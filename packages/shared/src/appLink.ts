@@ -34,8 +34,8 @@ export const SCREEN_LABELS = {
   closing: '決算整理',
   proration: '家事按分',
   statement: '決算書',
-  tax: '消費税',
   incometax: '所得税',
+  tax: '消費税',
   filing: '確定申告',
   settings: '設定',
 } as const

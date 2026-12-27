@@ -18,6 +18,7 @@ import { Welcome } from './ui/Welcome.js'
 import { FiscalYearSetup } from './pages/FiscalYearSetup.js'
 import { ModeSetup } from './pages/ModeSetup.js'
 import { BookPicker } from './pages/BookPicker.js'
+import { BrokenBook } from './pages/BrokenBook.js'
 import { PersonalBookRepair } from './pages/PersonalBookRepair.js'
 import { HomeTab } from './pages/HomeTab.js'
 import { ReviewTab } from './pages/ReviewTab.js'
@@ -105,8 +106,18 @@ function Startup() {
   if (mode === 'loading' || (mode !== 'error' && books === null)) return null
   if (mode === 'error')
     return (
-      <Welcome title="接続できません">
-        Kanean のサーバに接続できませんでした。アプリを起動し直してください。
+      <Welcome
+        title="Kanean を開けませんでした"
+        lead="アプリの中の処理が止まっています。Kanean を終了して、開き直してください。"
+      >
+        <button
+          type="button"
+          className="btn"
+          style={{ alignSelf: 'flex-start' }}
+          onClick={() => window.location.reload()}
+        >
+          読み直す
+        </button>
       </Welcome>
     )
 
@@ -200,7 +211,14 @@ function Workbench({
   const route = useHashRoute()
 
   const reloadYears = useCallback(
-    () => api.fiscalYears().then(setYears, (e: Error) => setError(e.message)),
+    () =>
+      api.fiscalYears().then(
+        (list) => {
+          setYears(list)
+          setError('')
+        },
+        (e: Error) => setError(e.message),
+      ),
     [],
   )
   useEffect(() => {
@@ -264,7 +282,7 @@ function Workbench({
     }
   }, [mode, book, years, year, base, route, reloadYears, closeBook, onBooksChanged, onModeChanged])
 
-  if (error) return <Welcome title="帳簿を開けません">{error}</Welcome>
+  if (error) return <BrokenBook book={book} reason={error} onRestored={reloadYears} />
   if (years?.length === 0) {
     return (
       <FiscalYearSetup

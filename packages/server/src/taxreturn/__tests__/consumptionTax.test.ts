@@ -105,6 +105,24 @@ describe('buildConsumptionTaxReturn — 帳簿から申告額を作る', () => {
     expect(calc).toMatchObject({ nationalTax: 231_200, localTax: 65_200, payable: 296_400 })
   })
 
+  it('固定資産を売ったあとで簡易課税に変えても、代金は第4種で計算する', () => {
+    const { db, fyIds } = setup()
+    updateTaxProfile(db, fyIds[0], { taxMethod: 'simplified', taxBusinessCategory: 5 })
+    post(db, fyIds[0], 'SALE_10', 6_600_000)
+    // 免税や一般課税のときに記録した仕訳には、事業区分が付いていない。
+    post(db, fyIds[0], 'SALE_10', 2_200_000, 'credit', 2026, '事業主借')
+    expect(collectTaxableSales(db, fyIds[0], 5)).toMatchObject({
+      sales: [{ category: 5 }],
+      assetSales: [{ category: 4, gross: 2_200_000 }],
+    })
+    // 国税 624,000 −（468,000×50% ＋ 156,000×60%）＝ 296,400、地方 83,600。
+    expect(buildConsumptionTaxReturn(db, fyIds[0]).calc).toMatchObject({
+      nationalTax: 296_400,
+      localTax: 83_600,
+      payable: 380_000,
+    })
+  })
+
   it('飲食料品の 1% の売上は、税額の全額を控除する（国税庁の計算例: 納付6万円）', () => {
     const { db, fyIds } = setup(2027)
     updateTaxProfile(db, fyIds[0], { taxMethod: 'simplified', taxBusinessCategory: 2 })

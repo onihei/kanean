@@ -177,6 +177,7 @@ textarea {
 /* 名前と敬称。名前の下に直すところが出ても、敬称の欄を下げない */
 .row.name-fields {
   align-items: flex-start;
+  gap: var(--sp-4);
 }
 .row.between {
   justify-content: space-between;
@@ -203,6 +204,8 @@ textarea {
   display: flex;
   flex-direction: column;
   flex: 0 0 212px;
+  /* 長い帳簿の名前に押されて広がらないように */
+  min-width: 0;
   height: 100vh;
   /* 背の低い窓では行と見出しの間を詰めて、一番下の「確定申告」まで見えるようにする（268px は、行と間のほかの高さ） */
   --nav-gap: clamp(5px, calc(4.4vh - 26px), 12px);
@@ -357,6 +360,15 @@ textarea {
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
+/* ボタンの角に重ねる。数が出入りしても、隣の部品が動かない */
+.btn:has(> .count.corner) {
+  position: relative;
+}
+.count.corner {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+}
 .count.quiet {
   background: var(--c-border-faint);
   color: var(--c-sub);
@@ -376,6 +388,15 @@ textarea {
   margin-top: 2px;
   color: var(--c-muted);
   font-size: var(--fs-m);
+}
+/* 題の横の印は、題の字の中心にそろえる */
+.page-head h1 .badge {
+  position: relative;
+  top: -3px;
+}
+/* 何も無い画面では、書き出しと印刷を出さない */
+.main:has(> .empty, > div:not([hidden]) > .empty) .page-actions > :is(.csv-button, .print-button) {
+  display: none;
 }
 .page-actions {
   display: flex;
@@ -444,6 +465,13 @@ textarea {
   border-width: 1px 0 0;
   border-radius: 0 0 var(--rad-l) var(--rad-l);
 }
+/* 表の両端を、上の題とボタンにそろえる */
+.panel > :is(.tbl, .tbl-wrap > .tbl) :is(th, td):first-child {
+  padding-left: 16px;
+}
+.panel > :is(.tbl, .tbl-wrap > .tbl) :is(th, td):last-child {
+  padding-right: 16px;
+}
 .panel > .tbl-wrap:not(:last-child) {
   border-radius: 0;
 }
@@ -456,13 +484,15 @@ textarea {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-2);
+  /* 部品の種類で高さが変わると、帳票を行き来したときに下の表が跳ねる */
+  min-height: var(--control-h);
   margin-bottom: var(--sp-3);
 }
 .toolbar .spacer {
   flex: 1;
 }
-.toolbar .seg + .check {
-  margin-left: var(--sp-2);
+.toolbar :is(.seg, .check) + .check {
+  margin-left: var(--sp-3);
 }
 .grid-2 {
   display: grid;
@@ -733,6 +763,22 @@ input[type='radio'] {
   padding-left: 30px !important;
   text-overflow: ellipsis;
 }
+.search input::-webkit-search-cancel-button {
+  width: 24px;
+  height: 24px;
+  margin-right: -6px;
+  background: var(--c-muted);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-5 -5 26 26' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round'%3E%3Cpath d='M4 4l8 8M12 4l-8 8'/%3E%3C/svg%3E") center / 100% no-repeat;
+  appearance: none;
+  cursor: pointer;
+}
+.search input::-webkit-search-cancel-button:hover {
+  background: var(--c-text);
+}
+/* 何も選んでいない絞り込みの欄。ほかの欄の薄字と同じ色にする */
+select.unset {
+  color: var(--c-muted);
+}
 
 /* ---- 表 ------------------------------------------------------------------ */
 .tbl-wrap {
@@ -750,7 +796,7 @@ input[type='radio'] {
 @keyframes more-to-the-right {
   from,
   85% {
-    --more: 36px;
+    --more: 14px;
   }
   to {
     --more: 0px;
@@ -863,6 +909,10 @@ input[type='radio'] {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.tbl.fixed th.wrap {
+  white-space: normal;
+  line-height: 1.3;
+}
 .tbl.fixed td.wrap {
   white-space: normal;
 }
@@ -933,6 +983,10 @@ input[type='radio'] {
   border-bottom: 3px double var(--c-sub);
   font-weight: 700;
 }
+.journal-total td {
+  border-top: 1px solid var(--c-sub);
+  font-weight: 700;
+}
 .tbl tr.inactive > td {
   color: var(--c-muted);
 }
@@ -951,7 +1005,7 @@ input[type='radio'] {
 .tbl.fixed tr.group > td.sticky {
   overflow: visible;
 }
-/* 右端に残す列。下に続きがもぐっているあいだだけ、左側をぼかして知らせる */
+/* 右端に残す列。下に続きがもぐっているあいだだけ、左側に影を出して知らせる（数字は隠さない） */
 .tbl .sticky.end {
   right: 0;
   left: auto;
@@ -962,8 +1016,7 @@ input[type='radio'] {
   position: absolute;
   inset: 0 100% 0 auto;
   width: var(--more);
-  background: inherit;
-  mask-image: linear-gradient(to left, #000, transparent);
+  background: linear-gradient(to left, rgb(24 40 32 / 14%), transparent);
   content: '';
   pointer-events: none;
   animation: more-to-the-right linear;
@@ -1100,7 +1153,7 @@ button.plain:hover {
 }
 .callout {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 9px;
   padding: 9px 12px;
   border: 1px solid var(--c-border);
@@ -1112,6 +1165,12 @@ button.plain:hover {
   margin: 0;
   padding-left: 1.2em;
 }
+/* アイコンは、文が何行になっても1行目に添える */
+.callout > .says {
+  display: flex;
+  flex: 1;
+  gap: 9px;
+}
 .callout .icon {
   flex: none;
   margin-top: 3px;
@@ -1122,16 +1181,12 @@ button.plain:hover {
   gap: var(--sp-2);
   margin-left: auto;
 }
-/* 右のボタンのほうが高いので、文とアイコンを中央にそろえる。文が細く折れる幅では、ボタンを下に送る */
+/* 文が細く折れる幅では、ボタンを下に送る */
 .callout:has(> .actions) {
   flex-wrap: wrap;
-  align-items: center;
 }
-.callout:has(> .actions) > .grow {
-  flex-basis: calc-size(max-content, min(size, 320px));
-}
-.callout:has(> .actions) > .icon {
-  margin-top: 0;
+.callout:has(> .actions) > .says {
+  flex-basis: calc-size(max-content, min(size, 345px));
 }
 .callout.info {
   border-color: var(--c-accent-border);
@@ -1272,11 +1327,16 @@ dialog.modal.wide {
   --top: max(24px, 6vh);
   width: min(1040px, calc(100vw - 32px));
 }
+/* 長い窓を送っても、題と閉じるボタンは残す */
 .modal-head {
+  position: sticky;
+  z-index: 3;
+  top: 0;
   display: flex;
   align-items: center;
   gap: var(--sp-2);
   padding: 14px 12px 10px 20px;
+  background: inherit;
 }
 .modal-head .btn-icon {
   margin-left: auto;
@@ -1512,6 +1572,11 @@ body:has(.pick-bar) .toasts {
   height: 340px;
   margin-top: var(--sp-2);
 }
+.palette-none {
+  padding: 24px 10px;
+  color: var(--c-sub);
+  text-align: center;
+}
 .palette-heading {
   margin: var(--sp-2) 0 2px;
   padding: 0 10px;
@@ -1531,6 +1596,9 @@ h1:focus {
 .welcome .brand {
   margin-bottom: var(--sp-6);
   padding: 0;
+}
+.welcome h1 + .sub {
+  margin-top: var(--sp-2);
 }
 .welcome > .stack {
   gap: var(--sp-3);
@@ -1598,6 +1666,9 @@ h1:focus {
 .list-summary {
   min-height: 32px;
   margin-bottom: var(--sp-2);
+}
+.list-note {
+  margin: -2px 0 10px;
 }
 .list-foot {
   justify-content: flex-end;
@@ -1727,7 +1798,7 @@ h1:focus {
   height: 100%;
   min-width: 2px;
   border-radius: 0 3px 3px 0;
-  background: var(--viz-1);
+  background: var(--viz-2);
 }
 .statement tr.account > td:first-child {
   padding-left: 26px;
@@ -1770,6 +1841,16 @@ a.cover::after {
   border-bottom: 0;
   background: none !important;
 }
+/* 部門の名前のような長い見出し。2行まで折り返し、入りきらなければ「…」で切る */
+.statement thead .col-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
 .tbl.dense {
   --cell-x: 3px;
   font-size: 11px;
@@ -1788,6 +1869,9 @@ a.cover::after {
 }
 .tbl.dense.statement tr.account > td:first-child {
   padding-left: 18px;
+}
+.tbl.dense :is(th, td):last-child {
+  padding-right: 10px;
 }
 
 /* ---- グラフ -------------------------------------------------------------- */
@@ -1924,6 +2008,10 @@ a.cover::after {
   align-items: baseline;
   gap: var(--sp-2);
 }
+.slip-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .files {
   margin: 0 0 var(--sp-2);
   padding: 0;
@@ -2037,6 +2125,16 @@ a.cover::after {
 .entry-grid td {
   padding: 3px;
 }
+/* 左右の端を、上の日付の欄や下のメモの欄とそろえる */
+.entry-grid :is(th, td):first-child,
+.entry-grid .detail > td:first-child {
+  padding-left: 0;
+}
+/* 足りないところが出入りしても、下の欄を動かさない */
+.entry-problem {
+  min-height: 18px;
+  margin: 2px 0 -8px;
+}
 .entry-grid td:nth-child(3) {
   padding-right: 12px;
 }
@@ -2085,8 +2183,13 @@ a.cover::after {
 .easy-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 14px var(--sp-3);
+  gap: 2px var(--sp-3);
+  align-items: start;
   margin-top: 14px;
+}
+/* 欄の下に1行ぶんを空けておき、足りない理由が出入りしても、下の欄と一覧を動かさない */
+.easy-grid .field {
+  min-height: 79px;
 }
 .easy-grid .date-input,
 .easy-grid .combo {
@@ -2171,28 +2274,6 @@ button.back {
   color: var(--c-sub);
   font-size: 12px;
 }
-/* 幅が無ければ、科目の残高は表のほうで見る。取引先ごとの残りはここでしか比べられないので、2段にして残す */
-@media (max-width: 1240px) {
-  .side-list {
-    flex-basis: 164px;
-  }
-  .side-list a:not(.subitem) .num {
-    display: none;
-  }
-  .side-list a.subitem {
-    flex-wrap: wrap;
-    gap: 0;
-    height: auto;
-    padding-block: 3px;
-    line-height: 1.35;
-  }
-  .side-list a.subitem .ellipsis {
-    flex: 0 0 100%;
-  }
-  .side-list a.subitem .num {
-    margin-left: auto;
-  }
-}
 .side-list a:hover {
   background: var(--c-hover);
 }
@@ -2207,8 +2288,8 @@ button.back {
 
 /* ---- 取込と確認 ----------------------------------------------------------- */
 .services {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(188px, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   margin: 0 0 var(--sp-6);
   padding: 0;
@@ -2225,6 +2306,9 @@ button.back {
   border-radius: var(--rad-l);
   background: var(--c-surface);
   transition: border-color 0.12s, background-color 0.12s;
+  flex: 1 1 160px;
+  min-width: 0;
+  max-width: 240px;
 }
 .service:hover {
   border-color: var(--c-border-strong);
@@ -2296,6 +2380,17 @@ button.back {
 }
 .review-bar .combo {
   width: 230px;
+}
+/* 印を付けるたびに中身が変わるので、折り返すと下の表が動いて、次の印を押し損ねる */
+.review-bar.picking {
+  flex-wrap: nowrap;
+}
+.review-bar.picking .combo {
+  flex: 0 1 230px;
+  min-width: 120px;
+}
+.review-bar.picking > :not(.combo, .spacer) {
+  flex: none;
 }
 .seg-count {
   margin-left: 5px;
@@ -2392,6 +2487,10 @@ button.back {
 .split-lines :is(th, td).num:nth-child(3) {
   padding-right: 19px;
 }
+/* 表の中の、触るまで文字に見える選択は、列の見出しに左をそろえる */
+.sub-accounts select.quiet {
+  margin-left: -8px;
+}
 select.quiet {
   field-sizing: content;
   width: auto;
@@ -2463,6 +2562,9 @@ select.quiet {
   align-items: flex-end;
   gap: 18px;
   margin: 4px 0;
+}
+.balance-check ~ .callout {
+  margin-top: 12px;
 }
 .balance-check > span {
   padding-bottom: 3px;
@@ -2771,6 +2873,18 @@ a.kpi:hover {
   flex: none;
 }
 /* 開くと支払先が並ぶ科目 */
+/* 開く印と名前。幅が足りなければ、うしろの件数から先に縮める */
+.twist-name {
+  display: flex;
+  align-items: center;
+}
+.twist-name > .twist {
+  flex: none;
+}
+.twist-name > .small {
+  flex-shrink: 1000;
+  margin-left: 6px;
+}
 .twist {
   display: inline-flex;
   width: 20px;
@@ -2817,7 +2931,42 @@ button.twist:hover {
   width: calc(100% + 9px);
   height: 28px !important;
   margin-left: -9px;
+  line-height: 1.4;
   text-overflow: ellipsis;
+}
+.tbl .note-input {
+  width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  border-color: var(--c-border);
+  text-overflow: ellipsis;
+}
+/* その場で直せる名前。押せることを、名前の右の鉛筆で知らせる */
+.saved-name {
+  position: relative;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+}
+.saved-name .quiet-input {
+  flex: 0 1 auto;
+  field-sizing: content;
+  width: auto;
+  min-width: 40px;
+  max-width: 100%;
+}
+.saved-name .quiet-input:focus {
+  flex-grow: 1;
+}
+.saved-name .icon {
+  flex: none;
+  margin-left: 2px;
+  color: var(--c-muted);
+  pointer-events: none;
+}
+.saved-name:focus-within .icon {
+  visibility: hidden;
 }
 .tbl tr.inactive .quiet-input:not(:focus) {
   color: inherit;
@@ -2976,6 +3125,9 @@ button.twist:hover {
   position: sticky;
   top: var(--sp-4);
 }
+.sticky-side > .panel + p {
+  margin-top: 10px;
+}
 .credit-options .strong {
   font-weight: 600;
 }
@@ -3048,7 +3200,7 @@ label.deduction-head:has(:disabled) {
   flex-direction: column;
   align-items: flex-start;
   gap: var(--sp-3);
-  padding: 2px 16px 16px 58px;
+  padding: 10px 16px 16px 58px;
 }
 .deductions.no-box .deduction-sheet {
   padding-left: 16px;
@@ -3159,7 +3311,11 @@ label.deduction-head:has(:disabled) {
 .corner-guide {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: var(--sp-6);
+  /* 上の2枚のカードと、左右の位置をそろえる */
+  gap: var(--sp-6) 12px;
+}
+.corner-guide > div {
+  padding-right: var(--sp-3);
 }
 .corner-guide > div {
   display: flex;
@@ -3642,7 +3798,7 @@ button.corner-value > .icon {
   color: var(--c-sub);
   font-size: 12px;
 }
-.setting > :last-child {
+.setting > :last-child:not(:first-child) {
   flex: none;
 }
 .fixed-value {
@@ -3666,8 +3822,6 @@ button.corner-value > .icon {
 }
 .name-list .quiet-input,
 .sub-accounts .quiet-input {
-  flex: 1;
-  width: 100%;
   margin-left: -9px;
 }
 .sub-accounts td:nth-child(2) {
@@ -3702,6 +3856,20 @@ dialog .add-row input {
   align-items: start;
   gap: var(--sp-4);
 }
+/* 角印・ロゴの見本 */
+.seal {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+.seal img {
+  width: 72px;
+  height: 72px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--rad-m);
+  background: #fff;
+  object-fit: contain;
+}
 .opening-table {
   table-layout: fixed;
 }
@@ -3718,9 +3886,9 @@ dialog .add-row input {
   font-weight: 600;
 }
 .opening-table td.num {
-  width: 148px;
+  width: 160px;
   height: 38px;
-  padding: 4px 14px 4px 0;
+  padding: 4px 14px 4px 12px;
 }
 .opening-table tbody tr:first-child > * {
   border-top: 1px solid var(--c-border);
@@ -3993,6 +4161,10 @@ dialog .add-row input {
 .add-service-foot {
   min-height: 132px;
 }
+.row.add-service-foot,
+.csv-reading > .row {
+  align-items: flex-start;
+}
 /* 列を選び直しているあいだに、下の表の高さで画面が動かないようにする */
 .csv-result {
   min-height: 300px;
@@ -4106,9 +4278,16 @@ dialog .add-row input {
 @page wide {
   size: A4 landscape;
 }
-/* 列の少ない表。余白を広く取り、科目と金額を近づける */
-@page narrow {
-  margin-inline: 28mm;
+/* 請求書などの紙面。余白は紙面の側にある */
+@page sheet {
+  margin: 0;
+
+  @top-left {
+    content: none;
+  }
+  @bottom-right {
+    content: none;
+  }
 }
 
 @media print {
@@ -4129,11 +4308,14 @@ dialog .add-row input {
   .months,
   .filter-panel,
   .side-list,
-  .report-with-side > :not(:first-child),
+  .report-with-side > :not(:first-child, .on-paper),
   .list-foot,
   .panel-head .actions,
   .panel-head > .muted,
   .btn,
+  .btn-link,
+  .chip,
+  .add-row,
   .callout,
   .note,
   .toasts,
@@ -4144,6 +4326,21 @@ dialog .add-row input {
   }
   .print-only {
     display: block;
+  }
+  /* 書きかけの請求書などは、入力欄ではなく紙面だけを刷る（発行したものは、控えの PDF を開いて刷る） */
+  .main:has(.paper-sheets canvas) :is(.page-head, .print-caption, .doc-form) {
+    display: none;
+  }
+  .doc-paper {
+    max-height: none;
+  }
+  .paper {
+    overflow: visible;
+    border: 0;
+  }
+  .paper-sheets canvas + canvas {
+    break-before: page;
+    border: 0;
   }
   .main,
   .print-sheet {
@@ -4157,9 +4354,18 @@ dialog .add-row input {
   .print-sheet {
     zoom: 0.85;
   }
-  .main:has(.statement.few) {
-    page: narrow;
-    zoom: 0.92;
+  .main:has(.paper-sheets canvas) {
+    page: sheet;
+    padding: 0;
+    zoom: 1;
+  }
+  /* 列の少ない表は、科目と金額が離れて行を追いにくくなるので、紙の幅いっぱいには広げない（題の位置は、どの紙も同じ） */
+  .statement.few,
+  .main .panel > .tbl-wrap > .tbl:not(.proration) {
+    width: 68%;
+  }
+  .statement thead .col-name {
+    display: block;
   }
   .main:has(.statement.dense),
   .print-sheet:has(.journal) {
@@ -4171,6 +4377,13 @@ dialog .add-row input {
   .report-with-side,
   .with-list {
     display: block;
+  }
+  /* 右の欄のうち、紙にも要るもの（税額の計算・資産の内容など）。本文に続けて、名前と額が離れない幅で置く */
+  .on-paper {
+    position: static;
+    width: 68%;
+    margin-top: var(--sp-6);
+    break-inside: avoid;
   }
 
   .page-head {
@@ -4185,6 +4398,23 @@ dialog .add-row input {
   }
   .print-section {
     margin-bottom: 26px;
+  }
+  /* 打つ欄は、中の文字だけを刷る */
+  .main :is(input:not([type='checkbox'], [type='radio']), select, textarea) {
+    padding: 0;
+    border-color: transparent !important;
+    background: none;
+    color: inherit;
+  }
+  .main input::placeholder {
+    color: transparent;
+  }
+  .payee .check:not(:has(:checked)),
+  .twist {
+    display: none;
+  }
+  .payee > td:first-child {
+    padding-left: 24px !important;
   }
   .tbl tr.of > th {
     height: auto;
@@ -4220,7 +4450,7 @@ dialog .add-row input {
     --col-name: 240px;
   }
   .tbl.with-tax {
-    --col-name: 168px;
+    --col-name: 190px;
     --col-tax: 72px;
   }
   .tbl.with-sub {
@@ -4282,6 +4512,10 @@ dialog .add-row input {
   .ellipsis,
   .tbl.fixed :is(th, td):not(.num, .nowrap) {
     white-space: normal;
+  }
+  /* 長い補助科目は、科目の名前の途中ではなく、補助科目の前で折り返す */
+  .sub-account {
+    display: inline-block;
   }
   tr,
   .kpi,

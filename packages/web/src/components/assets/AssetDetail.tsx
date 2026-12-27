@@ -13,7 +13,8 @@ import { yen } from '../../lib/format.js'
 import { sourceLabel } from '../../lib/labels.js'
 import { useQuery } from '../../lib/query.js'
 import { useWorkspace } from '../../lib/workspace.js'
-import { formatHash, navigate } from '../../nav/route.js'
+import { BackLink } from '../../nav/BackLink.js'
+import { navigate } from '../../nav/route.js'
 import { MonthlyChart } from '../../ui/Chart.js'
 import { Icon } from '../../ui/Icon.js'
 import { SavedMoney } from '../../ui/inputs.js'
@@ -31,10 +32,7 @@ export function AssetDetail({ id }: { id: number }) {
   const query = useQuery(`asset/${id}`, null, () => api.assetSchedule(id))
   return (
     <>
-      <a className="back" href={formatHash({ tab: 'assets' })}>
-        <Icon name="left" size={14} />
-        固定資産
-      </a>
+      <BackLink to={{ tab: 'assets' }}>固定資産</BackLink>
       <Loaded query={query}>{(schedule) => <Detail schedule={schedule} />}</Loaded>
     </>
   )
@@ -135,7 +133,7 @@ function Detail({ schedule: { asset, years, entries } }: { schedule: AssetSchedu
             </Panel>
           )}
         </div>
-        <div className="stack">
+        <div className="stack on-paper">
           <Facts asset={asset} />
           <Entries asset={asset} entries={entries} />
         </div>

@@ -4,7 +4,8 @@ import type { DataDb } from '../../db/router.js'
 import { createCounterparty } from '../../masters/counterparties.js'
 import { createDocument, setDocumentStatus } from '../documents.js'
 import { collectPayment, issueInvoice } from '../invoicing.js'
-import { nextIssueDate, prefillDocument, shiftMonthNames, type PrefillOptions } from '../prefill.js'
+import { shiftMonthNames } from '@kanean/shared'
+import { nextIssueDate, prefillDocument, type PrefillOptions } from '../prefill.js'
 import { invoice, line, openBook, useTempData } from './book.js'
 
 useTempData()
@@ -25,6 +26,17 @@ describe('「11月分」のような月を進める', () => {
   it('月を進め、年が書いてあれば年もまたぐ', () => {
     expect(shiftMonthNames('保守（11月分）', 1)).toBe('保守（12月分）')
     expect(shiftMonthNames('保守（12月分）', 1)).toBe('保守（1月分）')
+    // 請求日を前の月へ直したとき
+    expect(shiftMonthNames('保守（1月分）', -1)).toBe('保守（12月分）')
+    expect(shiftMonthNames('保守費用（2027年2月分）', -14)).toBe('保守費用（2025年12月分）')
+    // 和暦・空白・全角・年をまたぐ範囲
+    expect(shiftMonthNames('サーバー保守 令和8年12月分', 1)).toBe('サーバー保守 令和9年1月分')
+    expect(shiftMonthNames('校正 2026年 12月分', 1)).toBe('校正 2027年 1月分')
+    expect(shiftMonthNames('相談対応 １２月分', 1)).toBe('相談対応 １月分')
+    expect(shiftMonthNames('顧問料（２０２６年１２月分）', 1)).toBe('顧問料（２０２７年１月分）')
+    expect(shiftMonthNames('運用 2026年12月〜2027年1月分', 1)).toBe('運用 2027年1月〜2027年2月分')
+    expect(shiftMonthNames('2026/09月分・26年09月度', 1)).toBe('2026/10月分・26年10月度')
+    expect(shiftMonthNames('R8.12月分', 1)).toBe('R9.1月分')
     expect(shiftMonthNames('2026年12月分 運用', 1)).toBe('2027年1月分 運用')
     expect(shiftMonthNames('12月度 顧問料', 2)).toBe('2月度 顧問料')
     expect(shiftMonthNames('原稿料 11・12月号', 2)).toBe('原稿料 1・2月号')

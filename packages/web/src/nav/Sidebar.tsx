@@ -1,5 +1,7 @@
+import { useState } from 'react'
 import { SCREEN_LABELS } from '@kanean/shared'
 import { api } from '../api.js'
+import { RestartYearDialog } from '../components/InitialYear.js'
 import { todayIso } from '../lib/date.js'
 import { useQuery } from '../lib/query.js'
 import { drawsWindowBar } from '../lib/shell.js'
@@ -79,6 +81,7 @@ function canStartNext(latest: { year: number; status: string }, openCount: numbe
 
 function YearMenu() {
   const { years, year, selectYear } = useWorkspace()
+  const [restarting, setRestarting] = useState(false)
   const latest = years[years.length - 1]
   const startNext = useStartNextYear()
   const items: MenuItem[] = years.toReversed().map((y) => ({
@@ -100,20 +103,31 @@ function YearMenu() {
       separated: true,
     })
   }
+  if (year.canRestart) {
+    items.push({
+      label: '始める年度を選び直す',
+      icon: 'undo',
+      onSelect: () => setRestarting(true),
+      separated: true,
+    })
+  }
   return (
-    <Menu
-      className="btn year-button"
-      label={`会計年度: ${year.year}年度`}
-      items={items}
-      button={
-        <>
-          <span className="strong">{year.year}年度</span>
-          <YearBadge status={year.status} />
-          <span className="grow" />
-          <Icon name="down" size={12} />
-        </>
-      }
-    />
+    <>
+      <Menu
+        className="btn year-button"
+        label={`会計年度: ${year.year}年度`}
+        items={items}
+        button={
+          <>
+            <span className="strong">{year.year}年度</span>
+            <YearBadge status={year.status} />
+            <span className="grow" />
+            <Icon name="down" size={12} />
+          </>
+        }
+      />
+      {restarting && <RestartYearDialog onClose={() => setRestarting(false)} />}
+    </>
   )
 }
 

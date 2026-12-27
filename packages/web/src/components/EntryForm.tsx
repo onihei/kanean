@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, type EntryView, type Side } from '../api.js'
 import {
   copyOf,
@@ -34,12 +34,19 @@ import {
   SuggestInput,
   type ComboOption,
 } from '../ui/inputs.js'
-import { Field } from '../ui/layout.js'
+import { Field, UnreadTo } from '../ui/layout.js'
 import { attempt, toast, toastError } from '../ui/overlay.js'
 import { focusInvalid, submitNow } from '../ui/submit.js'
 import { ChosenEvidence, EvidenceDrop } from './Attachments.js'
 import { TaxCategorySelect } from './TaxCategorySelect.js'
 import { undoEdits, undoEntries } from './undo.js'
+import { useDateProblem } from './yearOfDate.js'
+
+/** 振替伝票の書きかけに添えた書類。 */
+export function useSlipFiles(): [File[], (files: File[]) => void] {
+  const { year } = useWorkspace()
+  return useKept<File[]>(`entry/slip-files/${year.year}`, [])
+}
 
 /** 登録のしかた。confirmed は帳簿に載せる、draft は確認待ちにしておく。 */
 type Saving = 'draft' | 'confirmed'
@@ -63,7 +70,7 @@ export async function attachFiles(entryId: number, files: readonly File[]): Prom
   } catch (e) {
     toastError(
       new Error(
-        `仕訳は登録しましたが、証憑を保存できませんでした。仕訳帳から付け直してください。（${(e as Error).message}）`,
+        `仕訳は登録しましたが、領収書などのファイルを保存できませんでした。仕訳帳から付け直してください。（${(e as Error).message}）`,
       ),
     )
   }
@@ -114,11 +121,27 @@ export function EntryForm({
     latest.current = f(latest.current)
     setDraft(latest.current)
   }
-  const [files, setFiles] = useKept<File[]>('entry/files', [])
+  // 仕訳入力の画面では、添えた書類も書きかけと一緒に残す。窓で開いたとき（直す・複写する）は、閉じれば捨てる。
+  const kept = useSlipFiles()
+  const own = useState<File[]>([])
+  const [files, setFiles] = onEdit ? kept : own
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   /** 送ろうとした登録のしかた。足りない欄に印を付ける。 */
   const [tried, setTried] = useState<Saving | null>(null)
+  /** 表の中の欄の、読み取れない理由（欄の名前 → 理由）。 */
+  const [unread, setUnread] = useState<ReadonlyMap<string, string>>(new Map())
+  const onUnread = useCallback(
+    (at: string, problem: string | null) =>
+      setUnread((known) => {
+        if ((known.get(at) ?? null) === problem) return known
+        const next = new Map(known)
+        if (problem === null) next.delete(at)
+        else next.set(at, problem)
+        return next
+      }),
+    [],
+  )
   const [detail, setDetail] = useState(() =>
     initial.rows.some((r) =>
       [r.debit, r.credit].some((s) => s.counterpartyId ?? s.departmentId ?? s.description),
@@ -130,6 +153,8 @@ export function EntryForm({
 
   const editing = entryId != null
   const totals = draftTotals(draft)
+  // 10桁の額は、ふだんの幅では最後の数字が隠れる。
+  const moneyWidth = Math.max(totals.debit, totals.credit) >= 1_000_000_000 ? 132 : 116
   const isSuspense = (s: SideDraft): boolean =>
     s.account !== null &&
     masters.accounts.some(
@@ -143,8 +168,10 @@ export function EntryForm({
     !draft.rows.some(({ debit, credit }) =>
       [debit, credit].some((s) => s.counterpartyId != null || s.description),
     )
+  const dateProblem = useDateProblem(draft.entryDate)
   const problemOf = (how: Saving): string | null =>
     draftProblem(draft) ??
+    (dateProblem !== null ? '仕訳を入れられない日付です' : null) ??
     // 仮の科目のまま確定すると、確認の一覧から消えて忘れられる。
     (wasDraft &&
     how === 'confirmed' &&
@@ -172,7 +199,8 @@ export function EntryForm({
     const now = draftTotals(latest.current)
     const rest = now[side === 'debit' ? 'credit' : 'debit'] - now[side]
     const value = latest.current.rows.find((r) => r.key === key)?.[side]
-    if (!value?.account || value.amount != null || rest <= 0) return
+    // 打ちかけの、読み取れない文字があれば触らない。
+    if (!value?.account || value.amount != null || input.value !== '' || rest <= 0) return
     setSide(key, side, { amount: rest })
     requestAnimationFrame(() => input.select())
   }
@@ -199,7 +227,8 @@ export function EntryForm({
 
   const save = async (how: Saving) => {
     setTried(how)
-    if (busy) return
+    // 読み取れない文字が残っている欄があれば、打つ前の値で入れずに、その欄へ移る。
+    if (busy || !form.current?.checkValidity()) return
     if (problemOf(how) || unexplained(how)) return focusInvalid(form.current)
     setBusy(true)
     const input = draftInput(draft)
@@ -283,10 +312,13 @@ export function EntryForm({
       }}
     >
       <div className="entry-head">
-        <Field label="日付">
+        <Field
+          label="日付"
+          error={dateProblem ?? (tried && !draft.entryDate && '日付を入れてください')}
+        >
           <DateInput
             autoFocus={!editing}
-            data-autofocus={editing ? undefined : true}
+            data-autofocus
             value={draft.entryDate}
             base={year.startDate}
             onChange={(entryDate) => change((d) => onDate(d, entryDate, masters))}
@@ -305,7 +337,11 @@ export function EntryForm({
                 if (imported)
                   return { ...recallCounter(d, e, masters), description: initial.description }
                 const { description, rows } = copyOf(e, d.entryDate, masters)
-                return { ...d, description, rows }
+                // もう科目か金額を入れてあれば、摘要だけを写す。
+                const typed = d.rows.some((r) =>
+                  [r.debit, r.credit].some((s) => s.account !== null || s.amount !== null),
+                )
+                return { ...d, description, ...(!typed && { rows }) }
               })
             }
           />
@@ -319,10 +355,10 @@ export function EntryForm({
         <colgroup>
           <col />
           <col style={{ width: 128 }} />
-          <col style={{ width: 116 }} />
+          <col style={{ width: moneyWidth }} />
           <col />
           <col style={{ width: 128 }} />
-          <col style={{ width: 116 }} />
+          <col style={{ width: moneyWidth }} />
           <col style={{ width: 34 }} />
         </colgroup>
         <thead>
@@ -348,7 +384,8 @@ export function EntryForm({
                   date={draft.entryDate}
                   options={accountOptions}
                   invalid={tried !== null}
-                  blank={isBlankDraft(draft) && i === 0 && side === 'debit'}
+                  blank={isBlankDraft(draft) && i === 0}
+                  onUnread={onUnread}
                   onAccount={(account) => chooseAccount(row.key, side, account)}
                   onChange={(p) => setSide(row.key, side, p)}
                   onAmountFocus={(input) => fillRest(row.key, side, input)}
@@ -375,7 +412,8 @@ export function EntryForm({
                   <SideDetail
                     key={side}
                     value={row[side]}
-                    label={side === 'debit' ? '借方' : '貸方'}
+                    label={`${i + 1}行目の${side === 'debit' ? '借方' : '貸方'}`}
+                    onUnread={onUnread}
                     onChange={(p) => setSide(row.key, side, p)}
                   />
                 ))}
@@ -415,6 +453,11 @@ export function EntryForm({
           </tr>
         </tfoot>
       </table>
+      <p className="entry-problem error-text small" role="alert">
+        {unread.size > 0
+          ? [...unread].map(([at, problem]) => `${at}: ${problem}`)[0]
+          : tried && problemOf(tried)}
+      </p>
 
       <div className="entry-extra">
         <Field label="メモ" style={{ flex: 1 }}>
@@ -425,12 +468,12 @@ export function EntryForm({
           />
         </Field>
         {editing ? (
-          <Field label="直した理由（変更履歴に残ります）" style={{ flex: 1 }}>
+          <Field label="直した理由（変更の履歴に残ります）" style={{ flex: 1 }}>
             <input value={note} onChange={(e) => setNote(e.target.value)} />
           </Field>
         ) : (
           <div className="field" style={{ flex: 1 }}>
-            証憑
+            領収書など
             <EvidenceDrop
               label={files.length > 0 ? 'ほかにも添付' : '領収書・請求書を添付'}
               onFiles={(f) => setFiles([...files, ...f])}
@@ -441,9 +484,7 @@ export function EntryForm({
       </div>
 
       <div className="entry-foot">
-        <span className="grow error-text small" role="alert">
-          {tried && problemOf(tried)}
-        </span>
+        <span className="grow" />
         {onCancel && (
           <button type="button" className="btn" onClick={onCancel}>
             キャンセル
@@ -468,6 +509,22 @@ export function EntryForm({
   )
 }
 
+type OnUnread = (at: string, problem: string | null) => void
+
+/** 表の中の欄。読み取れない理由を、欄の名前（at）と一緒に伝える。 */
+function Unreadable({
+  at,
+  onUnread,
+  children,
+}: {
+  at: string
+  onUnread: OnUnread
+  children: ReactNode
+}) {
+  const report = useCallback((problem: string | null) => onUnread(at, problem), [at, onUnread])
+  return <UnreadTo report={report}>{children}</UnreadTo>
+}
+
 function SideCells({
   side,
   row,
@@ -476,6 +533,7 @@ function SideCells({
   options,
   invalid,
   blank,
+  onUnread,
   onAccount,
   onChange,
   onAmountFocus,
@@ -488,8 +546,9 @@ function SideCells({
   options: readonly ComboOption[]
   /** 登録を試みたあと。足りない欄を赤くする。 */
   invalid: boolean
-  /** 伝票がまだ空のときの、最初に入れる欄。 */
+  /** 伝票がまだ空のときの、最初に入れる行。 */
   blank: boolean
+  onUnread: OnUnread
   onAccount: (account: string | null) => void
   onChange: (p: Partial<SideDraft>) => void
   onAmountFocus: (input: HTMLInputElement) => void
@@ -501,16 +560,20 @@ function SideCells({
   return (
     <>
       <td>
-        <Combo
-          ref={account}
-          aria-label={`${label}科目`}
-          aria-invalid={(invalid && !value.account && (value.amount != null || blank)) || undefined}
-          placeholder="科目・補助科目"
-          value={value.account}
-          options={options}
-          onChange={onAccount}
-          onEnter={() => account.current && focusAmount(account.current)}
-        />
+        <Unreadable at={`${label}科目`} onUnread={onUnread}>
+          <Combo
+            ref={account}
+            aria-label={`${label}科目`}
+            aria-invalid={
+              (invalid && !value.account && (value.amount != null || blank)) || undefined
+            }
+            placeholder="名前・読み・ローマ字"
+            value={value.account}
+            options={options}
+            onChange={onAccount}
+            onEnter={() => account.current && focusAmount(account.current)}
+          />
+        </Unreadable>
       </td>
       <td>
         <TaxCategorySelect
@@ -523,18 +586,22 @@ function SideCells({
         />
       </td>
       <td>
-        <MoneyInput
-          aria-label={`${label}の金額`}
-          aria-invalid={(invalid && !value.amount && value.account != null) || undefined}
-          value={value.amount}
-          onChange={(amount) => onChange({ amount, taxAmount: null })}
-          onFocus={(e) => onAmountFocus(e.currentTarget)}
-          onKeyDown={(e) => {
-            if (!isPlainEnter(e)) return
-            e.preventDefault()
-            onAmountEnter(e.currentTarget)
-          }}
-        />
+        <Unreadable at={`${label}の金額`} onUnread={onUnread}>
+          <MoneyInput
+            aria-label={`${label}の金額`}
+            aria-invalid={
+              (invalid && !value.amount && (value.account != null || blank)) || undefined
+            }
+            value={value.amount}
+            onChange={(amount) => onChange({ amount, taxAmount: null })}
+            onFocus={(e) => onAmountFocus(e.currentTarget)}
+            onKeyDown={(e) => {
+              if (!isPlainEnter(e)) return
+              e.preventDefault()
+              onAmountEnter(e.currentTarget)
+            }}
+          />
+        </Unreadable>
       </td>
     </>
   )
@@ -547,28 +614,33 @@ const focusAmount = (account: HTMLInputElement): void =>
 function SideDetail({
   value,
   label,
+  onUnread,
   onChange,
 }: {
   value: SideDraft
   label: string
+  onUnread: OnUnread
   onChange: (p: Partial<SideDraft>) => void
 }) {
-  const { departments } = useMasters()
+  const { departments: used, retired } = useMasters()
+  const departments = [...used, ...retired.departments.filter((d) => d.id === value.departmentId)]
   const counterparties = useCounterpartyOptions()
   const partner = useRef<HTMLInputElement>(null)
   return (
     <td colSpan={3}>
       <span className="row">
-        <Combo
-          ref={partner}
-          aria-label={`${label}の取引先`}
-          placeholder="取引先"
-          disabled={!value.account}
-          value={value.counterpartyId == null ? null : String(value.counterpartyId)}
-          options={counterparties}
-          onChange={(id) => onChange({ counterpartyId: id ? Number(id) : null })}
-          onEnter={() => partner.current && focusNext(partner.current)}
-        />
+        <Unreadable at={`${label}の取引先`} onUnread={onUnread}>
+          <Combo
+            ref={partner}
+            aria-label={`${label}の取引先`}
+            placeholder="取引先"
+            disabled={!value.account}
+            value={value.counterpartyId == null ? null : String(value.counterpartyId)}
+            options={counterparties}
+            onChange={(id) => onChange({ counterpartyId: id ? Number(id) : null })}
+            onEnter={() => partner.current && focusNext(partner.current)}
+          />
+        </Unreadable>
         {departments.length > 0 && (
           <select
             aria-label={`${label}の部門`}

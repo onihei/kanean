@@ -7,6 +7,7 @@ import {
   foodTaxRate,
   isReducedRate,
   monthsBetween,
+  shiftMonthNames,
   termBetween,
   type DocumentDetail,
   type DocumentPrefill,
@@ -46,19 +47,6 @@ const termOfLast = (last: DocumentDetail | null): PaymentTerm | null =>
   last?.issueDate && last.dueDate && last.dueDate >= last.issueDate
     ? termBetween(last.issueDate, last.dueDate)
     : null
-
-/** 「11月分」「2026年11月分」「11月度」「9・10月号」の月を、months か月先に進める。 */
-export function shiftMonthNames(text: string, months: number): string {
-  return text.replace(
-    /(?:(\d{4})年)?((?:\d{1,2}月?[・、,〜~-])*\d{1,2})月(?=分|度|号)/g,
-    (whole, year: string | undefined, names: string) => {
-      const numbers = names.match(/\d+/g)!.map(Number)
-      if (numbers.some((n) => n < 1 || n > 12)) return whole
-      const moved = names.replace(/\d+/g, (n) => String(((Number(n) - 1 + months) % 12) + 1))
-      return `${year ? `${Number(year) + Math.floor((numbers[0] - 1 + months) / 12)}年` : ''}${moved}月`
-    },
-  )
-}
 
 export interface PrefillOptions {
   /** もとにする書類。同じ種類なら次の1枚を、違う種類なら（見積書→請求書など）その内容で作る。 */

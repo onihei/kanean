@@ -39,11 +39,20 @@ export interface TaxForecastWhatIf extends TaxForecastScenario {
   delta: Yen
 }
 
+/** 申告のときに納める額と、その期限。 */
+export interface AtFiling {
+  amount: Yen
+  due: string
+  filed: boolean
+}
+
 export interface TaxForecast {
   fiscalYearId: number
   /** 年のはじめ（途中で開業した年は、開業した月）から now までの月数（当月を含む）と、12月までの月数。 */
   elapsedMonths: number
   months: number
+  /** 確定した仕訳のある最後の月。1件も無ければ null。いまの月より前なら、見込みは少なめに出ている。 */
+  lastMonth: number | null
   /** 期中実績（confirmed 仕訳ベース・年換算前）。 */
   actual: {
     /** 事業所得㊺（青色申告特別控除後）。 */
@@ -57,8 +66,8 @@ export interface TaxForecast {
   whatIf?: TaxForecastWhatIf
   /** 申告の前に納まる額（源泉徴収される所得税・予定納税・消費税の中間納付）。 */
   prepaid: Yen
-  /** 申告のときに納める額（すでに納めた分を引いたあと。マイナスは戻る額）と、その期限（YYYY-MM-DD）。 */
-  atFiling: { incomeTax: { amount: Yen; due: string }; consumption: { amount: Yen; due: string } }
+  /** 申告のときに納める額（すでに納めた分を引いたあと。マイナスは戻る額）と、その期限（YYYY-MM-DD）、申告を済ませたか。 */
+  atFiling: { incomeTax: AtFiling; consumption: AtFiling }
   /** この見込みどおりなら、翌年の7月と11月に1回ずつ納める予定納税の額。要らなければ 0。 */
   nextYearPrepayment: Yen
   /** まだ帳簿に入れていないが、見込みに入れている決算の仕訳。 */

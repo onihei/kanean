@@ -1,7 +1,13 @@
 import type { JournalAccountTarget, JournalImportAccount } from '@kanean/shared'
 import { useMemo, useState } from 'react'
 import { api } from '../../api.js'
-import { accountKey, accountOptions, parseAccountKey, useMasters } from '../../lib/masters.js'
+import {
+  accountKey,
+  accountOptions,
+  NOTHING_RETIRED,
+  parseAccountKey,
+  useMasters,
+} from '../../lib/masters.js'
 import { useQuery } from '../../lib/query.js'
 import { YenCol } from '../../ui/cols.js'
 import { Icon } from '../../ui/Icon.js'
@@ -28,7 +34,10 @@ export function AccountTargets({ accounts, targets, onChoose }: Props) {
   const masters = useMasters()
   const items = useQuery('statementItems', null, api.statementItems, true).data ?? []
   const options = useMemo(() => accountOptions(masters), [masters])
-  const parents = useMemo(() => accountOptions({ ...masters, subAccounts: [] }), [masters])
+  const parents = useMemo(
+    () => accountOptions({ ...masters, subAccounts: [], retired: NOTHING_RETIRED }),
+    [masters],
+  )
   const [ways, setWays] = useState<Readonly<Record<string, Way>>>({})
   return (
     <div className="tbl-wrap">

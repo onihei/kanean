@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull, lte, type SQL } from 'drizzle-orm'
+import { and, asc, eq, inArray, isNull, lte, ne, type SQL } from 'drizzle-orm'
 import {
   type GeneralLedger,
   type LedgerRow,
@@ -176,10 +176,24 @@ export function generalLedger(
     openingCond: eq(openingBalances.accountId, accountId),
     lineCond: eq(journalLines.accountId, accountId),
   }
+  const openingSubs = db
+    .select({ name: subAccounts.name })
+    .from(openingBalances)
+    .leftJoin(subAccounts, eq(openingBalances.subAccountId, subAccounts.id))
+    .where(
+      and(
+        eq(openingBalances.fiscalYearId, fiscalYearId),
+        conditions.openingCond,
+        ne(openingBalances.amount, 0),
+      ),
+    )
+    .all()
+    .map((o) => o.name)
   return {
     accountId,
     accountName: account.name,
     normalBalance: normal,
+    openingSubs,
     ...buildLedger(db, fiscalYearId, normal, conditions, period),
   }
 }

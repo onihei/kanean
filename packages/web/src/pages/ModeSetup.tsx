@@ -23,8 +23,8 @@ export function ModeSetup({ onDone }: { onDone: (mode: AppMode) => void }) {
   }
   return (
     <Welcome
-      title="どちらの使い方をしますか？"
-      lead="起動したときの画面と、表示するメニューが変わります。あとから設定の「アプリモード」で変えられます。"
+      title="どのように使いますか？"
+      lead="起動したときの画面と、表示するメニューが変わります。あとから、設定の「帳簿」で変えられます。"
     >
       {APP_MODE_CHOICES.map((c) => (
         <button

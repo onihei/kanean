@@ -118,6 +118,7 @@ function matrixRow(m: AccountMeta, cells: DeptCell[]): SortedRow {
     accountName: m.accountName,
     reportType: m.reportType,
     section: m.section,
+    contra: m.contra,
     byDept,
     total: sum(byDept),
     sortOrder: m.sortOrder,

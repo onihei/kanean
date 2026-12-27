@@ -1,11 +1,12 @@
 import { NO_SUB_ID, STATEMENT_SECTIONS } from '@kanean/shared'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { api, ledgerUrl, type GeneralLedger, type SubLedger, type TrialBalance } from '../api.js'
 import { CsvButton } from '../components/CsvButton.js'
 import { EntryDrawer } from '../components/EntryDrawer.js'
-import { commonSub, LedgerTable } from '../components/LedgerTable.js'
+import { LedgerTable, subNote } from '../components/LedgerTable.js'
 import { MonthPicker } from '../components/MonthPicker.js'
 import { NoEntries } from '../components/NoEntries.js'
+import { useDraftNote } from '../components/report.js'
 import { monthBounds } from '../lib/format.js'
 import { matcher, searchTarget } from '../lib/kana.js'
 import { shortCompany } from '../lib/labels.js'
@@ -14,8 +15,9 @@ import { useMasters } from '../lib/masters.js'
 import { periodLabel, useReportPeriod } from '../lib/period.js'
 import { useKept, useQuery } from '../lib/query.js'
 import { useWorkspace } from '../lib/workspace.js'
+import { BackLink } from '../nav/BackLink.js'
 import { SCREENS } from '../nav/nav.js'
-import { formatHash, replaceRoute, useHashRoute } from '../nav/route.js'
+import { formatHash, navigate, replaceRoute, useHashRoute } from '../nav/route.js'
 import { Icon } from '../ui/Icon.js'
 import { Loaded, Page } from '../ui/layout.js'
 import { Money } from '../ui/Money.js'
@@ -51,6 +53,12 @@ export function LedgerView({ accountId, subId }: { accountId?: number; subId?: n
     else if (last ?? first) replaceRoute({ tab: 'ledger', ledgerAccountId: last ?? first })
   }, [accountId, last, first, setLast])
 
+  if (!balances.data && balances.error)
+    return (
+      <Page title="総勘定元帳">
+        <Loaded query={balances}>{() => null}</Loaded>
+      </Page>
+    )
   if (balances.data && first == null) {
     return (
       <Page title="総勘定元帳">
@@ -61,12 +69,7 @@ export function LedgerView({ accountId, subId }: { accountId?: number; subId?: n
   const from = SCREENS.find((s) => s.key === tab)
   return (
     <>
-      {tab !== 'ledger' && from && (
-        <a className="back" href={formatHash({ tab })}>
-          <Icon name="left" size={14} />
-          {from.label}に戻る
-        </a>
-      )}
+      {tab !== 'ledger' && from && <BackLink to={{ tab }}>{from.label}に戻る</BackLink>}
       <div className="with-list">
         <AccountList
           balances={rows}
@@ -115,6 +118,28 @@ function AccountList({
   const shown = balances.filter(
     (b) => !q || hit(searchTarget(b.accountName, readings.get(b.accountId))),
   )
+  // 絞り込みから外れた科目へ（⌘K などで）移ったら、いま見ている科目が一覧に無い、ということのないように絞り込みをやめる。
+  const [seen, setSeen] = useState(accountId)
+  if (seen !== accountId) {
+    setSeen(accountId)
+    if (q && !shown.some((b) => b.accountId === accountId)) setQ('')
+  }
+  /** 欄に打ったまま、Enter で先頭の科目を、↓↑ で前後の科目を開く。 */
+  const pick = (e: KeyboardEvent) => {
+    if (e.nativeEvent.isComposing) return
+    const at = shown.findIndex((b) => b.accountId === accountId)
+    const next =
+      e.key === 'Enter'
+        ? shown[0]
+        : e.key === 'ArrowDown'
+          ? shown[at + 1]
+          : e.key === 'ArrowUp'
+            ? shown[at - 1]
+            : undefined
+    if (!next) return
+    e.preventDefault()
+    navigate({ tab, ledgerAccountId: next.accountId })
+  }
   const current = useRef<HTMLAnchorElement>(null)
   const loaded = balances.length > 0
   useEffect(() => {
@@ -130,6 +155,7 @@ function AccountList({
           placeholder="科目を探す"
           aria-label="科目を探す"
           onChange={(e) => setQ(e.target.value)}
+          onKeyDown={pick}
         />
       </span>
       <nav>
@@ -168,7 +194,7 @@ function AccountList({
             </div>
           )
         })}
-        {q && shown.length === 0 && <p className="muted small">当てはまる科目がありません。</p>}
+        {q && shown.length === 0 && <p className="muted small">条件に合う科目はありません。</p>}
       </nav>
     </aside>
   )
@@ -198,10 +224,16 @@ function Ledger({
     : ''
   const kind = subId != null ? '補助元帳' : '総勘定元帳'
   const label = periodLabel({ month, upTo: false }, year.year)
+  const unconfirmed = useDraftNote()
   const print = async (ledgers: readonly (GeneralLedger | SubLedger)[], paperTitle: string) =>
     printPaper(
       <>
-        <PaperHead title={paperTitle} book={book.name} caption={`${label}　（単位: 円）`} />
+        <PaperHead
+          title={paperTitle}
+          book={book.name}
+          caption={`${label}　（単位: 円）`}
+          note={unconfirmed}
+        />
         {ledgers.map((l) => (
           <section key={l.accountId} className="print-section">
             <LedgerTable
@@ -216,12 +248,7 @@ function Ledger({
   return (
     <Page
       title={title || kind}
-      lead={
-        ledger &&
-        (subId == null && commonSub(ledger)
-          ? `${kind}　補助科目はどれも「${commonSub(ledger)}」`
-          : kind)
-      }
+      lead={ledger && [kind, subNote(ledger)].filter(Boolean).join('　')}
       actions={
         ledger && (
           <>

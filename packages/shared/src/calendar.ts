@@ -55,3 +55,41 @@ export const termBetween = (issued: string, due: string): PaymentTerm => ({
 
 export const dueOn = (issued: string, { month, day }: PaymentTerm): string =>
   dayOfMonth(issued, month, day)
+
+/** 月の前に書く年。「2026年」「令和8年」「R8.」「26年」。 */
+const YEAR_BEFORE = String.raw`(?:令和|R)\s*(?:[\d０-９]{1,2}|元)\s*[年./]\s*|[\d０-９]{4}\s*[年./]\s*|[\d０-９]{2}\s*年\s*`
+const MONTH = String.raw`[\d０-９]{1,2}`
+/** 「分」「度」「号」の付く月の並び。「11月分」「9・10月号」「2026年12月〜2027年1月分」。 */
+const MONTH_RUN = new RegExp(
+  String.raw`(?:(?:${YEAR_BEFORE})?${MONTH}\s*月?\s*[・、,，〜～~\-－−]\s*)*(?:${YEAR_BEFORE})?${MONTH}\s*月(?=\s*[分度号])`,
+  'g',
+)
+const ONE_MONTH = new RegExp(
+  String.raw`(${YEAR_BEFORE})?(${MONTH})(?=\s*(?:月|[・、,，〜～~\-－−]|$))`,
+  'g',
+)
+
+const numberOf = (digits: string): number =>
+  digits === '元' ? 1 : Number(digits.normalize('NFKC'))
+/** もとの書き方（全角・頭の0）に合わせて書く。 */
+const likeThis = (written: string, n: number): string => {
+  const digits = /^[0０]/.test(written) ? String(n).padStart(2, '0') : String(n)
+  return /[０-９]/.test(written)
+    ? digits.replace(/\d/g, (d) => String.fromCharCode(d.charCodeAt(0) + 0xfee0))
+    : digits
+}
+
+/** 「11月分」「2026年11月分」「令和8年11月度」「9・10月号」の月を、months か月先に進める（マイナスなら前に戻す）。年が書いてあれば、年も動かす。 */
+export function shiftMonthNames(text: string, months: number): string {
+  return text.replace(MONTH_RUN, (run) => {
+    const named = [...run.matchAll(ONE_MONTH)].map((m) => numberOf(m[2]))
+    if (named.some((n) => n < 1 || n > 12)) return run
+    return run.replace(ONE_MONTH, (_, year: string | undefined, month: string) => {
+      const at = numberOf(month) - 1 + months
+      const movedYear = year?.replace(/[\d０-９]+|元/, (y) =>
+        likeThis(y, numberOf(y) + Math.floor(at / 12)),
+      )
+      return `${movedYear ?? ''}${likeThis(month, (((at % 12) + 12) % 12) + 1)}`
+    })
+  })
+}

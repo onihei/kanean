@@ -30,7 +30,7 @@ const SCREENS: readonly (readonly (readonly [OpenableTab, number?])[])[] = [
     ['ledger', 6],
   ],
   [['trial'], ['pl', 7], ['bs', 8], ['trend'], ['dept']],
-  [['assets'], ['closing', 9], ['proration'], ['statement'], ['tax'], ['incometax'], ['filing', 0]],
+  [['assets'], ['closing', 9], ['proration'], ['statement'], ['incometax'], ['tax'], ['filing', 0]],
 ]
 
 export function appMenu(

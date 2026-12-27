@@ -1,6 +1,7 @@
 import { api, type DocumentType } from '../../api.js'
 import { DOCUMENT_LABELS, nextDraft } from '../../lib/documents.js'
 import { useQuery } from '../../lib/query.js'
+import { BackLink } from '../../nav/BackLink.js'
 import { formatHash } from '../../nav/route.js'
 import { Icon } from '../../ui/Icon.js'
 
@@ -10,10 +11,9 @@ export function BackToList({ docType, id }: { docType: DocumentType; id?: number
   const next = id != null && docs ? nextDraft(docs, id) : undefined
   return (
     <div className="row between">
-      <a className="back" href={formatHash({ tab: 'invoices', documentType: docType })}>
-        <Icon name="left" size={14} />
+      <BackLink to={{ tab: 'invoices', documentType: docType }}>
         {DOCUMENT_LABELS[docType]}の一覧
-      </a>
+      </BackLink>
       {next && (
         <a className="back" href={formatHash({ tab: 'invoices', documentId: next.id })}>
           次の下書き{next.counterpartyName && `（${next.counterpartyName}）`}

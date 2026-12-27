@@ -81,7 +81,8 @@ $DATA_DIR/
   control.sqlite              … books（帳簿レジストリ・archived_at）/ backup_status / app_settings（アプリモード）
   books/{book_id}.sqlite      … 会計データ一式（帳簿ごと）
   books/{book_id}/attachments/… 証憑ファイル（Phase5 slice8・DBと並ぶper-book隔離）
-  backups/{timestamp}/        … WAL整合スナップショット（control + 全 books/*.sqlite + attachments。Phase5 slice10）
+  backups/{帳簿の名前}/       … 帳簿ごとの控え（自動。置き場所は設定で変えられる。§11.2）
+  backups/{timestamp}/        … WAL整合スナップショット（CLI。control + 全 books/*.sqlite + attachments。Phase5 slice10）
   pre-restore-{timestamp}/    … restore --apply が現行データを退避した先（確認後に手動削除）
   pre-import-{timestamp}/     … 取り込み（--mode=replace）が置換前データを退避した先（同上）
 ```
@@ -212,7 +213,8 @@ web 起動 → GET /api/app-mode
 | `depreciation` / `assetSchedule` | 償却の1年分の計算と、1件の予定（使い始めから終わりまで）・使えない償却のしかたの理由 | depreciation 全般 |
 | `proration` | 家事分の計算と、支払先への割り振り | accounting §7 |
 | `document` | 書類の合計（税率ごとに1回の端数処理）・源泉徴収 | accounting §4.2, 5 |
-| `forecast` | 納税額の見込み（年換算・住民税・個人事業税・納める時期） | openspec `tax-forecast` |
+| `withheldTax` | 源泉徴収された税額が、どの年の売上の分か | accounting §5.3 |
+| `forecast` | 納税額の見込み（年換算・住民税・個人事業税・納める時期） | accounting §11.5 |
 | `filing/` | 作成コーナーの画面ごとの入力指示書・申告の期限 | filing-corner-mapping |
 
 - 円の型と端数処理（`Yen`・`applyRate`）、日付、税率の期間は、web も使うので `packages/shared` に置く。
@@ -240,7 +242,7 @@ const businessAmount = floor(mul(depreciation, ratioPercent, 100)) // 例
 | 帳簿・帳票の CSV | `server/reports/csv.ts`（見出しは [data-model §5.2/5.3]） |
 | 決算書・申告書の PDF | **pdf-lib** で官製様式の PDF に、座標を指定して書き込む（日本語フォント埋込）。欄の対応は [form-mapping] |
 | 請求書などの書類 | **pdf-lib** で紙面をはじめから組む（`server/pdf/documentPaper.ts`）。画面の見本と渡す PDF は同じもの |
-| 帳簿・帳票の印刷 | 画面をそのまま印刷用の体裁にする（`web/styles/app.css` の `@media print`）。プリンタへ送る口はデスクトップ版が持つ |
+| 帳簿・帳票の印刷 | 画面か、紙のために組んだ中身を、印刷用の体裁にする（`web/styles/app.css` の `@media print`）。仕上がりを見せて刷る口はデスクトップ版が持つ（§12） |
 
 > 様式の座標は `server/src/pdf/templates/` に、台紙の PDF は `server/assets/forms/` に年分ごとに置く。様式の無い年分は、別の年の様式で代用せず、無いと示す。
 
@@ -307,25 +309,26 @@ Amazon/楽天の商品明細取得を **本体の会計ロジックに内蔵し�
 
 ## 11. バックアップ（[PRD §5]）
 
-- バックアップは UI / CLI（`ops/backup.ts`・`scripts/backup.ts`）からのオンデマンド実行。月次の自動実行・メール送付は未実装（将来課題。§2.5 の通知＝リマインドで代替）。
+- ふだんの保全は**帳簿の控え**が受け持つ。アプリを閉じるときに自動で取り、画面からどの時点にも戻せる（§11.2）。
+- 環境まるごとのスナップショットは CLI（`ops/backup.ts`・`scripts/backup.ts`）で取る。開発や移行の作業の前に使う。
 - **WAL整合スナップショット**で取得する: 単純 `cp` は WAL 未反映で不整合になり得るため、`sqlite3 <db> ".backup <dest>"` または `VACUUM INTO` を使う（`$DATA_DIR` 配下の `control.sqlite`・`books/*.sqlite` が対象）。
 - 単一ファイル＝スナップショットで完結（per-user SQLiteの利点）。`backup_status`（control plane）に記録。
 - 運用手順（cron・restore CLI・注意点）は §12.3。
 - 将来の有料プラン：継続レプリ（Litestream）・世代管理（F-PLAN-2）。
 
-### 11.1 「持ち出し」と「巻き戻し」は別物
+### 11.1 「控え」「持ち出し」「巻き戻し」は別物
 
-データを退避・復帰させる仕組みが2組あり、**用途が違うので混ぜない**。
+データを退避・復帰させる仕組みが3つあり、**用途が違うので混ぜない**。
 UI とドキュメントで書き分ける（利用者が取り違えると、戻したいときに戻せない）。
 
-| | エクスポート／取り込み | バックアップ／リストア |
-|---|---|---|
-| 対象 | **帳簿1冊**（DB＋証憑＋manifest の zip） | **環境まるごと**（control ＋ 全帳簿のスナップショット） |
-| control plane | **含まない** | 含む |
-| 用途 | **別環境**へ持ち出す・持ち込む | **同一環境**を時点まで巻き戻す |
-| 実行 | アプリ起動中（設定→データ管理） | サーバ停止中（CLI） |
-| 入口 | `GET /api/export` / `POST /api/books/import` | `pnpm … backup` / `pnpm … restore` |
-| 退避先 | `pre-import-{timestamp}/`（置換時のみ） | `pre-restore-{timestamp}/` |
+| | 控え | エクスポート／取り込み | バックアップ／リストア |
+|---|---|---|---|
+| 対象 | **帳簿1冊**の、時点ごとの DB と、共有の証憑 | **帳簿1冊**（DB＋証憑＋manifest の zip） | **環境まるごと**（control ＋ 全帳簿のスナップショット） |
+| control plane | 含まない | **含まない** | 含む |
+| 用途 | 間違い・故障から**戻す** | **別環境**へ持ち出す・持ち込む | **同一環境**を時点まで巻き戻す |
+| 実行 | 自動（閉じるとき）＋設定から | アプリ起動中（設定→データの保管） | サーバ停止中（CLI） |
+| 入口 | `/api/books/:id/backups`・`/api/backup-folder` | `GET /api/export` / `POST /api/books/import` | `pnpm … backup` / `pnpm … restore` |
+| 退避先 | いまの内容も控えてから戻す（＋ `pre-import-{timestamp}/`） | 置換の前に控える（＋ `pre-import-{timestamp}/`） | `pre-restore-{timestamp}/` |
 
 エクスポート zip に control plane を**入れない**のは、control がその環境固有のレジストリ
 （複数帳簿・アプリモード・バックアップ記録）だからで、持ち込むと取り込み先の他の帳簿を壊しうる
@@ -340,8 +343,34 @@ UI とドキュメントで書き分ける（利用者が取り違えると、�
 manifest の `sha256` 突合 → `PRAGMA integrity_check` → 最新スキーマへの migrate を
 **配置前**に済ませるので、検証で落ちた時点では既存の帳簿に一切触れていない。
 帳簿IDが衝突したときは 409 で中止し、`?mode=new`（別 ULID で新規）か `?mode=replace`
-（`pre-import-*` へ退避してから置換）を利用者が選ぶ。**黙って上書きも採番もしない**。じぶんの帳簿モードでは
+（いまの内容を控え、`pre-import-*` へ退避してから置換）を利用者が選ぶ。**黙って上書きも採番もしない**。
+選ぶ材料として、いつの帳簿か・仕訳が何件か（取り込む側と、いまの帳簿）を返す。`personal` のモードでは
 帳簿は1冊なので、選ぶのは置換するかどうかだけにする。
+
+### 11.2 帳簿の控え（`server/src/ops/bookBackups.ts`）
+
+```
+<置き場所>/
+  {帳簿の名前}/
+    kanean.json                     … 目録（帳簿ID・名前・控えごとの日時/仕訳の件数/大きさ/sha256）
+    2026-12-28 05-38-12.sqlite      … その時点の DB（WAL 整合スナップショット）
+    attachments/{storage_path}      … 証憑。控えの間で共有し、増えた分だけ写す
+```
+
+- **証憑を毎回写さない**。証憑のファイルは作ったら変えない（差し替えも新しい名前）ので、1組を共有できる。
+  zip を毎回作ると、証憑が増えるほど閉じるのが遅くなり、クラウドへの送信も大きくなる。
+- **取る時機**（`desktop/src/backups.ts`）: 閉じるとき・開いて10秒後（前回の強制終了の取りこぼし）・開いている間は6時間ごと。
+  スナップショットの sha256 が前の控えと同じなら何も作らない。
+- **閉じるとき**は窓を先に消し、控え終えてからプロセスを終える（ふつうは1秒かからない）。
+  クラウドや外付けの返事が無くても、60秒で諦めて終わる。その間にもう一度開かれたら、終えてから開き直す。
+- **残す数**: 新しい3つ、使った日ごとの最後の1つを14日分、月ごとの最後の1つを12か月分。証憑は、前の控えが指しているので消さない。
+- **置き場所**の既定は `$DATA_DIR/backups`。同じディスクにあるので、故障には効かない。設定で iCloud Drive や外付けのディスクの
+  フォルダを選べる（`app_settings.backup_folder`。選んだフォルダの中に「Kanean の控え」を作る）。前の場所の控えは動かさない。
+- **目録が正**。control plane に控えの一覧を持たないので、別の Mac でもフォルダを渡すだけで帳簿を取り込める
+  （`POST /api/backup-folder/find` → `/import`）。control の `backup_status` は、最後に控えた日時と、控えられない理由だけを持つ。
+- **壊れた DB は控えない**（`integrity_check`）。良い控えを、壊れた控えで追い出さないため。
+- **戻す**: いまの内容を控え、控えの sha256 を確かめてから、取り込みと同じ手順（`placeBook`）で置き換える。
+  帳簿のファイルが読めず画面を開けないときも、その場で控えの一覧を出して戻せる。
 
 ---
 
@@ -384,7 +413,8 @@ Electron main プロセス ── アプリ起動中のみ存在（常駐しな�
 - **メニューとキー**: メニューは main プロセスが持ち（`menus.ts`）、選ぶと UI に画面の移動や操作を伝える。画面の名前は
   `@kanean/shared` の `SCREEN_LABELS` 1か所から取る。
 - **閉じる前の保存**: 欄を離れたときに保存する入力は、閉じる前にも保存を待つ（`web/lib/unsaved.ts` ↔ `mainWindow.ts`。最長3秒）。
-- **印刷**: 帳簿の印刷は、画面とは別に紙のための内容を組み、隠しウィンドウで PDF にしてから印刷の画面を出す（`printing.ts`・`web/ui/print.tsx`）。
+- **印刷**: 何を刷るかは画面が決める（仕訳帳や元帳は紙のために組んだ全部の行、請求書は紙面、ほかは画面そのもの。`web/ui/print.tsx`）。
+  それを PDF にして仕上がりを別の窓で見せ、そこから刷るか保存する（`printing.ts`）。⌘P もメニューの「プリント…」も同じ道を通る。
 - **外部のサイト**: 開けるのは `https` の国税庁のサイト（`nta.go.jp` とその下）だけで、既定のブラウザに渡す（`links.ts`）。
   取り込んだ摘要などに紛れた URL から、よそへ飛ばせないようにするため。
 

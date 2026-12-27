@@ -29,6 +29,8 @@ export interface ImportSummary {
   /** dedup_hash 衝突でスキップした総件数（duplicates が上限で丸められても総数はこれが正）。 */
   skippedDup: number
   skippedOutOfPeriod: number
+  /** 開いている年度に入らず、取り込まなかった明細の年。 */
+  outsideYears: number[]
   /** スキップ明細のサンプル（先頭 SAMPLE_LIMIT 件まで。年度まるごと再取込で全件返さない）。 */
   duplicates: SkippedDuplicate[]
   /** パース/挿入で失敗した総件数（部分取込）。 */
@@ -50,6 +52,29 @@ export interface JournalizeSummary {
 export interface CsvImportResult {
   import: ImportSummary
   journalized: JournalizeSummary
+}
+
+/** 取り込もうとしている明細の残高が、取込済みの明細とつながらないところ。別の口座の明細か、間の明細が抜けている。 */
+export interface BalanceBreak {
+  /** 前の明細の日付と、その日の終わりの残高。 */
+  date: string
+  balance: number
+  /** 次の明細の日付と、その取引の前の残高。 */
+  nextDate: string
+  nextBalance: number
+}
+
+/** 口座の、1回の取り込み。 */
+export interface ImportRun {
+  id: number
+  importedAt: string
+  fileName: string | null
+  /** 取り込んだ明細の件数と期間。 */
+  count: number
+  from: string
+  to: string
+  /** そのうち、もう確定した仕訳になっている件数。 */
+  confirmed: number
 }
 
 // --- 取込明細の状態（pending/journalized/ignored） --------------------------
@@ -176,10 +201,14 @@ export interface BalanceDifference {
   /** 明細の残高 − 帳簿の残高。正なら、帳簿に入金が足りないか出金が多い。 */
   amount: number
   /**
-   * 原因らしいもの。見当がつくときだけ。entry・raw は、差とちょうど同じ額のもの。
-   * entry=この口座の明細に無い仕訳（id は仕訳） / raw=仕訳になっていない明細（id は取込明細） / opening=開始残高
+   * 原因らしいもの。見当がつくときだけ。entry・raw・unsplit は、差とちょうど同じ額のもの。
+   * entry=この口座の明細に無い仕訳（id は仕訳） / raw=仕訳になっていない明細（id は取込明細） /
+   * unsplit=同じ取引の仕訳が、口座（補助科目）を付けずに入れてある（id は仕訳） / opening=開始残高
    */
-  cause: { kind: 'entry' | 'raw'; id: number; description: string | null } | OpeningCause | null
+  cause:
+    | { kind: 'entry' | 'raw' | 'unsplit'; id: number; description: string | null }
+    | OpeningCause
+    | null
 }
 
 /** 最初の明細より前から残高が違う。 */
@@ -211,8 +240,13 @@ export interface AccountReconcile {
   lastBalance: number
   /** 同じ日の帳簿の残高（確定した仕訳だけ）。 */
   bookBalance: number | null
-  /** 確認待ちの仕訳をすべて確定したときに、帳簿の残高が動く額。 */
+  /** 確認待ちの仕訳をすべて確定したときに、帳簿の残高が動く額。うち earlierDrafts は、締めていない前の年度の分。 */
   draftAmount: number
+  earlierDrafts: number
+  /** 確認待ちのうち、同じ取引がもう帳簿にありそうなもの。確定すると二重になる。 */
+  duplicateDrafts: number
+  /** 帳簿に載せない明細のうち、同じ取引の仕訳が口座（補助科目）を付けずに入れてあるもの。その仕訳をこの口座に移せば合う。 */
+  unsplitEntries: number
   /** 確認待ちを確定しても残る差と、それが生まれた日。日付のずれで後から打ち消し合う差は含めない。 */
   differences: BalanceDifference[]
   gaps: ReconcileGap[]

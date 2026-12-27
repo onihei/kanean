@@ -18,6 +18,7 @@ import {
   withIssueDate,
   withSaleDate,
   withSuggestion,
+  withTermOf,
 } from '../documents.js'
 
 const input = (over: Partial<DocumentInput> = {}): DocumentInput => ({
@@ -72,6 +73,13 @@ describe('書類の編集', () => {
     ).toMatchObject({ dueDate: '2027-01-31', revenueRecognitionDate: '2026-11-20' })
     expect(withIssueDate(toDraft(input()), null)).toMatchObject({
       issueDate: null,
+      dueDate: '2026-12-31',
+    })
+    // 取引先の支払条件（翌々月10日）を、いまの請求日に当てはめる。
+    expect(
+      withTermOf(toDraft(input()), { issueDate: '2026-12-28', dueDate: '2027-02-10' }),
+    ).toMatchObject({ issueDate: '2026-11-30', dueDate: '2027-01-10' })
+    expect(withTermOf(toDraft(input()), { issueDate: '2026-12-28', dueDate: null })).toMatchObject({
       dueDate: '2026-12-31',
     })
   })

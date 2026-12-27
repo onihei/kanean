@@ -1,25 +1,22 @@
 /** 画面共通のラベル辞書・選択肢定数。 */
+import { wideKana } from '@kanean/shared'
 import type { AppMode, BusinessCategory } from '../api.js'
 
 /**
- * アプリモードの選択肢（初回選択 ModeSetup と設定 AppModePanel で共用。名称は app-mode spec）。
- * label はモード名、action は初回選択で「行為」として聞くときの見出し。
+ * アプリモードの選択肢（はじめの画面と設定で共用。app-mode spec）。画面では「使い方」と呼び、何をしたいかで選んでもらう。
  */
-export const APP_MODE_CHOICES: { mode: AppMode; label: string; action: string; detail: string }[] =
-  [
-    {
-      mode: 'personal',
-      label: 'じぶんの帳簿',
-      action: '自分の帳簿をつける',
-      detail: '帳簿は1冊です。起動すると、そのまま自分の帳簿が開きます。',
-    },
-    {
-      mode: 'office',
-      label: '事務所',
-      action: '複数の事業者の帳簿を預かる',
-      detail: '顧問先ごとに帳簿を分けます。起動するたびに、開く帳簿を選びます。',
-    },
-  ]
+export const APP_MODE_CHOICES: { mode: AppMode; action: string; detail: string }[] = [
+  {
+    mode: 'personal',
+    action: '自分の帳簿をつける',
+    detail: '帳簿は1冊です。起動すると、そのまま自分の帳簿が開きます。',
+  },
+  {
+    mode: 'office',
+    action: '複数の事業者の帳簿を預かる',
+    detail: '顧問先ごとに帳簿を分けます。起動するたびに、開く帳簿を選びます。',
+  },
+]
 
 export const SOURCE_LABELS: Record<string, string> = {
   manual: '手入力',
@@ -43,6 +40,13 @@ export const isImported = (source: string): boolean =>
   source === 'import' || source.startsWith('auto_')
 
 export const ADJ_LABEL: Record<string, string> = { none: '通常', return: '返還', bad_debt: '貸倒' }
+
+/**
+ * 帳簿の表に書く摘要。請求書から作った仕訳は、番号を先に書く。末尾にあると、幅の足りない表で番号から切れ、紙では番号の途中で折れる。
+ * 半角カナは全角にする（濁点が離れて読みにくいため）。元の文字は変えない。
+ */
+export const remarkText = (text: string): string =>
+  wideKana(text.replace(/^(.*)（請求書 ([^）]+)）$/, '$2　$1'))
 
 /** 表の幅に収めた会社名（株式会社 → ㈱）。 */
 export const shortCompany = (name: string): string =>

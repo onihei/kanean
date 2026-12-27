@@ -12,6 +12,7 @@ export function ScreenPage({
   tabs: own,
   ...props
 }: {
+  /** 印刷したときの題。省くと画面の名前。 */ paperTitle?: string
   lead?: ReactNode
   actions?: ReactNode
   tabs?: ReactNode

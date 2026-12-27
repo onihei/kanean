@@ -23,11 +23,11 @@ export function PlannedYears({ years, selected, from, gone, voluntary }: Props) 
         <tr>
           <th>年</th>
           {!voluntary && <th className="num">月数</th>}
-          <th className="num">はじめの残高</th>
+          <th className="num">年初の帳簿価額</th>
           <th className="num">償却費</th>
           {household && <th className="num">家事分</th>}
           {household && <th className="num">経費になる額</th>}
-          <th className="num">年末の残高</th>
+          <th className="num">年末の帳簿価額</th>
           <th className="center">仕訳</th>
         </tr>
       </thead>
@@ -88,7 +88,7 @@ export function BriefYears({ years, selected }: Pick<Props, 'years' | 'selected'
           <th>年</th>
           <th className="num">償却費</th>
           <th className="num">経費になる額</th>
-          <th className="num">年末の残高</th>
+          <th className="num">年末の帳簿価額</th>
         </tr>
       </thead>
       <tbody>

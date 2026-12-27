@@ -17,8 +17,9 @@ import { Field } from '../ui/layout.js'
 import { attempt, Dialog } from '../ui/overlay.js'
 import { useProblems } from '../ui/problems.js'
 import { CounterpartyDialog } from './CounterpartyDialog.js'
+import { TaxCategorySelect } from './TaxCategorySelect.js'
 
-export type BulkEditKind = 'account' | 'counterparty' | 'department'
+export type BulkEditKind = 'account' | 'tax' | 'counterparty' | 'department'
 
 interface Props {
   entries: readonly EntryView[]
@@ -32,6 +33,8 @@ interface Props {
 export const BulkEditDialog = ({ kind, ...props }: Props & { kind: BulkEditKind }) =>
   kind === 'account' ? (
     <ChangeAccount {...props} />
+  ) : kind === 'tax' ? (
+    <ChangeTax {...props} />
   ) : kind === 'counterparty' ? (
     <SetCounterparty {...props} />
   ) : (
@@ -43,44 +46,62 @@ function ChangeAccount({ entries, filteredBy, onDone, onClose }: Props) {
   const masters = useMasters()
   const options = useAccountOptions()
   const used = usedAccounts(entries)
-  const isResult = (key: string) =>
-    masters.accounts.find((a) => a.id === parseAccountKey(key).accountId)?.reportType === 'PL'
-  const [chosen, setChosen] = useState<string | null>(null)
-  // 絞り込んでいる科目か、経費・売上の科目を変えることがほとんど。
+  /** 現金・預金や、カードの未払金。変えると、その口座の残高が明細と合わなくなる。 */
+  const isFund = (key: string) => {
+    const { accountId, subAccountId } = parseAccountKey(key)
+    return (
+      masters.accounts.find((a) => a.id === accountId)?.category === '現金及び預金' ||
+      masters.subAccounts.some((s) => s.id === subAccountId && s.linkedAccountRef !== null)
+    )
+  }
+  // 絞り込んでいる科目を変える。ほかには、口座の相手の科目が1つだけなら、それを変えることがほとんど。決められなければ、選んでもらう。
+  const others = used.filter((a) => !isFund(a.key))
   const usual =
     used.find((a) => a.key === filteredBy) ??
     used.find((a) => filteredBy && a.key.startsWith(`${filteredBy}/`)) ??
-    used.find((a) => isResult(a.key)) ??
-    used[0]
-  const from = chosen ?? usual.key
+    (others.length === 1 ? others[0] : null)
+  const [from, setFrom] = useState<string | null>(usual?.key ?? null)
   const [to, setTo] = useState<string | null>(null)
   const [note, setNote] = useState('')
-  const source = used.find((a) => a.key === from)!
+  const source = used.find((a) => a.key === from)
   const taxLabel = (key: string) =>
     masters.taxCategories.find(
       (t) => t.id === defaultTaxCategory(masters, parseAccountKey(key), year.endDate),
     )?.label ?? '対象外'
   const tax = to && taxLabel(to)
   const problems = useProblems({
+    from: from === null && '変える科目を選んでください',
     to: to === null ? '新しい科目を選んでください' : to === from && 'いまと同じ科目です',
   })
   return (
     <Frame
       problems={problems}
-      title={`${entries.length}件の仕訳の科目を変える`}
-      okLabel={`${source.count}件の科目を変える`}
+      title={`選んだ${entries.length}件のうち、科目を変える`}
+      okLabel={source ? `${source.count}件の科目を変える` : '科目を変える'}
       send={() =>
         api.bulkEdit({
           ids: entries.map((e) => e.id),
-          account: { from: parseAccountKey(from), to: parseAccountKey(to!) },
+          account: { from: parseAccountKey(from!), to: parseAccountKey(to!) },
           note: note.trim() || null,
         })
       }
       onDone={onDone}
       onClose={onClose}
     >
-      <Field label="変える科目" hint={`合計 ${yen(source.amount)}`}>
-        <select value={from} onChange={(e) => setChosen(e.target.value)}>
+      <Field
+        label="変える科目"
+        error={problems.of('from')}
+        hint={
+          source &&
+          `合計 ${yen(source.amount)}${isFund(source.key) ? '。口座の科目を変えると、明細の残高と合わなくなります' : ''}`
+        }
+      >
+        <select
+          value={from ?? ''}
+          data-autofocus={from === null || undefined}
+          onChange={(e) => setFrom(e.target.value)}
+        >
+          {from === null && <option value="">選んでください</option>}
           {used.map((a) => (
             <option key={a.key} value={a.key}>
               {a.label}（{a.count}件）
@@ -92,16 +113,87 @@ function ChangeAccount({ entries, filteredBy, onDone, onClose }: Props) {
         label="新しい科目"
         error={problems.of('to')}
         hint={
-          tax && tax !== taxLabel(from)
+          tax && from && tax !== taxLabel(from)
             ? `自分で選んだもののほかは、税区分も「${shortTaxLabel(tax)}」に変わります`
             : undefined
         }
       >
         <Combo
-          data-autofocus
-          placeholder="科目を選ぶ"
+          data-autofocus={from !== null || undefined}
+          placeholder="名前・読み・ローマ字で探せます"
           value={to}
           options={options.filter((o) => o.key !== from)}
+          onChange={setTo}
+        />
+      </Field>
+      <Reason value={note} onChange={setNote} />
+    </Frame>
+  )
+}
+
+function ChangeTax({ entries, onDone, onClose }: Props) {
+  const { year } = useWorkspace()
+  const { taxCategories } = useMasters()
+  /** 選んだ仕訳で使っている税区分と、その仕訳の件数。対象外は、どの仕訳にもある口座の行のものなので出さない。 */
+  const used = taxCategories
+    .filter((t) => t.taxability !== 'out_of_scope')
+    .map((t) => ({
+      id: t.id,
+      label: t.label,
+      count: entries.filter((e) => e.lines.some((l) => l.taxCategoryId === t.id)).length,
+    }))
+    .filter((t) => t.count > 0)
+  const [from, setFrom] = useState<number | null>(used.length === 1 ? used[0].id : null)
+  const [to, setTo] = useState<number | null>(null)
+  const [note, setNote] = useState('')
+  const source = used.find((t) => t.id === from)
+  const problems = useProblems({
+    from:
+      from === null &&
+      (used.length === 0
+        ? '選んだ仕訳に、税区分の付いた行がありません'
+        : '変える税区分を選んでください'),
+    to: to === null ? '新しい税区分を選んでください' : to === from && 'いまと同じ税区分です',
+  })
+  return (
+    <Frame
+      problems={problems}
+      title={`選んだ${entries.length}件のうち、税区分を変える`}
+      okLabel={source ? `${source.count}件の税区分を変える` : '税区分を変える'}
+      send={() =>
+        api.bulkEdit({
+          ids: entries.map((e) => e.id),
+          tax: { from: from!, to: to! },
+          note: note.trim() || null,
+        })
+      }
+      onDone={onDone}
+      onClose={onClose}
+    >
+      <Field label="変える税区分" error={problems.of('from')}>
+        <select
+          value={from ?? ''}
+          data-autofocus={from === null || undefined}
+          onChange={(e) => setFrom(Number(e.target.value))}
+        >
+          {from === null && <option value="">選んでください</option>}
+          {used.map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.label}（{t.count}件）
+            </option>
+          ))}
+        </select>
+      </Field>
+      <Field
+        label="新しい税区分"
+        error={problems.of('to')}
+        hint="税額は、新しい税区分で計算し直します"
+      >
+        <TaxCategorySelect
+          usedOnly
+          data-autofocus={from !== null || undefined}
+          date={year.endDate}
+          value={to}
           onChange={setTo}
         />
       </Field>

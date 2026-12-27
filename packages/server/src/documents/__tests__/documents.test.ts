@@ -140,6 +140,13 @@ describe('書類の下書き', () => {
     expect(found('みなと')).toEqual([a])
     expect(found('WEBサイト')).toEqual([b])
     expect(found('55,000')).toEqual([b])
+    // 源泉徴収のある請求書は、一覧と紙面に出る請求額（110,000 − 10,210）でも、税込の合計でも見つかる。
+    const withheld = createDocument(
+      db,
+      invoice({ docNo: '2026-042', lines: [line(100_000, { withholding: true })] }),
+    )
+    expect(found('99,790')).toEqual([withheld])
+    expect(found('110,000')).toContain(withheld)
     expect(listDocuments(db, { limit: 1 })).toHaveLength(1)
   })
 })

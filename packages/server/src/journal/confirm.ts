@@ -17,7 +17,7 @@ export type {
 import { yen } from '@kanean/shared'
 import { assertBalanced, type Side } from '@kanean/core'
 import { SUSPENSE_ACCOUNT } from '../import/precondition.js'
-import { and, eq, gte, inArray, lte, sql } from 'drizzle-orm'
+import { and, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm'
 import { requireOpenYearId } from '../db/lookups.js'
 import type { DataDb, DataTx } from '../db/router.js'
 import {
@@ -31,7 +31,7 @@ import {
   mappingHistory,
 } from '../db/data/schema.js'
 import { resolveLineTax } from './lineTax.js'
-import { containsText } from '../db/like.js'
+import { containsText, everyWord } from '../db/like.js'
 
 /** draft 仕訳の一覧・編集・確定（web 確認画面用）。確定時に mapping_history を学習。 */
 
@@ -165,6 +165,22 @@ export function countEntries(
     .all()[0].n
 }
 
+/** 確認待ちのうち、取込明細から来ていない仕訳の件数。 */
+export function countTypedDrafts(db: DataDb, fiscalYearId: number): number {
+  return db
+    .select({ n: sql<number>`count(*)` })
+    .from(journalEntries)
+    .leftJoin(rawTransactions, eq(rawTransactions.journalEntryId, journalEntries.id))
+    .where(
+      and(
+        eq(journalEntries.fiscalYearId, fiscalYearId),
+        eq(journalEntries.status, 'draft'),
+        isNull(rawTransactions.id),
+      ),
+    )
+    .all()[0].n
+}
+
 /** SQLite のバインド変数上限（環境により 999）を踏まないよう IN 句を分割するためのチャンク。 */
 function chunked<T>(items: T[], size: number): T[][] {
   const out: T[][] = []
@@ -190,7 +206,10 @@ export function listDrafts(
   if (opts.from) conds.push(gte(journalEntries.entryDate, opts.from))
   if (opts.to) conds.push(lte(journalEntries.entryDate, opts.to))
   // 「素の substring 一致」（メタ文字エスケープ）。listEntries と共有（db/like.ts・issue #143）。
-  if (opts.q) conds.push(containsText(journalEntries.description, opts.q))
+  if (opts.q)
+    conds.push(
+      everyWord(opts.q, (word) => containsText(journalEntries.description, word)) ?? sql`1`,
+    )
 
   let entries = db
     .select()

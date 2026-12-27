@@ -30,7 +30,7 @@ describe('書類の発行', () => {
     })
     expect(doc.journalEntryId).not.toBeNull()
     const copy = readAttachmentBytes(BOOK, getAttachmentRow(db, doc.copies[0].id)!)
-    expect(copy.equals(Buffer.from(await renderDocument(db, input)))).toBe(true)
+    expect(copy.equals(Buffer.from(await renderDocument(db, BOOK, input)))).toBe(true)
   })
 
   it('見積書は発行済みにするだけで、仕訳は作らない', async () => {
@@ -88,7 +88,10 @@ describe('書類の発行', () => {
 describe('書類の紙面', () => {
   it('同じ内容なら同じ PDF になる', async () => {
     const { db } = openBook()
-    const [a, b] = [await renderDocument(db, invoice()), await renderDocument(db, invoice())]
+    const [a, b] = [
+      await renderDocument(db, BOOK, invoice()),
+      await renderDocument(db, BOOK, invoice()),
+    ]
     expect(Buffer.from(a).equals(Buffer.from(b))).toBe(true)
   })
 
@@ -97,12 +100,16 @@ describe('書類の紙面', () => {
     const pages = async (n: number) =>
       (
         await PDFDocument.load(
-          await renderDocument(db, invoice({ lines: Array.from({ length: n }, () => line(1000)) })),
+          await renderDocument(
+            db,
+            BOOK,
+            invoice({ lines: Array.from({ length: n }, () => line(1000)) }),
+          ),
         )
       ).getPageCount()
     expect([await pages(1), await pages(40), await pages(80)]).toEqual([1, 2, 4])
-    await expect(renderDocument(db, { docType: 'invoice', lines: [] })).resolves.toBeInstanceOf(
-      Uint8Array,
-    )
+    await expect(
+      renderDocument(db, BOOK, { docType: 'invoice', lines: [] }),
+    ).resolves.toBeInstanceOf(Uint8Array)
   })
 })

@@ -35,16 +35,16 @@ export function PaperHost() {
 /** 紙の題。どの帳簿のいつの数字か、いつ刷ったものかを必ず添える。 */
 export const PaperHead = ({
   title,
-  book,
-  caption,
+  ...caption
 }: {
   title: string
   book: string
   caption: string
+  note?: string | null
 }) => (
   <header>
     <h1>{title}</h1>
-    <PrintCaption title={title} book={book} caption={caption} />
+    <PrintCaption title={title} {...caption} />
   </header>
 )
 
@@ -52,18 +52,17 @@ export const PrintCaption = ({
   title,
   book,
   caption,
+  note,
 }: {
   title?: string
   book: string
   caption: string
+  /** 1ページ目の題の下にだけ書く断り（確認待ちの仕訳は入っていない、など）。 */
+  note?: string | null
 }) => (
   <>
     <p className="print-caption">
-      <span>
-        {book}
-        {'　'}
-        {caption}
-      </span>
+      <span>{[book, caption, note].filter(Boolean).join('　')}</span>
       <span>{dateText(todayIso())} 出力</span>
     </p>
     {/* 1ページ目には大きな題がある。2ページ目からは紙の上の端に小さく出し、ばらけても何の紙か分かるようにする */}

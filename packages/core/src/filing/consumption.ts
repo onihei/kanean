@@ -35,6 +35,8 @@ export function consumptionGroups(
   // 事業区分を選ぶのは簡易課税だけ。特例と、税率 1% の飲食料品は事業区分を問わない。
   const used = special ? [] : categoriesOf(taxable, ct.businessCategory)
   const rows = special ? [null] : used
+  /** 事業区分を持たない売上と貸倒れを入れる画面。既定の区分（売上が無ければ先頭）の1つだけに入れる。 */
+  const main = used.includes(ct.businessCategory) ? ct.businessCategory : (used[0] ?? null)
   const assetSales = grossOf(taxable.assetSales)
   return [
     screen(
@@ -61,12 +63,12 @@ export function consumptionGroups(
           ]
         : []),
     ]),
-    ...rows.map((category, i) =>
+    ...rows.map((category) =>
       screen(
         'consumption',
         category === null ? 'sales' : `sales/${category}`,
         '事業所得（営業等）の売上（収入）金額等の入力',
-        salesItems(taxable, category, i === 0, ct),
+        salesItems(taxable, category, category === main, ct),
         {
           subject: category === null ? null : `第${category}種事業`,
           guide: '「売上（収入）金額等の入力」の一覧で、区分の［＞］を押して開く',
@@ -188,20 +190,16 @@ function categoriesOf(taxable: TaxableSales, fallback: BusinessCategory): Busine
   return [...found].sort((a, b) => a - b)
 }
 
-/** 区分1つ分の売上。税のかからない売上と貸倒れは事業区分を持たないので、既定の区分（無ければ先頭）に入れる。 */
+/** 区分1つ分の売上。main は、事業区分を持たないもの（税のかからない売上と貸倒れ）も入れる画面。 */
 function salesItems(
   taxable: TaxableSales,
   category: BusinessCategory | null,
-  first: boolean,
-  { businessCategory: fallback, taxableFrom }: ConsumptionTaxReturn,
+  main: boolean,
+  { taxableFrom }: ConsumptionTaxReturn,
 ): FilingSheetItem[] {
   const mine = (l: ConsumptionSalesLine): boolean => category === null || l.category === category
   const sales = taxable.sales.filter(mine)
   const returns = taxable.returns.filter(mine)
-  const main =
-    category === null ||
-    category === fallback ||
-    (first && !taxable.sales.some((l) => l.category === fallback))
   const none = yen(0)
   const { exports, exportReturns, nonTaxable, outOfScope } = main
     ? taxable

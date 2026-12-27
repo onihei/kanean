@@ -1,31 +1,40 @@
 import { useState } from 'react'
+import { splitAccountLabel } from '@kanean/shared'
 import { api, type AccountReconcile, type BalanceDifference } from '../api.js'
 import { EntryDrawer } from '../components/EntryDrawer.js'
 import { openingFix } from '../components/opening.js'
+import { undoEdits } from '../components/undo.js'
 import { monthDay } from '../lib/date.js'
 import { useReportPeriod } from '../lib/period.js'
 import { useKept, useQuery } from '../lib/query.js'
+import { useWorkspace } from '../lib/workspace.js'
 import { formatHash } from '../nav/route.js'
 import { ScreenPage } from '../nav/ScreenPage.js'
 import { Icon } from '../ui/Icon.js'
-import { Empty, Loaded, Panel } from '../ui/layout.js'
+import { Callout, Empty, Loaded, Panel } from '../ui/layout.js'
 import { Money } from '../ui/Money.js'
+import { attempt, toast } from '../ui/overlay.js'
 import { RAW_VIEW } from './RawTransactionsTab.js'
 
 /** 口座の明細に載っている残高と、帳簿の残高を突き合わせる。 */
 export function ReconcileTab() {
+  const { year, readOnly } = useWorkspace()
   const query = useQuery('reconciliation', null, api.reconciliation)
   return (
     <ScreenPage lead="銀行の明細に載っている残高と、帳簿の残高を突き合わせます。">
       <Loaded query={query}>
         {(report) =>
           !report?.accounts.length ? (
-            <Empty title="残高の載った明細がまだありません">
-              <p>銀行の入出金を取り込むと、帳簿の残高と合っているかをここで確かめられます。</p>
-              <a className="btn" href={formatHash({ tab: 'services' })}>
-                明細を取り込む
-              </a>
-            </Empty>
+            readOnly ? (
+              <Empty title={`${year.year}年度に取り込んだ、残高の載った明細はありません`} />
+            ) : (
+              <Empty title="残高の載った明細がまだありません">
+                <p>銀行の入出金を取り込むと、帳簿の残高と合っているかをここで確かめられます。</p>
+                <a className="btn" href={formatHash({ tab: 'services' })}>
+                  明細を取り込む
+                </a>
+              </Empty>
+            )
           ) : (
             <div className="stack">
               {report.accounts.map((a) => (
@@ -41,18 +50,22 @@ export function ReconcileTab() {
 
 function AccountPanel({ account: a }: { account: AccountReconcile }) {
   const rest = a.bookBalance === null ? 0 : a.lastBalance - a.bookBalance - a.draftAmount
-  const [parent, name] = a.label.split('/')
+  const [parent, name] = splitAccountLabel(a.label)
   const ok = a.balanced && rest === 0 && a.differences.length === 0
   return (
     <Panel
       title={name ?? parent}
       note={
-        <span className={ok ? 'badge ok' : 'badge warn'}>
-          {ok
-            ? a.draftAmount === 0
-              ? '合っています'
-              : '確認待ちを確定すると合います'
-            : '合っていません'}
+        <span className={ok && a.duplicateDrafts === 0 ? 'badge ok' : 'badge warn'}>
+          {!ok
+            ? '合っていません'
+            : a.duplicateDrafts > 0
+              ? '確認待ちに重複があります'
+              : a.draftAmount === 0 && a.earlierDrafts === 0
+                ? '合っています'
+                : a.earlierDrafts === 0
+                  ? '確認待ちを確定すると合います'
+                  : '前の年度の確認待ちも確定すると合います'}
         </span>
       }
       actions={
@@ -80,11 +93,51 @@ function AccountPanel({ account: a }: { account: AccountReconcile }) {
         <span aria-hidden>＝</span>
         <Figure label="差" value={rest} strong />
       </dl>
+      {a.duplicateDrafts > 0 && (
+        <Callout
+          kind="warn"
+          actions={
+            <a
+              className="btn btn-sm"
+              href={formatHash({ tab: 'services', serviceSubId: a.subAccountId ?? undefined })}
+            >
+              確認待ちを見る
+            </a>
+          }
+        >
+          確認待ちのうち{a.duplicateDrafts}
+          件は、もう帳簿にある取引と同じようです。「載せない」にしてください（確定すると二重になります）。
+        </Callout>
+      )}
+      {a.unsplitEntries > 0 && a.subAccountId !== null && (
+        <Callout
+          kind="warn"
+          actions={
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => void adopt(a.subAccountId!, name ?? parent)}
+            >
+              この口座に移す
+            </button>
+          }
+        >
+          この口座の明細と同じ取引が{a.unsplitEntries}件、どの口座かを決めていない「{parent}
+          」に入っています。
+        </Callout>
+      )}
       {a.differences.length > 0 && a.accountId !== null && <Differences account={a} />}
       {a.gaps.length > 0 && <Gaps account={a} />}
     </Panel>
   )
 }
+
+/** 口座を付けずに入れた仕訳を、明細の口座のものにする。 */
+const adopt = (subAccountId: number, name: string) =>
+  attempt(async () => {
+    const logIds = await api.adoptUnsplit(subAccountId)
+    toast(`${logIds.length}件の仕訳を、${name}に移しました`, undoEdits(logIds))
+  })
 
 /** @param flow 入金と出金を差し引きした額。出金が多いだけなので、マイナスでも赤くしない。 */
 const Figure = ({
@@ -113,6 +166,7 @@ function causeOf(d: BalanceDifference): string {
   if (d.cause?.kind === 'entry')
     return `明細に無い仕訳${name}が、帳簿にあります（二重の記帳か、別の口座の取引）`
   if (d.cause?.kind === 'raw') return `明細${name}が、仕訳になっていません`
+  if (d.cause?.kind === 'unsplit') return `同じ取引の仕訳${name}が、この口座に入っていません`
   if (d.cause?.kind === 'opening')
     return `最初の明細（${monthDay(d.cause.firstDate)}）より前の取引が帳簿に無いか、開始残高が違います`
   return d.amount < 0
@@ -164,7 +218,7 @@ function Differences({ account: a }: { account: AccountReconcile }) {
                       <button type="button" className="btn btn-sm" onClick={() => void fix.apply()}>
                         {fix.action}
                       </button>
-                    ) : cause?.kind === 'entry' ? (
+                    ) : cause?.kind === 'entry' || cause?.kind === 'unsplit' ? (
                       <button
                         type="button"
                         className="btn-link small"
@@ -221,7 +275,7 @@ function Gaps({ account: a }: { account: AccountReconcile }) {
         <Icon name="warn" size={14} /> 取り込んでいない取引がありそうなところ
       </h3>
       <p className="sub small">
-        次の明細の前に、まだ取り込んでいない取引があります。その期間の明細をもう一度取り込んでください（取込済みの分は重複しません）。
+        次の明細の前に、まだ取り込んでいない取引があります。その期間の明細をもう一度取り込んでください（取込済みの分は重複しません）。別の口座の明細を取り込んでいたら、「取り込む」の画面で、その回を取り消してください。
       </p>
       <div className="tbl-wrap">
         <table className="tbl">

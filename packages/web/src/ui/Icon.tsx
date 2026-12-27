@@ -27,6 +27,8 @@ const PATHS = {
   check: 'M3 8.5l3.2 3.2L13 4.8',
   down: 'M4 6l4 4 4-4',
   up: 'M4 10l4-4 4 4',
+  newest: 'M8 3v10M4.5 9.5 8 13l3.5-3.5',
+  oldest: 'M8 13V3M4.5 6.5 8 3l3.5 3.5',
   left: 'M10 4 6 8l4 4',
   right: 'M6 4l4 4-4 4',
   warn: 'M8 2.3 14.3 13H1.7zM8 6.5v3M8 11.3v.01',

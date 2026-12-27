@@ -3,7 +3,7 @@ import type { EntryLineView, EntryView } from '../api.js'
 import { monthDay } from '../lib/date.js'
 import { pairLines, partnersByRow, type PairedLine } from '../lib/entry.js'
 import { fixedElsewhere } from '../lib/journal.js'
-import { shortCompany, tableTaxLabel } from '../lib/labels.js'
+import { remarkText, shortCompany, tableTaxLabel } from '../lib/labels.js'
 import { SUSPENSE } from '../lib/review.js'
 import { TextCol, YenCol } from '../ui/cols.js'
 import { Icon } from '../ui/Icon.js'
@@ -24,6 +24,7 @@ export function JournalTable({
   onOpen,
   showStatus = false,
   pick,
+  total,
 }: {
   entries: readonly EntryView[]
   selectedId?: number | null
@@ -33,11 +34,14 @@ export function JournalTable({
   showStatus?: boolean
   /** まとめて直す仕訳を選ぶとき。行を押すと、開くかわりに選ぶ。 */
   pick?: Pick
+  /** 紙に刷るとき、最後の行に書く借方と貸方の合計。 */
+  total?: number
 }) {
   /** 最後に選んだ行。Shift を押しながら押すと、ここまでを続けて選ぶ。 */
   const last = useRef<number | null>(null)
   const toggle = (e: EntryView, range: boolean) => {
-    if (!pick || fixedElsewhere(e)) return
+    // 選べない仕訳を端にして続けて選ぶときは、その手前までを選ぶ。
+    if (!pick || (fixedElsewhere(e) && !range)) return
     const at = entries.indexOf(e)
     const from = range && last.current !== null ? last.current : at
     last.current = at
@@ -51,7 +55,7 @@ export function JournalTable({
   const choices = pick ? pickable(entries) : []
   const all = choices.length > 0 && choices.every((e) => pick?.picked.has(e.id))
   const lines = entries.flatMap((e) => e.lines)
-  const amounts = lines.map((l) => l.amount)
+  const amounts = [...lines.map((l) => l.amount), total ?? null]
   const names = (side: EntryLineView['side']) =>
     lines.filter((l) => l.side === side).map((l) => nameText(l.accountName, l.subAccountName))
   return (
@@ -100,6 +104,7 @@ export function JournalTable({
           return (
             <tbody
               key={e.id}
+              data-entry={e.id}
               className={e.id === selectedId || pick?.picked.has(e.id) ? 'entry selected' : 'entry'}
               onClick={pick ? (ev) => toggle(e, ev.shiftKey) : onOpen && (() => onOpen(e.id))}
             >
@@ -163,7 +168,10 @@ export function JournalTable({
                         )}
                       </span>
                       {i === 0 && e.attachmentCount > 0 && (
-                        <span className="mark" title={`証憑が${e.attachmentCount}件あります`}>
+                        <span
+                          className="mark"
+                          title={`領収書などが${e.attachmentCount}件付いています`}
+                        >
                           <Icon name="clip" size={13} />
                         </span>
                       )}
@@ -174,6 +182,23 @@ export function JournalTable({
             </tbody>
           )
         })}
+        {total !== undefined && (
+          <tbody className="entry journal-total">
+            <tr>
+              <td colSpan={2}>合計</td>
+              <td className="sub">{entries.length.toLocaleString()}件</td>
+              <td className="num">
+                <Money v={total} zero="0" />
+              </td>
+              <td className="rule-l" />
+              <td className="num">
+                <Money v={total} zero="0" />
+              </td>
+              <td className="rule-l" />
+              <td />
+            </tr>
+          </tbody>
+        )}
       </table>
     </div>
   )
@@ -181,7 +206,7 @@ export function JournalTable({
 
 /** 摘要の欄に書く文字。取引先を先に書く（元帳と同じ）。 */
 const remark = (partner: string, text: string | null | undefined): string | undefined =>
-  [partner, text].filter(Boolean).join('　') || undefined
+  [partner, text && remarkText(text)].filter(Boolean).join('　') || undefined
 
 /** 帳簿に出す番号。伝票番号を付けていなければ、仕訳の通し番号。 */
 const numberOf = (e: EntryView): string => e.slipNo || String(e.id)

@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import type { Account, SubAccount, TaxCategory } from '../../api.js'
 import { findOptions } from '../../ui/inputs.js'
-import { accountOptions, usualTaxCategories, type Masters } from '../masters.js'
+import {
+  accountOptions,
+  findIn,
+  NOTHING_RETIRED,
+  usualTaxCategories,
+  type Masters,
+} from '../masters.js'
 
 const tax = (
   id: number,
@@ -17,6 +23,7 @@ const tax = (
   rate: 10,
   adjustment: 'none',
   simplifiedCategory: null,
+  used: false,
   ...over,
 })
 const taxCategories = [
@@ -45,6 +52,7 @@ const masters: Masters = {
   taxCategories,
   counterparties: [],
   departments: [],
+  retired: NOTHING_RETIRED,
 }
 const codes = (accountId: number) =>
   usualTaxCategories(masters, { accountId, subAccountId: null }, '2026-05-01').map((t) => t.code)
@@ -96,10 +104,14 @@ describe('科目を、ふだんの言葉で探す', () => {
           category: '',
           reportType: i < 10 ? 'BS' : 'PL',
           usedCount: used[name] ?? 0,
+          isActive: true,
         }) as Account,
     ),
     subAccounts: names.flatMap(([, , ...subs], i) =>
-      subs.map((name, n) => ({ id: (i + 1) * 100 + n, accountId: i + 1, name }) as SubAccount),
+      subs.map(
+        (name, n) =>
+          ({ id: (i + 1) * 100 + n, accountId: i + 1, name, isActive: true }) as SubAccount,
+      ),
     ),
   })
   const find = (text: string, flow?: 'in' | 'out', used?: Record<string, number>) =>
@@ -125,6 +137,30 @@ describe('科目を、ふだんの言葉で探す', () => {
     expect(find('私用', 'in')).toEqual(['事業主借'])
     expect(find('私用', 'out')).toEqual(['事業主貸'])
     expect(find('じぎょうぬし', 'in')).toEqual(['事業主貸', '事業主貸 ／ 源泉所得税', '事業主借'])
+  })
+
+  it('使わないことにした科目は、候補には出さず、名前だけを引けるようにする', () => {
+    const meeting = {
+      id: 50,
+      name: '会議費',
+      searchKey: 'かいぎひ',
+      category: '',
+      reportType: 'PL',
+      usedCount: 9,
+      isActive: false,
+    } as Account
+    const branch = { id: 501, accountId: 1, name: '閉じた口座', isActive: false } as SubAccount
+    const all = {
+      ...chart(),
+      retired: { ...NOTHING_RETIRED, accounts: [meeting], subAccounts: [branch] },
+    }
+    const options = accountOptions(all)
+    expect(options.filter((o) => o.retired).map((o) => [o.key, o.label])).toEqual([
+      ['1/501', '普通預金 ／ 閉じた口座'],
+      ['50', '会議費'],
+    ])
+    expect(findIn(all, 'accounts', 50)?.name).toBe('会議費')
+    expect(findIn(all, 'accounts', 51)).toBeUndefined()
   })
 
   it('消費税は、納めたときの租税公課が先。税込の帳簿で使わない仮払消費税は最後', () => {

@@ -52,6 +52,8 @@ export interface HomeTodo {
 
 export interface HomeFiling {
   year: number
+  /** もう締めた年度。 */
+  closed: boolean
   incomeTax: FilingDue
   /** 免税事業者なら null。 */
   consumption: FilingDue | null
@@ -64,6 +66,8 @@ export interface FilingDue {
   filed: boolean
   /** 提出した後に帳簿を直して、税額が変わっているとき。 */
   difference: FiledDifference | null
+  /** 締めた年度の、まだ出していない申告で納める額（戻るときは負）。計算できなければ null。 */
+  amount?: Yen | null
 }
 
 /** 帳簿をつけ始める前に済ませる設定が、終わっているか。 */

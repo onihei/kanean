@@ -15,22 +15,36 @@ import { shortTaxLabel } from './labels.js'
 import { useQuery } from './query.js'
 import type { ComboOption } from '../ui/inputs.js'
 
-/** 入力欄の候補になるマスタ（有効なものだけ）。どの画面でも同じ値を使い回す。 */
-export interface Masters {
+/** 使わないことにできるマスタ。 */
+interface Retirable {
   accounts: readonly Account[]
   subAccounts: readonly SubAccount[]
-  taxCategories: readonly TaxCategory[]
   counterparties: readonly Counterparty[]
   departments: readonly Department[]
 }
 
-const EMPTY: Masters = {
+/** 入力欄の候補になるマスタ（使っているものだけ）。どの画面でも同じ値を使い回す。 */
+export interface Masters extends Retirable {
+  taxCategories: readonly TaxCategory[]
+  /** 使わないことにしたもの。候補には出さないが、もう付いている仕訳や書類では、欄に名前を出す。 */
+  retired: Retirable
+}
+
+export const NOTHING_RETIRED: Retirable = {
   accounts: [],
   subAccounts: [],
-  taxCategories: [],
   counterparties: [],
   departments: [],
 }
+const EMPTY: Masters = { ...NOTHING_RETIRED, taxCategories: [], retired: NOTHING_RETIRED }
+
+/** id から引く。使わないことにしたものも見つける。 */
+export const findIn = <K extends keyof Retirable>(
+  masters: Masters,
+  kind: K,
+  id: number | null | undefined,
+): Retirable[K][number] | undefined =>
+  [masters[kind], masters.retired[kind]].flatMap((rows) => rows.find((r) => r.id === id) ?? [])[0]
 
 export function useMasters(): Masters {
   const { data } = useQuery(
@@ -39,32 +53,40 @@ export function useMasters(): Masters {
     async () => {
       const [accounts, subAccounts, taxCategories, counterparties, departments] = await Promise.all(
         [
-          api.accounts(),
-          api.subAccounts(),
+          api.accounts(true),
+          api.subAccounts(undefined, true),
           api.taxCategories(),
-          api.counterparties(),
-          api.departments(),
+          api.counterparties(true),
+          api.departments(true),
         ],
       )
-      return { accounts, subAccounts, taxCategories, counterparties, departments }
+      const used = (isActive: boolean): Retirable => ({
+        accounts: accounts.filter((a) => a.isActive === isActive),
+        subAccounts: subAccounts.filter((s) => s.isActive === isActive),
+        counterparties: counterparties.filter((c) => c.isActive === isActive),
+        departments: departments.filter((d) => d.isActive === isActive),
+      })
+      return { ...used(true), taxCategories, retired: used(false) }
     },
     true,
   )
   return data ?? EMPTY
 }
 
-/** 変更の記録に残した id から名前を引く。使わなくしたものは、一覧に無いので名前が出ない。 */
+/** 変更の記録に残した id から名前を引く。もう無いもの（取り込みの取り消しで消えた科目など）は、名前が分からない。 */
 export function useNames(): NamesOf {
-  const { accounts, subAccounts, counterparties, taxCategories } = useMasters()
+  const masters = useMasters()
   return {
     account: (accountId, subAccountId) => {
-      const account = accounts.find((a) => a.id === accountId)?.name ?? '（使っていない科目）'
-      const sub = subAccounts.find((s) => s.id === subAccountId)?.name
+      const account = findIn(masters, 'accounts', accountId)?.name ?? '（消した科目）'
+      const sub = findIn(masters, 'subAccounts', subAccountId)?.name
       return sub ? `${account} ／ ${sub}` : account
     },
-    counterparty: (id) => counterparties.find((c) => c.id === id)?.name ?? '（使っていない取引先）',
+    counterparty: (id) => findIn(masters, 'counterparties', id)?.name ?? '（消した取引先）',
     taxCategory: (id) =>
-      shortTaxLabel(taxCategories.find((t) => t.id === id)?.label ?? '（使っていない税区分）'),
+      shortTaxLabel(
+        masters.taxCategories.find((t) => t.id === id)?.label ?? '（無くなった税区分）',
+      ),
   }
 }
 
@@ -96,7 +118,7 @@ export function taxCategoryOn(
   date: string,
 ): number | null {
   const category = masters.taxCategories.find((t) => t.id === taxCategoryId)
-  const account = masters.accounts.find((a) => a.id === accountId)
+  const account = findIn(masters, 'accounts', accountId)
   return category
     ? categoryOnDate(masters.taxCategories, category, date, account?.name ?? '').id
     : taxCategoryId
@@ -108,8 +130,8 @@ export function defaultTaxCategory(
   { accountId, subAccountId }: AccountRef,
   date: string,
 ): number | null {
-  const sub = masters.subAccounts.find((s) => s.id === subAccountId)
-  const account = masters.accounts.find((a) => a.id === accountId)
+  const sub = findIn(masters, 'subAccounts', subAccountId)
+  const account = findIn(masters, 'accounts', accountId)
   const id =
     sub?.defaultTaxCategoryId ??
     account?.defaultTaxCategoryId ??
@@ -123,7 +145,7 @@ export function defaultTaxCategory(
  * 返品や事業区分の指定のような特別なものは入れない（既定がそうなっている科目では、同じ事業区分のものを入れる）。
  */
 export function usualTaxCategories(masters: Masters, ref: AccountRef, date: string): TaxCategory[] {
-  const account = masters.accounts.find((a) => a.id === ref.accountId)
+  const account = findIn(masters, 'accounts', ref.accountId)
   const standard = masters.taxCategories.find(
     (t) => t.id === defaultTaxCategory(masters, ref, date),
   )
@@ -144,14 +166,15 @@ export function usualTaxCategories(masters: Masters, ref: AccountRef, date: stri
 /**
  * 科目の候補。補助科目は「科目 ／ 補助」の形で科目のすぐ後ろに並べ、補助の名前でも探せるようにする。
  * flow は、お金が出ていくのか入ってくるのか。分かっていれば、個人のお金を指す言葉（生活費など）で合うほうの科目を出す。
+ * 使わないことにしたものは、名前を見せるためだけに入れる（retired）。
  */
 export function accountOptions(
-  { accounts, subAccounts }: Masters,
+  { accounts, subAccounts, retired }: Masters,
   filter: (account: Account) => boolean = () => true,
   flow?: 'in' | 'out',
 ): ComboOption[] {
-  const subsOf = Map.groupBy(subAccounts, (s) => s.accountId)
-  return accounts.filter(filter).flatMap((a) => {
+  const subsOf = Map.groupBy([...subAccounts, ...retired.subAccounts], (s) => s.accountId)
+  return [...accounts, ...retired.accounts].filter(filter).flatMap((a) => {
     // よく使う科目を先に、使った回数が同じなら経費や売上を先に出す。
     const weight = a.usedCount + (a.reportType === 'PL' ? 0.5 : 0)
     const rare = isRare(a)
@@ -164,6 +187,7 @@ export function accountOptions(
         words: wordsOf(a.name, flow),
         weight,
         rare,
+        ...(!a.isActive && { retired: true }),
       },
       ...(subsOf.get(a.id) ?? []).map((s) => ({
         key: accountKey({ accountId: a.id, subAccountId: s.id }),
@@ -171,6 +195,7 @@ export function accountOptions(
         search: searchTarget(a.name, a.searchKey, s.name, subReading(s.name)),
         weight,
         rare,
+        ...(!(a.isActive && s.isActive) && { retired: true }),
       })),
     ]
   })
@@ -182,14 +207,15 @@ export function useAccountOptions(): ComboOption[] {
 }
 
 export function useCounterpartyOptions(): ComboOption[] {
-  const { counterparties } = useMasters()
+  const { counterparties, retired } = useMasters()
   return useMemo(
     () =>
-      counterparties.map((c) => ({
+      [...counterparties, ...retired.counterparties].map((c) => ({
         key: String(c.id),
         label: c.name,
         search: searchTarget(c.name, c.nameKana, c.customerCode),
+        ...(!c.isActive && { retired: true }),
       })),
-    [counterparties],
+    [counterparties, retired],
   )
 }

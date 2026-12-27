@@ -1,4 +1,4 @@
-import { phoneNumber, type Counterparty, type CounterpartyInput } from '@kanean/shared'
+import { partnerKey, phoneNumber, type Counterparty, type CounterpartyInput } from '@kanean/shared'
 import {
   definedEntries,
   getByIdOrThrow,
@@ -89,8 +89,28 @@ export function counterpartyAddress(
   )
 }
 
+/** 同じ名前の取引先を2つ作ると、売掛金の残高も入金の突き合わせも分かれてしまうので、断る。 */
+function requireNewName(db: DataDb, name: string): void {
+  const key = partnerKey(name)
+  const same = db
+    .select({ name: counterparties.name, isActive: counterparties.isActive })
+    .from(counterparties)
+    .all()
+    .filter((c) => partnerKey(c.name) === key)
+  const active = same.find((c) => c.isActive)
+  if (active)
+    throw new Error(
+      `取引先「${active.name}」は、もうあります。別の相手なら、支店名などを足して見分けられる名前にしてください`,
+    )
+  if (same.length > 0)
+    throw new Error(
+      `使わないことにした取引先に「${same[0].name}」があります。設定の「取引先」で、また使うように戻せます`,
+    )
+}
+
 export function createCounterparty(db: DataDb, input: CounterpartyInput): number {
   const fields = buildFields(input)
+  requireNewName(db, fields.name)
   const now = new Date().toISOString()
   return db
     .insert(counterparties)
@@ -104,6 +124,7 @@ export function updateCounterparty(db: DataDb, id: number, input: CounterpartyIn
   // 入力で undefined のキーは現状維持（部分更新でのフィールド消失を防ぐ）。
   // existing は同名カラムを全て持つので、buildFields が拾う入力キーを上書きできる。
   const fields = buildFields({ ...existing, ...definedEntries(input) } as CounterpartyInput)
+  if (partnerKey(fields.name) !== partnerKey(existing.name)) requireNewName(db, fields.name)
   db.update(counterparties)
     .set({ ...fields, updatedAt: new Date().toISOString() })
     .where(eq(counterparties.id, id))

@@ -82,6 +82,7 @@ export function Submissions({
         <RecordDialog
           records={records}
           consumption={consumption}
+          white={deduction.data?.filingType === 'white'}
           onClose={() => setAdding(false)}
         />
       )}
@@ -143,19 +144,19 @@ function Submission({ record: r }: { record: FilingRecord }) {
   )
 }
 
-/** 控えに残す書類。所得税の申告には、決算書も付ける。 */
-const COPIES: Record<FilingTaxKind, PaperKey[]> = {
-  income_tax: ['incomeTax', 'statement'],
-  consumption: ['consumption'],
-}
+/** 控えに残す書類。所得税の申告には、青色申告決算書も付ける（白色申告の収支内訳書は、様式の PDF を作れない）。 */
+const copiesOf = (tax: FilingTaxKind, white: boolean): PaperKey[] =>
+  tax === 'consumption' ? ['consumption'] : white ? ['incomeTax'] : ['incomeTax', 'statement']
 
 function RecordDialog({
   records,
   consumption,
+  white,
   onClose,
 }: {
   records: FilingRecord[]
   consumption: boolean
+  white: boolean
   onClose: () => void
 }) {
   const { year } = useWorkspace()
@@ -163,6 +164,7 @@ function RecordDialog({
   const [tax, setTax] = useState<FilingTaxKind>(
     kinds.find((k) => !records.some((r) => r.taxKind === k)) ?? 'income_tax',
   )
+  const papers = copiesOf(tax, white)
   const [method, setMethod] = useState<FilingMethod>('corner_etax')
   const [date, setDate] = useState(todayIso())
   const [receipt, setReceipt] = useState('')
@@ -179,7 +181,7 @@ function RecordDialog({
       // 控えを作れない（様式の無い年分など）なら、記録も残さずに理由を出す。
       const copies = keepCopies
         ? await Promise.all(
-            COPIES[tax].map((k) => api.file(PAPERS[k].path, paperFilename(k, year.year))),
+            papers.map((k) => api.file(PAPERS[k].path, paperFilename(k, year.year))),
           )
         : []
       const record = await api.createFilingRecord({
@@ -266,7 +268,7 @@ function RecordDialog({
           <span>
             いまの申告書の PDF を控えに残す
             <span className="muted small">
-              {COPIES[tax].map((k) => PAPERS[k].name).join('・')}
+              {papers.map((k) => PAPERS[k].name).join('・')}
               。後から帳簿を直しても、控えは変わりません
             </span>
           </span>

@@ -182,7 +182,7 @@ describe('POST /api/books/import（エクスポートの取り込み）', () => 
     expect(res.status).toBe(400)
     const body = (await res.json()) as { error: { code: string; message: string } }
     expect(body.error.code).toBe('invalid_export')
-    expect(body.error.message).toBe('Kanean の「すべて書き出す」で作った zip ではありません')
+    expect(body.error.message).toBe('Kanean の「この帳簿を書き出す」で作った zip ではありません')
     expect(listBooks(router)).toHaveLength(0)
   })
 

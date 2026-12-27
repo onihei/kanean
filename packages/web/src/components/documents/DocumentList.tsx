@@ -48,7 +48,7 @@ export function DocumentList({ docType }: { docType: DocumentType }) {
   const query = useQuery(`documents/${docType}`, null, () => api.documents(docType), true)
   return (
     <Page
-      title="請求書"
+      title={label}
       actions={
         !readOnly && (
           <a
@@ -146,7 +146,7 @@ function Documents({ docType, docs }: { docType: DocumentType; docs: readonly Do
         />
       </div>
       {shown.length === 0 ? (
-        <Empty icon="invoice" title={`当てはまる${label}はありません`}>
+        <Empty icon="invoice" title={`条件に合う${label}はありません`}>
           <button type="button" className="btn" onClick={() => (setFilter('all'), setQ(''))}>
             絞り込みを外す
           </button>
@@ -171,7 +171,7 @@ function Documents({ docType, docs }: { docType: DocumentType; docs: readonly Do
                 <th>{names.date}</th>
                 <th>番号</th>
                 <th>取引先</th>
-                <th>件名</th>
+                <th>{docType === 'receipt' ? '但し書き' : '件名'}</th>
                 <th className="num">金額</th>
                 {names.due && <th>{names.due}</th>}
                 <th>状態</th>
@@ -268,7 +268,7 @@ function Summary({ docs, today }: { docs: readonly DocumentView[]; today: string
       <Kpi label="うち期限を過ぎたもの" value={sum(late)}>
         {late.length > 0 ? <span className="error-text">{late.length}件</span> : 'ありません'}
       </Kpi>
-      <Kpi label={`${year.year}年度に請求した額`} value={sum(billed)}>
+      <Kpi label={`${year.year}年度の請求額`} value={sum(billed)}>
         {billed.length}件
       </Kpi>
     </div>

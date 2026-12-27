@@ -1,4 +1,5 @@
 import type {
+  AttachmentMeta,
   AccountInput,
   CounterpartyInput,
   CsvReading,
@@ -11,14 +12,17 @@ import type {
 import { Hono, type Context } from 'hono'
 import { eq } from 'drizzle-orm'
 import { z } from 'zod'
+import { forgetWatermarks } from '../../acquisition/watermark.js'
+import { dataDir } from '../../config.js'
 import type { DbRouter, DataDb } from '../../db/router.js'
 import type { BookVariables } from '../../books/middleware.js'
-import { taxCategories } from '../../db/data/schema.js'
+import { journalLines, taxCategories } from '../../db/data/schema.js'
 import { taxCategoryRank } from '../../db/data/seed.js'
 import { openNextFiscalYear } from '../../closing/rollover.js'
 import {
   createInitialFiscalYear,
   listFiscalYears,
+  moveInitialFiscalYear,
   suggestInitialFiscalYear,
 } from '../../fiscalYear/setup.js'
 import { SERVICE_CATALOG } from '../../services/catalog.js'
@@ -41,6 +45,8 @@ import {
   updateCounterparty,
   setCounterpartyActive,
 } from '../../masters/counterparties.js'
+import { mergeCounterparties } from '../../masters/mergeCounterparties.js'
+import { getSeal, removeSeal, setSeal } from '../../masters/seal.js'
 import {
   listSubAccounts,
   createSubAccount,
@@ -177,6 +183,25 @@ export function mastersRoutes(router: DbRouter): Hono<{ Variables: BookVariables
     return c.json({ settings: getBusinessSettings(dbOf(c)) })
   })
 
+  // 請求書などに載せる、角印・ロゴの画像。画像そのものは /attachments/:id/download で返す。
+  app.get('/business-settings/seal', (c) =>
+    c.json({ seal: getSeal(dbOf(c)) } satisfies { seal: AttachmentMeta | null }),
+  )
+  app.put('/business-settings/seal', async (c) => {
+    const bytes = Buffer.from(await c.req.arrayBuffer())
+    return c.json({
+      seal: await setSeal(dbOf(c), c.get('bookId'), {
+        fileName: c.req.query('fileName') ?? '',
+        contentType: c.req.header('content-type') ?? '',
+        bytes,
+      }),
+    })
+  })
+  app.delete('/business-settings/seal', (c) => {
+    removeSeal(dbOf(c), c.get('bookId'))
+    return c.json({ ok: true })
+  })
+
   app.get('/fiscal-years', (c) =>
     c.json({ fiscalYears: listFiscalYears(dbOf(c)) } satisfies { fiscalYears: FiscalYearView[] }),
   )
@@ -191,6 +216,14 @@ export function mastersRoutes(router: DbRouter): Hono<{ Variables: BookVariables
     const { id } = createInitialFiscalYear(dbOf(c), body.year)
     return c.json({ fiscalYear: listFiscalYears(dbOf(c)).find((y) => y.id === id) })
   })
+  // 始める年度をまちがえたとき、何も入れていない最初の年度を、別の年にする。
+  app.put('/fiscal-years/initial', async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { year?: number } | null
+    if (!body || typeof body.year !== 'number') return c.json({ error: 'year（西暦）が必要' }, 400)
+    moveInitialFiscalYear(dbOf(c), body.year)
+    forgetWatermarks(dataDir(), c.get('bookId'))
+    return c.json({ ok: true })
+  })
   // 次の会計年度を始める（直前の年度は締めなくてよい。開始残高は締めるまで暫定値）。
   app.post('/fiscal-years/next', (c) => {
     const { id } = openNextFiscalYear(dbOf(c))
@@ -198,7 +231,15 @@ export function mastersRoutes(router: DbRouter): Hono<{ Variables: BookVariables
   })
 
   app.get('/tax-categories', (c) => {
-    const rows = dbOf(c)
+    const db = dbOf(c)
+    const used = new Set(
+      db
+        .selectDistinct({ id: journalLines.taxCategoryId })
+        .from(journalLines)
+        .all()
+        .map((l) => l.id),
+    )
+    const rows = db
       .select({
         id: taxCategories.id,
         code: taxCategories.code,
@@ -213,6 +254,7 @@ export function mastersRoutes(router: DbRouter): Hono<{ Variables: BookVariables
       .where(eq(taxCategories.isActive, true))
       .all()
       .sort((a, b) => taxCategoryRank(a.code) - taxCategoryRank(b.code))
+      .map((t) => ({ ...t, used: used.has(t.id) }))
     return c.json({ taxCategories: rows } satisfies { taxCategories: TaxCategory[] })
   })
 
@@ -260,6 +302,14 @@ export function mastersRoutes(router: DbRouter): Hono<{ Variables: BookVariables
     create: createCounterparty,
     update: updateCounterparty,
     setActive: setCounterpartyActive,
+  })
+  // 2つに分かれて登録された同じ取引先を、1つにまとめる。
+  app.post('/counterparties/:id/merge', async (c) => {
+    const id = intParam(c)
+    const body = (await c.req.json().catch(() => null)) as { into?: unknown } | null
+    if (id == null || !Number.isInteger(body?.into)) return c.json({ error: 'into が必要' }, 400)
+    mergeCounterparties(dbOf(c), id, body!.into as number)
+    return c.json({ ok: true })
   })
 
   // 補助科目（sub_accounts）。?accountId= でその勘定配下のみ。

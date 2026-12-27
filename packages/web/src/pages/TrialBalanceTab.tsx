@@ -14,6 +14,7 @@ import { useKept, useQuery } from '../lib/query.js'
 import { compareTrialLines, trialLines } from '../lib/statement.js'
 import { useWorkspace } from '../lib/workspace.js'
 import { yen } from '../lib/format.js'
+import { Hold } from '../ui/Hold.js'
 import { Callout, Loaded } from '../ui/layout.js'
 import { formatHash } from '../nav/route.js'
 
@@ -42,7 +43,9 @@ export function TrialBalanceTab() {
       }
       controls={usePeriodControls(period, setPeriod)}
     >
-      {compare ? <Compare subs={subs} /> : <Standard subs={subs} />}
+      <Hold id={String(compare)}>
+        {compare ? <Compare subs={subs} /> : <Standard subs={subs} />}
+      </Hold>
     </ReportPage>
   )
 }

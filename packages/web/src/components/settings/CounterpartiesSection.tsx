@@ -7,12 +7,14 @@ import { Icon } from '../../ui/Icon.js'
 import { Empty, Loaded } from '../../ui/layout.js'
 import { Menu } from '../../ui/overlay.js'
 import { CounterpartyDialog } from '../CounterpartyDialog.js'
+import { MergeCounterparty } from './MergeCounterparty.js'
 import { ListBar, Section, setUsed } from './layout.js'
 
 /** 取引先。書類の宛名と支払期限、振込の名義との突き合わせに使う。 */
 export function CounterpartiesSection() {
   const query = useQuery('counterparties', null, () => api.counterparties(true), true)
   const [editing, setEditing] = useState<Counterparty | 'new' | null>(null)
+  const [merging, setMerging] = useState<Counterparty | null>(null)
   return (
     <Section
       title="取引先"
@@ -24,13 +26,16 @@ export function CounterpartiesSection() {
         </button>
       }
     >
-      <Loaded query={query}>{(list) => <Counterparties list={list} onOpen={setEditing} />}</Loaded>
+      <Loaded query={query}>
+        {(list) => <Counterparties list={list} onOpen={setEditing} onMerge={setMerging} />}
+      </Loaded>
       {editing && (
         <CounterpartyDialog
           counterparty={editing === 'new' ? undefined : editing}
           onClose={() => setEditing(null)}
         />
       )}
+      {merging && <MergeCounterparty from={merging} onClose={() => setMerging(null)} />}
     </Section>
   )
 }
@@ -38,13 +43,23 @@ export function CounterpartiesSection() {
 function Counterparties({
   list,
   onOpen,
+  onMerge,
 }: {
   list: readonly Counterparty[]
   onOpen: (c: Counterparty) => void
+  onMerge: (c: Counterparty) => void
 }) {
   const [q, setQ] = useKept('settings/counterparties/q', '')
   const [all, setAll] = useKept('settings/counterparties/all', false)
-  if (list.length === 0) return <Empty icon="building" title="取引先はまだありません" />
+  if (list.length === 0) {
+    return (
+      <Empty icon="building" title="取引先はまだありません">
+        <p>
+          売上の相手や、外注先・仕入先を入れておくと、請求書の宛名と、相手ごとの残高に使えます。
+        </p>
+      </Empty>
+    )
+  }
   const hit = matcher(q)
   const shown = list.filter(
     (c) =>
@@ -62,7 +77,7 @@ function Counterparties({
         unused={list.filter((c) => !c.isActive).length}
       />
       {shown.length === 0 ? (
-        <Empty icon="building" title="当てはまる取引先はありません" />
+        <Empty icon="building" title="条件に合う取引先はありません" />
       ) : (
         <div className="tbl-wrap sticky-head">
           <table className="tbl fixed">
@@ -106,7 +121,12 @@ function Counterparties({
                       items={[
                         { label: '直す', icon: 'pen', onSelect: () => onOpen(c) },
                         {
-                          label: c.isActive ? 'この取引先を使わない' : 'この取引先を使う',
+                          label: 'ほかの取引先にまとめる…',
+                          icon: 'swap',
+                          onSelect: () => onMerge(c),
+                        },
+                        {
+                          label: c.isActive ? 'この取引先を使わない' : 'この取引先をまた使う',
                           onSelect: () =>
                             void setUsed(c.name, !c.isActive, (used) =>
                               api.setCounterpartyActive(c.id, used),

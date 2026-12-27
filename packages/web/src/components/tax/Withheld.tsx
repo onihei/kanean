@@ -60,7 +60,7 @@ export function Withheld({ report }: { report: IncomeTaxReturn }) {
           <table className="tbl">
             <thead>
               <tr>
-                <th>売上先</th>
+                <th>取引先</th>
                 <th className="num">売上</th>
                 <th className="num">源泉徴収</th>
               </tr>
@@ -240,7 +240,7 @@ function AcrossYears({
 
 const Unnamed = ({ onOpen }: { onOpen?: () => void }) => (
   <>
-    <span className="warn-text">売上先が分かりません</span>
+    <span className="warn-text">取引先が分かりません</span>
     {onOpen && (
       <button type="button" className="btn btn-sm inline-action" onClick={onOpen}>
         まとめて付ける

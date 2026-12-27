@@ -23,11 +23,13 @@ afterEach(() => fs.rmSync(tmp, { recursive: true, force: true }))
 
 const ROUTES = [
   'DELETE /attachments/:id',
+  'DELETE /business-settings/seal',
   'DELETE /entries/:id',
   'DELETE /filing/records/:id',
   'DELETE /fixed-assets/:id',
   'DELETE /fixed-assets/:id/disposal',
   'DELETE /fixed-assets/post-depreciation',
+  'DELETE /imports/:id',
   'DELETE /journal-imports/:id',
   'DELETE /opening-balances/:id',
   'DELETE /proration/settings/:id',
@@ -37,7 +39,9 @@ const ROUTES = [
   'GET /attachments/:id/download',
   'GET /audit-logs',
   'GET /business-settings',
+  'GET /business-settings/seal',
   'GET /closing/capital-transfer/preview',
+  'GET /closing/reopen/:id',
   'GET /closing/rollover/precheck',
   'GET /closing/status',
   'GET /counterparties',
@@ -65,6 +69,7 @@ const ROUTES = [
   'GET /fixed-assets/:id/schedule',
   'GET /home',
   'GET /import-formats',
+  'GET /imports',
   'GET /items',
   'GET /journal-imports',
   'GET /opening-balances',
@@ -136,6 +141,7 @@ const ROUTES = [
   'POST /closing/stock',
   'POST /counterparties',
   'POST /counterparties/:id/active',
+  'POST /counterparties/:id/merge',
   'POST /departments',
   'POST /departments/:id/active',
   'POST /documents',
@@ -148,6 +154,7 @@ const ROUTES = [
   'POST /documents/check',
   'POST /documents/due',
   'POST /documents/preview',
+  'POST /drafts/:id/duplicate',
   'POST /drafts/:id/settle',
   'POST /drafts/:id/split',
   'POST /entries',
@@ -179,6 +186,7 @@ const ROUTES = [
   'POST /proration/settings',
   'POST /raw-transactions/:id/ignore',
   'POST /raw-transactions/:id/restore',
+  'POST /reports/reconciliation/:id/adopt',
   'POST /rules',
   'POST /rules/:id/active',
   'POST /rules/:id/apply',
@@ -197,10 +205,12 @@ const ROUTES = [
   'POST /tax-return/withholding-sale',
   'PUT /accounts/:id',
   'PUT /business-settings',
+  'PUT /business-settings/seal',
   'PUT /counterparties/:id',
   'PUT /departments/:id',
   'PUT /documents/:id',
   'PUT /entries/:id',
+  'PUT /fiscal-years/initial',
   'PUT /fixed-assets/:id',
   'PUT /fixed-assets/:id/chosen-amount',
   'PUT /fixed-assets/:id/purchase',
@@ -219,5 +229,25 @@ describe('api ルート台帳', () => {
       ...new Set(app.routes.filter((r) => r.method !== 'ALL').map((r) => `${r.method} ${r.path}`)),
     ].sort()
     expect(actual).toEqual([...ROUTES])
+  })
+
+  it('「:id」の付くルートが先にあって、届かなくなっているルートが無い', () => {
+    const routes = apiRoutes(new DbRouter()).routes.filter((r) => r.method !== 'ALL')
+    const matches = (pattern: string, path: string): boolean => {
+      const [a, b] = [pattern.split('/'), path.split('/')]
+      return (
+        a.length === b.length &&
+        a.every((part, i) => part === b[i] || (part.startsWith(':') && !b[i].startsWith(':')))
+      )
+    }
+    const hidden = routes.filter((r, i) =>
+      routes
+        .slice(0, i)
+        .some(
+          (before) =>
+            before.method === r.method && before.path !== r.path && matches(before.path, r.path),
+        ),
+    )
+    expect(hidden.map((r) => `${r.method} ${r.path}`)).toEqual([])
   })
 })

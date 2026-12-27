@@ -45,9 +45,12 @@ export function planYears(
   const thisYear = Number(today.slice(0, 4))
   const inFile = [...counts.keys()].sort((a, b) => a - b)
   // まだ年度の無い帳簿は、仕訳がいちばん多い年から始める。日付の打ち間違いで、離れた年の帳簿ができないようにする。
-  const busiest = inFile
-    .filter((y) => y >= OLDEST && y <= thisYear)
-    .sort((a, b) => counts.get(b)! - counts.get(a)!)[0]
+  // 選び直しているときは、選んだ年から始める。1つも選んでいなければ、どの年からでも始められる。
+  const eligible = inFile.filter((y) => y >= OLDEST && y <= thisYear)
+  const wanted =
+    years.length === 0 && chosen ? eligible.filter((y) => chosen.includes(y)) : eligible
+  const anyYear = years.length === 0 && wanted.length === 0
+  const busiest = wanted.sort((a, b) => counts.get(b)! - counts.get(a)!)[0]
   const book =
     years.length > 0 ? years : busiest === undefined ? [] : [{ year: busiest, status: 'new' }]
   const known = new Map(book.map((y) => [y.year, y.status]))
@@ -58,6 +61,7 @@ export function planYears(
   const stateOf = (year: number): JournalImportYear['state'] => {
     const status = known.get(year)
     if (status !== undefined) return status as 'open' | 'closed' | 'new'
+    if (anyYear && eligible.includes(year)) return 'new'
     if (year > thisYear || !first || !last) return 'future'
     if (year > last.year) return linked(last.year + 1, year) ? 'new' : 'gap'
     if (year < OLDEST) return 'gap'

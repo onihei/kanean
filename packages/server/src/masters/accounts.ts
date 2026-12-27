@@ -99,11 +99,14 @@ export function listStatementItems(db: DataDb): StatementItemView[] {
 
 /** 科目名の重複を断る（名前で科目を選ぶ画面・CSV で見分けられなくなるため）。 */
 function assertNameFree(db: DataDb, name: string, exceptId?: number): void {
-  const hit = db.select({ id: accounts.id }).from(accounts).where(eq(accounts.name, name)).all()
-  if (hit.some((a) => a.id !== exceptId))
-    throw new Error(
-      `勘定科目「${name}」は既にあります（無効になっている場合は有効に戻してください）`,
-    )
+  const hit = db
+    .select({ id: accounts.id, isActive: accounts.isActive })
+    .from(accounts)
+    .where(eq(accounts.name, name))
+    .all()
+  const same = hit.find((a) => a.id !== exceptId)
+  if (same?.isActive) throw new Error(`勘定科目「${name}」は、もうあります`)
+  if (same) throw new Error(`使わないことにした科目に「${name}」があります。また使うように戻せます`)
 }
 
 function requireTaxCategory(db: DataDb, id: number | null | undefined): number | null {

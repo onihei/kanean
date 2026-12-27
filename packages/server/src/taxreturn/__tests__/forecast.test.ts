@@ -14,6 +14,7 @@ import {
   subAccounts,
   taxCategories,
 } from '../../db/data/schema.js'
+import { createFilingRecord } from '../../filing/records.js'
 import { postDepreciation } from '../../fixedAssets/posting.js'
 import { createFixedAsset } from '../../fixedAssets/register.js'
 import { asset } from '../../fixedAssets/__tests__/book.js'
@@ -132,7 +133,7 @@ describe('buildTaxForecast — 納税予測（年換算）', () => {
     const r = buildTaxForecast(db, fyId, { now: JUNE_15 })
 
     expect(r.fiscalYearId).toBe(fyId)
-    expect(r.elapsedMonths).toBe(6)
+    expect(r).toMatchObject({ elapsedMonths: 6, lastMonth: 3 })
     // 実績: ㊸ 300万 − 青色控除55万 = ㊺ 245万。売上（収入金額）は税込330万。
     expect(r.actual.businessIncome).toBe(2_450_000)
     expect(r.actual.sales).toBe(3_300_000)
@@ -155,7 +156,7 @@ describe('buildTaxForecast — 納税予測（年換算）', () => {
 
     expect(r.whatIf).toBeUndefined()
     expect(r.disclaimer).toBe(TAX_FORECAST_DISCLAIMER)
-    expect(r.disclaimer).toContain('参考値')
+    expect(r.disclaimer).toContain('参考の数字')
   })
 
   it('(a) 12ヶ月経過（年度末以降）は年換算が恒等＝実績と一致する', () => {
@@ -284,8 +285,18 @@ describe('buildTaxForecast — 納税予測（年換算）', () => {
     expect(r.projected.incomeTax).toBe(539_598)
     expect(r.prepaid).toBe(102_100)
     expect(r.atFiling).toEqual({
-      incomeTax: { amount: 437_400, due: '2027-03-15' },
-      consumption: { amount: 300_000, due: '2027-03-31' },
+      incomeTax: { amount: 437_400, due: '2027-03-15', filed: false },
+      consumption: { amount: 300_000, due: '2027-03-31', filed: false },
+    })
+    // 提出の記録を付けた税金は、これから納める分に数えない。
+    createFilingRecord(db, fyId, {
+      taxKind: 'income_tax',
+      method: 'corner_etax',
+      submittedOn: '2027-03-01',
+    })
+    expect(buildTaxForecast(db, fyId, { now: new Date(2027, 2, 2) }).atFiling).toMatchObject({
+      incomeTax: { filed: true },
+      consumption: { filed: false },
     })
     // 437,498 ÷ 3 = 145,832 → 145,800 を2回
     expect(r.nextYearPrepayment).toBe(145_800)
@@ -313,9 +324,9 @@ describe('buildTaxForecast — 納税予測（年換算）', () => {
     updateTaxProfile(db, fyId, { taxMethod: 'simplified' })
     expect(noteOf()).toBeNull()
     updateTaxProfile(db, fyId, { taxMethod: 'exempt' })
-    expect(noteOf()).toBe('免税の設定です')
+    expect(noteOf()).toBe('納めません（免税）')
     updateTaxProfile(db, fyId, { taxMethod: 'general' })
-    expect(noteOf()).toBe('一般課税は計算できません')
+    expect(noteOf()).toBe('計算できません（一般課税）')
   })
 
   it('仕訳が無い年度は全額0の予測（免責は付く）', () => {

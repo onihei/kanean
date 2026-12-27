@@ -9,7 +9,7 @@ import { Dialog, toastError } from '../ui/overlay.js'
 /** 取り込み方を決めて、取り込む。 */
 type Take = (how?: ImportMode) => Promise<ImportBookResult>
 
-/** 帳簿を取り込むところ。「すべて書き出す」で作った zip か、控えのフォルダを渡す。同じ帳簿がもうあるときは、どうするかを尋ねる。 */
+/** 帳簿を取り込むところ。「この帳簿を書き出す」で作った zip か、控えのフォルダを渡す。同じ帳簿がもうあるときは、どうするかを尋ねる。 */
 export function BookDrop({
   mode,
   onImported,

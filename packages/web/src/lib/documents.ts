@@ -5,6 +5,8 @@ import {
   dueOn,
   foodTaxRate,
   isReducedRate,
+  monthsBetween,
+  shiftMonthNames,
   termBetween,
   type BusinessSettingsView,
   type Counterparty,
@@ -151,6 +153,42 @@ export function withIssueDate(d: DocumentDraft, issueDate: string | null): Docum
   return d.revenueRecognitionDate === d.issueDate ? withSaleDate(moved, issueDate) : moved
 }
 
+/** 支払期限を、ほかの書類と同じ約束（翌々月10日など）にする。 */
+export const withTermOf = (
+  d: DocumentDraft,
+  { issueDate, dueDate }: Pick<DocumentInput, 'issueDate' | 'dueDate'>,
+): DocumentDraft =>
+  d.issueDate && issueDate && dueDate
+    ? { ...d, dueDate: dueOn(d.issueDate, termBetween(issueDate, dueDate)) }
+    : d
+
+/**
+ * 前回から写した文字の「11月分」のような月を、請求日に合わせて動かす。base は写したときの内容、from はいままでの請求日。
+ * 写したあとに打ち直した文字は変えない。
+ */
+export function moveMonths(
+  d: DocumentDraft,
+  base: DocumentDraft,
+  from: string,
+  to: string,
+): DocumentDraft {
+  const move = (text: string | null | undefined, original: string | null | undefined) => {
+    const on = (date: string) =>
+      original && base.issueDate
+        ? shiftMonthNames(original, monthsBetween(base.issueDate, date))
+        : original
+    return text && text === on(from) ? on(to) : text
+  }
+  return {
+    ...d,
+    subject: move(d.subject, base.subject),
+    lines: d.lines.map((l) => ({
+      ...l,
+      description: move(l.description, base.lines.find((b) => b.key === l.key)?.description),
+    })),
+  }
+}
+
 /** 取引日（売上を立てる日）を直す。 */
 export function withSaleDate(d: DocumentDraft, date: string | null): DocumentDraft {
   const from = d.revenueRecognitionDate
@@ -250,11 +288,12 @@ export function nextDraft(docs: readonly DocumentView[], id: number): DocumentVi
 
 // --- 送るときの文面 ------------------------------------------------------------------
 
-/** 書類を添えて送るメールの文面。 */
+/** 書類を添えて送るメールの文面。overdue なら、期限を過ぎた請求書の入金を確かめてもらう文面。 */
 export function mailText(
   doc: DocumentView,
   customer: Counterparty | undefined,
   issuer: BusinessSettingsView,
+  overdue = false,
 ): string {
   const name = DOCUMENT_LABELS[doc.docType]
   const contact = [customer?.contactTitle, customer?.contactName && `${customer.contactName} 様`]
@@ -281,8 +320,16 @@ export function mailText(
     'いつもお世話になっております。',
     `${[issuer.businessName, issuer.ownerName].filter(Boolean).join(' ')}です。`,
     '',
-    `${doc.subject ? `「${doc.subject}」の` : ''}${name}をお送りします。`,
-    'ご確認のほど、よろしくお願いいたします。',
+    ...(overdue
+      ? [
+          `${doc.subject ? `「${doc.subject}」の` : ''}${name}${doc.docNo ? `（${doc.docNo}）` : ''}について、お支払期限を過ぎておりますが、ご入金を確認できておりません。`,
+          'お手数ですが、お支払いの状況をお知らせいただけますでしょうか。',
+          '行き違いでお支払いいただいておりましたら、ご容赦ください。',
+        ]
+      : [
+          `${doc.subject ? `「${doc.subject}」の` : ''}${name}をお送りします。`,
+          'ご確認のほど、よろしくお願いいたします。',
+        ]),
     '',
     ...facts.filter(([, v]) => v).map(([label, v]) => `${label}　${v}`),
     '',

@@ -16,7 +16,7 @@ import { writeAttachmentFile, readAttachmentFile, deleteAttachmentFile } from '.
 
 /** 添付先（attachments.target_type）。存在検証は各ドメインの呼び出し側が行う。 */
 export type AttachmentTargetType =
-  'journal_entry' | 'filing_record' | 'document' | 'raw_transaction'
+  'journal_entry' | 'filing_record' | 'document' | 'raw_transaction' | 'seal'
 export interface AttachmentTarget {
   type: AttachmentTargetType
   id: number
@@ -140,9 +140,33 @@ export function moveAttachments(
   to: AttachmentTarget,
 ): void {
   db.update(attachments)
-    .set({ targetType: to.type, targetId: to.id })
+    .set({
+      targetType: to.type,
+      targetId: to.id,
+      ...(from.type === 'raw_transaction' && { rawId: from.id }),
+    })
     .where(and(eq(attachments.targetType, from.type), eq(attachments.targetId, from.id)))
     .run()
+}
+
+/** 消す仕訳の証憑を、もとの明細に預ける。どの明細のものか分からない分（仕訳に直接付けたもの）は、先頭の明細に預ける。 */
+export function returnToRaws(
+  db: DataDb | DataTx,
+  entryId: number,
+  rawIds: readonly number[],
+): void {
+  if (rawIds.length === 0) return
+  for (const { id, rawId } of db
+    .select({ id: attachments.id, rawId: attachments.rawId })
+    .from(attachments)
+    .where(and(eq(attachments.targetType, 'journal_entry'), eq(attachments.targetId, entryId)))
+    .all()) {
+    const target = rawId !== null && rawIds.includes(rawId) ? rawId : rawIds[0]
+    db.update(attachments)
+      .set({ targetType: 'raw_transaction', targetId: target })
+      .where(eq(attachments.id, id))
+      .run()
+  }
 }
 
 /** ダウンロード用に1件の行（storage_path 含む）を取得する。 */

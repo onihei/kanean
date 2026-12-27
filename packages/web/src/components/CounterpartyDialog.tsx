@@ -1,7 +1,8 @@
-import { postalCode, registrationNumber } from '@kanean/shared'
+import { partnerKey, postalCode, registrationNumber } from '@kanean/shared'
 import { useState } from 'react'
 import { api, type Counterparty, type CounterpartyInput } from '../api.js'
 import { TERM_MONTHS } from '../lib/documents.js'
+import { useQuery } from '../lib/query.js'
 import { Field } from '../ui/layout.js'
 import { attempt, Dialog } from '../ui/overlay.js'
 import { useProblems } from '../ui/problems.js'
@@ -59,8 +60,16 @@ export function CounterpartyDialog({
     value: form[key] ?? '',
     onChange: (e: { target: { value: string } }) => patch({ [key]: e.target.value }),
   })
+  const all = useQuery('counterparties', null, () => api.counterparties(true), true).data ?? []
+  const key = partnerKey(form.name)
+  const same =
+    key !== '' && (!c || partnerKey(c.name) !== key)
+      ? all.find((p) => p.id !== c?.id && partnerKey(p.name) === key)
+      : undefined
   const problems = useProblems({
-    name: !form.name.trim() && '名前を入れてください',
+    name: !form.name.trim()
+      ? '名前を入れてください'
+      : same && `「${same.name}」は、もうあります。別の相手なら、支店名などを足してください`,
     invoiceRegNo:
       form.invoiceRegNo?.trim() && !registrationNumber(form.invoiceRegNo)
         ? '「T」と13桁の数字で入れてください'
@@ -76,7 +85,7 @@ export function CounterpartyDialog({
         if (id === undefined) id = (await api.createCounterparty(form)).id
         else await api.updateCounterparty(id, form)
       },
-      c ? '取引先を直しました' : '取引先を追加しました',
+      c ? '取引先を直しました' : onSaved ? undefined : '取引先を追加しました',
     )
     setBusy(false)
     if (!ok || id === undefined) return
@@ -112,7 +121,7 @@ export function CounterpartyDialog({
             <input
               data-autofocus
               value={form.name}
-              placeholder="株式会社○○"
+              placeholder="例 株式会社ミナト"
               onChange={(e) => patch({ name: e.target.value })}
             />
           </Field>
@@ -128,6 +137,20 @@ export function CounterpartyDialog({
             </select>
           </Field>
         </span>
+        {same?.isActive && onSaved && !c && (
+          <p className="wide sub">
+            <button
+              type="button"
+              className="btn-link"
+              onClick={() => {
+                onSaved(same.id)
+                onClose()
+              }}
+            >
+              登録してある「{same.name}」を使う
+            </button>
+          </p>
+        )}
         <Field label="フリガナ" hint="振込名義との突き合わせに使います">
           <input {...text('nameKana')} />
         </Field>
@@ -136,10 +159,10 @@ export function CounterpartyDialog({
           error={problems.of('invoiceRegNo')}
           hint={<RegistrationLink regNo={form.invoiceRegNo} />}
         >
-          <input {...text('invoiceRegNo')} placeholder="T1234567890123" />
+          <input {...text('invoiceRegNo')} placeholder="例 T1234567890123" />
         </Field>
         <Field label="郵便番号" error={problems.of('zip')}>
-          <input {...text('zip')} placeholder="100-0001" />
+          <input {...text('zip')} placeholder="例 100-0001" />
         </Field>
         <Field label="支払条件">
           <span className="with-suffix">
@@ -182,7 +205,7 @@ export function CounterpartyDialog({
         </Field>
         <div className="wide">
           <Field label="住所">
-            <input {...text('address1')} placeholder="東京都千代田区…" />
+            <input {...text('address1')} placeholder="例 東京都千代田区丸の内1-1-1" />
           </Field>
         </div>
         <div className="wide">
@@ -191,7 +214,7 @@ export function CounterpartyDialog({
           </Field>
         </div>
         <Field label="担当者の部署・役職">
-          <input {...text('contactTitle')} placeholder="経理部" />
+          <input {...text('contactTitle')} placeholder="例 経理部" />
         </Field>
         <Field label="担当者の氏名" hint="入れると、書類は担当者に宛てます">
           <input {...text('contactName')} />

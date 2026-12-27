@@ -50,7 +50,7 @@ function Imports({ imports }: { imports: readonly JournalImportView[] }) {
     await attempt(async () => {
       const { removed, kept } = await api.undoJournalImport(i.id)
       toast(
-        `${removed.toLocaleString()}件の仕訳を消しました${kept > 0 ? `。証憑を付けた${kept}件は残しました` : ''}`,
+        `${removed.toLocaleString()}件の仕訳を消しました${kept > 0 ? `。領収書などを付けた${kept}件は残しました` : ''}`,
       )
       await reloadYears()
     })

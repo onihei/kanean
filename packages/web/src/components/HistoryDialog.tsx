@@ -19,7 +19,7 @@ export function HistoryDialog({ onClose }: { onClose: () => void }) {
   const names = useNames()
   return (
     <Dialog
-      title={`${year.year}年度の、訂正と削除の履歴`}
+      title={`${year.year}年度の変更の履歴`}
       variant="modal wide"
       onClose={onClose}
       foot={
@@ -38,7 +38,7 @@ export function HistoryDialog({ onClose }: { onClose: () => void }) {
             <>
               <div className="row between list-summary">
                 <span className="muted">
-                  直した日時と、変える前の内容が自動で残ります。ここでは変えられません。
+                  直した仕訳と消した仕訳の、日時と前の内容が自動で残ります。ここでは変えられません。
                 </span>
                 <Pager offset={offset} limit={PAGE_SIZE} total={total} onMove={setOffset} />
               </div>

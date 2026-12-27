@@ -18,7 +18,7 @@ export function BackupPanel() {
   const { book } = useWorkspace()
   const query = useQuery('backups', { book: book.id }, () => api.backups(book.id), true)
   return (
-    <Panel title="控え" flush>
+    <Panel title="帳簿の控え" flush>
       <Loaded query={query}>{(backups) => <Backups backups={backups} />}</Loaded>
     </Panel>
   )
@@ -26,6 +26,7 @@ export function BackupPanel() {
 
 function Backups({ backups: { folder, lastAt, failure, copies } }: { backups: BookBackups }) {
   const { book } = useWorkspace()
+  const restore = useRestore()
   const [busy, setBusy] = useState(false)
   const during = async (work: () => Promise<unknown>) => {
     setBusy(true)
@@ -67,7 +68,7 @@ function Backups({ backups: { folder, lastAt, failure, copies } }: { backups: Bo
             disabled={busy}
             onClick={() => void during(copyNow)}
           >
-            いま控える
+            いま控えを取る
           </button>
         </span>
       </SettingRow>
@@ -106,15 +107,21 @@ function Backups({ backups: { folder, lastAt, failure, copies } }: { backups: Bo
           いまは「{folder.label}」につながりません。つながると、控えの一覧が出ます。
         </p>
       ) : (
-        copies.length > 0 && <CopyList copies={copies} />
+        copies.length > 0 && <CopyList copies={copies} restore={restore} />
       )}
     </>
   )
 }
 
-function CopyList({ copies }: { copies: readonly BookCopy[] }) {
+/** 控えの一覧。新しい順に並べ、どれにも戻せる。 */
+export function CopyList({
+  copies,
+  restore,
+}: {
+  copies: readonly BookCopy[]
+  restore: (copy: BookCopy) => Promise<void>
+}) {
   const [all, setAll] = useState(false)
-  const restore = useRestore()
   const shown = all ? copies : copies.slice(0, SHOWN)
   return (
     <div className="panel-body copies">
@@ -169,7 +176,7 @@ function useRestore(): (copy: BookCopy) => Promise<void> {
       title: `${when} の内容に戻しますか？`,
       body: (
         <div className="stack tight">
-          <p>そのあとに入れた仕訳・証憑・設定は、帳簿から無くなります。</p>
+          <p>そのあとに入れた仕訳・領収書など・設定は、帳簿から無くなります。</p>
           <p className="sub">
             戻す前に、いまの内容も控えます。やはり違ったときは、その控えに戻せます。
           </p>

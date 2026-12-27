@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { foldText } from '@kanean/shared'
+import { foldSearch } from '@kanean/shared'
 import Database from 'better-sqlite3'
 import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator'
@@ -42,7 +42,7 @@ export function openSqlite(file: string): Database.Database {
   sqlite.pragma('foreign_keys = ON')
   // SQLite に無い関数。fold は検索（db/like.ts）、sha256 はマイグレーションの SQL が使う。
   sqlite.function('fold', { deterministic: true }, (text) =>
-    text === null ? null : foldText(String(text)),
+    text === null ? null : foldSearch(String(text)),
   )
   sqlite.function('sha256', { deterministic: true }, (text) =>
     text === null ? null : createHash('sha256').update(String(text)).digest('hex'),

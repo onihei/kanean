@@ -186,7 +186,7 @@ export function todoItems(
   }
   // 前の会計ソフトから何年分も移した帳簿では、過ぎた年度の申告が続く。年度の数だけ並べず、1行にまとめる。
   const passed = todo.filings.filter(
-    (f) => f.incomeTax.due < today && !f.incomeTax.filed && !f.consumption?.filed,
+    (f) => !f.closed && f.incomeTax.due < today && !f.incomeTax.filed && !f.consumption?.filed,
   )
   if (passed.length < 2) return [...items, ...todo.filings.flatMap((f) => filingItems(f, today))]
   const [first, last] = [passed[0].year, passed.at(-1)!.year]
@@ -205,7 +205,10 @@ export function todoItems(
   ]
 }
 
-function filingItems({ year, incomeTax, consumption }: HomeFiling, today: string): TodoItem[] {
+function filingItems(
+  { year, closed, incomeTax, consumption }: HomeFiling,
+  today: string,
+): TodoItem[] {
   const taxes = [
     { name: '所得税', ...incomeTax },
     ...(consumption ? [{ name: '消費税', ...consumption }] : []),
@@ -228,6 +231,12 @@ function filingItems({ year, incomeTax, consumption }: HomeFiling, today: string
   const left = taxes.filter((t) => !t.filed)
   if (left.length === 0) return changed
   const urgent = left.some((t) => t.due < today)
+  // 締めた年度は、もう額が決まっている。
+  const named = (t: (typeof left)[number]) =>
+    t.amount == null
+      ? t.name
+      : `${t.name} ${yen(Math.abs(t.amount))}${t.amount < 0 ? '（戻る額）' : ''}`
+  const file = urgent || closed || incomeTax.filed
   const due: TodoItem = {
     key: `filing ${year}`,
     icon: 'send',
@@ -235,12 +244,14 @@ function filingItems({ year, incomeTax, consumption }: HomeFiling, today: string
     title:
       left.length === 1 && incomeTax.filed
         ? `${year}年分の消費税の申告`
-        : `${year}年分の決算と確定申告`,
+        : closed
+          ? `${year}年分の確定申告`
+          : `${year}年分の決算と確定申告`,
     detail: urgent
       ? `期限を過ぎています（${left.map((t) => `${t.name} ${dateText(t.due)}`).join('・')}）。提出済みなら記録してください`
-      : left.map((t) => `${t.name}は${deadlineText(t.due)}まで`).join('・'),
-    action: urgent || incomeTax.filed ? '申告へ進む' : '決算を進める',
-    route: { tab: urgent || incomeTax.filed ? 'filing' : 'closing', year },
+      : left.map((t) => `${named(t)}は${deadlineText(t.due)}まで`).join('・'),
+    action: file ? '申告へ進む' : '決算を進める',
+    route: { tab: file ? 'filing' : 'closing', year },
   }
   return [...changed, due]
 }

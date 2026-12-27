@@ -75,7 +75,7 @@ function OtherIncome({ saved, disabled }: { saved: boolean; disabled: boolean })
           detail={
             checked
               ? 'この帳簿では計算しません。右の税額に入っていないので、申告書を作る画面で足してください'
-              : '年金・株式・不動産・保険の満期金などがある年は、印を付けておきます'
+              : '年金・株式・不動産・保険の満期金などがあれば、印を付けてください'
           }
         >
           そのほかの所得

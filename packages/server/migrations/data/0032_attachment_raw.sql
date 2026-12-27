@@ -1,0 +1,1 @@
+ALTER TABLE `attachments` ADD `raw_id` integer;

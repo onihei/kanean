@@ -77,8 +77,15 @@ export function CornerSheet({
     setFinished(null)
   }
   const show = (id: string | null) => {
-    settle.current = (el) =>
-      void el.querySelector('[aria-expanded="true"]')?.scrollIntoView({ block: 'start' })
+    // 済んだ行が上に1行残る位置で止める。どこから来たのかが分かる。
+    settle.current = (el) => {
+      const head = el.querySelector('[aria-expanded="true"]')
+      if (head)
+        window.scrollTo({
+          top: window.scrollY + head.getBoundingClientRect().top - 64,
+          behavior: 'smooth',
+        })
+    }
     setOpen(id)
   }
   /** 済んだら次の画面へ。送信まで進んだところでは、次を開かずに記録の案内を見せる。 */

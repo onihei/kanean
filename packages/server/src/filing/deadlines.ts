@@ -1,10 +1,9 @@
 import type { HomeFiling } from '@kanean/shared'
-import { eq } from 'drizzle-orm'
 import { filingDeadline, taxYearOf } from '@kanean/core'
 import { isFiledElsewhere } from '../closing/checks.js'
 import type { DataDb } from '../db/router.js'
-import { filingRecords } from '../db/data/schema.js'
 import type { FiscalYearRow } from '../db/lookups.js'
+import { filedTaxes } from './filed.js'
 import { filedDifference } from './records.js'
 
 /**
@@ -13,19 +12,16 @@ import { filedDifference } from './records.js'
  */
 export function filingState(db: DataDb, fiscalYear: FiscalYearRow): HomeFiling {
   const year = taxYearOf(fiscalYear.startDate)
-  const filed = db
-    .select({ taxKind: filingRecords.taxKind })
-    .from(filingRecords)
-    .where(eq(filingRecords.fiscalYearId, fiscalYear.id))
-    .all()
+  const filed = filedTaxes(db, fiscalYear)
   const elsewhere = isFiledElsewhere(fiscalYear)
   const of = (tax: 'income_tax' | 'consumption') => ({
     due: filingDeadline(year, tax),
-    filed: elsewhere || filed.some((r) => r.taxKind === tax),
+    filed: filed(tax),
     difference: elsewhere ? null : filedDifference(db, fiscalYear.id, tax),
   })
   return {
     year,
+    closed: fiscalYear.status === 'closed',
     incomeTax: of('income_tax'),
     consumption: fiscalYear.taxMethod === 'exempt' ? null : of('consumption'),
   }

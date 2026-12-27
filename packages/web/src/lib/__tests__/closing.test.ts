@@ -39,11 +39,12 @@ const outside = (matched: number, ...others: number[]): Depreciation['outside'] 
 /** 何も残っていない帳簿。 */
 const status = (over: Partial<ClosingStatus> = {}): ClosingStatus => ({
   entries: { confirmed: 12, drafts: 0, unbookedRows: 0, suspense: null },
-  balances: { checked: 2, unbalanced: [] },
+  balances: { checked: 2, unbalanced: [], short: [] },
+  missingPayments: [],
   oddBalances: [],
   invoiceGaps: [],
   openItems: [],
-  stock: { items: [], purchases: yen(0), ownUse: yen(0), manual: false },
+  stock: { items: [], outdated: null, purchases: yen(0), ownUse: yen(0), manual: false },
   depreciation: depreciation(),
   proration: { count: 0, amount: yen(0), bookedAmount: null, upToDate: true },
   allowance: null,
@@ -77,6 +78,7 @@ describe('決算の手順', () => {
   it('家事消費は、仕入のある年だけ聞く。入れたか、無いと印を付ければ済む', () => {
     const stock = (over: Partial<ClosingStatus['stock']>) => ({
       items: [],
+      outdated: null,
       purchases: yen(300_000),
       ownUse: yen(0),
       manual: false,
@@ -140,7 +142,11 @@ describe('決算の手順', () => {
   it('開始残高が無ければ先に入れてもらい、そのせいで合わない残高は並べない。始めた年なら要らないと印を付ける', () => {
     const over: Partial<ClosingStatus> = {
       opening: 'missing',
-      balances: { checked: 1, unbalanced: [{ label: 'A銀行', difference: yen(-500), gaps: 0 }] },
+      balances: {
+        checked: 1,
+        unbalanced: [{ label: 'A銀行', difference: yen(-500), gaps: 0 }],
+        short: [],
+      },
       oddBalances: [
         {
           accountId: 1,
@@ -190,10 +196,24 @@ describe('決算の手順', () => {
       { label: 'A銀行', difference: yen(-500), gaps: 0 },
       { label: 'B銀行', difference: yen(0), gaps: 1 },
     ]
-    expect(step('balances', { balances: { checked: 2, unbalanced } })?.detail).toContain(
+    expect(step('balances', { balances: { checked: 2, unbalanced, short: [] } })?.detail).toContain(
       'A銀行（500円の差）、B銀行（明細に抜けが1か所）',
     )
-    expect(step('balances', { balances: { checked: 0, unbalanced: [] } })?.state).toBe('off')
+    expect(step('balances', { balances: { checked: 0, unbalanced: [], short: [] } })?.state).toBe(
+      'off',
+    )
+  })
+
+  it('残高が合っていても、明細が年末まで届いていない口座があれば、名指しで残す', () => {
+    const short = [{ label: 'A銀行', lastDate: '2026-12-06' }]
+    expect(step('balances', { balances: { checked: 2, unbalanced: [], short } })).toMatchObject({
+      state: 'todo',
+      detail: expect.stringContaining('A銀行は12月6日まで'),
+    })
+    expect(step('balances', {})?.detail).toBe('2つの口座とも、明細の残高と帳簿の残高が同じです')
+    expect(step('balances', { balances: { checked: 1, unbalanced: [], short: [] } })?.detail).toBe(
+      '明細の残高と帳簿の残高が同じです',
+    )
   })
 
   it('マイナスの残高は、科目ごとに1行ずつ、元帳へのリンクを付けて出す', () => {
@@ -235,6 +255,11 @@ describe('決算の手順', () => {
     expect(posted({ bookedAmount: yen(50_000) })).toMatchObject({
       state: 'warn',
       detail: expect.stringContaining('入っている50,000円を、80,000円に'),
+    })
+    // 前の版の一括償却のように、額は同じで科目だけが違うとき。
+    expect(posted({ bookedAmount: yen(80_000) })).toMatchObject({
+      state: 'warn',
+      detail: expect.stringContaining('経費の80,000円は変わりません'),
     })
     expect(posted({ bookedAmount: yen(80_000), upToDate: true })?.state).toBe('done')
   })
@@ -361,7 +386,11 @@ describe('前の会計ソフトで申告した年度の引き継ぎ', () => {
         unbookedRows: 0,
         suspense: { accountId: 9, amount: yen(500) },
       },
-      balances: { checked: 1, unbalanced: [{ label: 'A銀行', difference: yen(-500), gaps: 0 }] },
+      balances: {
+        checked: 1,
+        unbalanced: [{ label: 'A銀行', difference: yen(-500), gaps: 0 }],
+        short: [],
+      },
     }
     expect(handover(over).map((s) => s.key)).toEqual([
       'entries',

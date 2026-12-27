@@ -114,7 +114,7 @@ describe('GET /api/tax-forecast', () => {
     expect(forecast.elapsedMonths).toBeGreaterThanOrEqual(1)
     expect(forecast.elapsedMonths).toBeLessThanOrEqual(12)
     expect(forecast.projected.totalTax).toBeGreaterThanOrEqual(0)
-    expect(forecast.disclaimer).toContain('参考値')
+    expect(forecast.disclaimer).toContain('参考の数字')
     expect(forecast.whatIf).toBeUndefined()
   })
 

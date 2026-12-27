@@ -40,7 +40,7 @@ function toRecord(db: DataDb, row: FilingRecordRow): FilingRecord {
 }
 
 /** いまの帳簿で計算した税額（戻るときは負）。計算できない設定（免税・一般課税）なら null。 */
-function currentTax(db: DataDb, fiscalYearId: number, tax: FilingTaxKind): Yen | null {
+export function currentTax(db: DataDb, fiscalYearId: number, tax: FilingTaxKind): Yen | null {
   return tax === 'income_tax'
     ? buildIncomeTaxReturn(db, fiscalYearId).balance
     : (buildConsumptionTaxReturn(db, fiscalYearId).calc?.payable ?? null)

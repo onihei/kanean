@@ -74,6 +74,7 @@ function salesIn(
       accountId: journalLines.accountId,
       side: journalLines.side,
       amount: journalLines.amount,
+      source: journalEntries.source,
       taxability: taxCategories.taxability,
       direction: taxCategories.direction,
       rate: taxCategories.rate,
@@ -125,7 +126,9 @@ function salesIn(
       result.badDebts[l.rate] = yen((result.badDebts[l.rate] ?? 0) + amount)
       continue
     }
-    const category = businessCategoryOf(l.simplifiedCategory) ?? defaultCategory
+    // 事業で使っていた固定資産の売却は第4種。計算の方法を変える前に記録した仕訳には、区分が付いていない。
+    const sold = l.adjustment !== 'return' && (l.source === 'sale' || !inRevenue)
+    const category = businessCategoryOf(l.simplifiedCategory) ?? (sold ? 4 : defaultCategory)
     const into = l.adjustment === 'return' ? returns : inRevenue ? sales : assetSales
     const key = `${l.rate}/${category}`
     into.set(key, { rate: l.rate, category, gross: yen((into.get(key)?.gross ?? 0) + amount) })

@@ -89,38 +89,34 @@ export function bookQuery(sep: '?' | '&' = '?'): string {
  * 呼び出し側が分岐に使うため、Error に載せて運ぶ。
  */
 export class ApiError extends Error {
-  code?: string
-  /** 409 books_not_single・400 book_required が返す選択肢。 */
-  books?: { id: string; name: string }[]
-  /** 409 book_id_conflict（取り込み）が返す、扱いを選ぶための材料。 */
-  conflict?: ImportConflict
+  /** 理由の種類（books_not_single など）。 */
+  readonly code?: string
+  /** 帳簿の取り込み（409 book_id_conflict）で、扱いを選ぶための材料。 */
+  readonly conflict?: ImportConflict
+  /** 明細の取り込み（409）で、残高が取込済みの明細とつながらないところ。 */
+  readonly broken?: BalanceBreak
   constructor(
     message: string,
-    code?: string,
-    books?: { id: string; name: string }[],
-    conflict?: ImportConflict,
+    { code, conflict, broken }: Pick<ApiError, 'code' | 'conflict' | 'broken'> = {},
   ) {
     super(message)
     this.name = 'ApiError'
     this.code = code
-    this.books = books
     this.conflict = conflict
+    this.broken = broken
   }
 }
 
 /** 失敗した応答なら、サーバの書いた理由を投げる。 */
 async function assertOk(res: Response): Promise<Response> {
   if (!res.ok) {
-    const body = (await res.json().catch(() => ({}))) as {
+    const { error, ...rest } = (await res.json().catch(() => ({}))) as {
       error?: string | { code?: string; message?: string }
-      books?: { id: string; name: string }[]
       conflict?: ImportConflict
+      broken?: BalanceBreak
     }
-    const e = body.error
-    if (e && typeof e === 'object') {
-      throw new ApiError(e.message ?? `HTTP ${res.status}`, e.code, body.books, body.conflict)
-    }
-    throw new ApiError(e ?? `HTTP ${res.status}`)
+    const { code, message } = typeof error === 'object' ? error : { message: error }
+    throw new ApiError(message ?? `HTTP ${res.status}`, { ...rest, code })
   }
   return res
 }
@@ -222,6 +218,8 @@ import type {
   BulkEditInput,
   BulkEditResult,
   CsvImportResult,
+  BalanceBreak,
+  ImportRun,
   JournalImportPlan,
   JournalImportPreview,
   JournalImportResult,
@@ -548,7 +546,11 @@ export const api = {
     getJson<{ profile: TaxProfile | null }>('/api/tax-profile').then((d) => d.profile),
   updateTaxProfile: (patch: TaxProfilePatch) =>
     putJson<{ profile: TaxProfile }>('/api/tax-profile', patch).then((d) => d.profile),
-  draftCount: () => getJson<DraftCount>('/api/drafts/count'),
+  draftCount: (bookId?: string) =>
+    req(
+      '/api/drafts/count',
+      bookId === undefined ? undefined : { headers: { [BOOK_HEADER]: bookId } },
+    ).then((r) => json<DraftCount>(r)),
   drafts: (filter?: number | ListDraftsOpts) => {
     // 後方互換: 数値1個は従来の subAccountId 指定。
     const f: ListDraftsOpts = typeof filter === 'number' ? { subAccountId: filter } : (filter ?? {})
@@ -618,11 +620,23 @@ export const api = {
       { method: 'POST', body: file },
       true,
     ).then((r) => json<CsvReading>(r)),
-  importCsv: (sourceType: string, accountRef: string, file: File): Promise<CsvImportResult> =>
-    req(`/api/import${qsOf({ sourceType, accountRef })}`, {
-      method: 'POST',
-      body: file,
-    }).then((r) => json<CsvImportResult>(r)),
+  /**
+   * 明細の CSV を取り込む。layout を渡すと、組込の読み取りの代わりにその読み方で読む。
+   * 残高が取込済みの明細とつながらなければ、取り込まずに投げる（ApiError の broken）。anyway なら、そのまま取り込む。
+   */
+  importCsv: (
+    { serviceKey, accountRef }: LinkedService,
+    file: File,
+    { layout, anyway }: { layout?: CsvLayout; anyway?: boolean } = {},
+  ): Promise<CsvImportResult> =>
+    req(
+      `/api/import${qsOf({ sourceType: serviceKey, accountRef, fileName: file.name, layout: layout && JSON.stringify(layout), anyway })}`,
+      { method: 'POST', body: file },
+    ).then((r) => json<CsvImportResult>(r)),
+  /** 口座の、これまでの取り込み。 */
+  importRuns: (accountRef: string) =>
+    getJson<{ runs: ImportRun[] }>(`/api/imports${qsOf({ accountRef })}`).then((d) => d.runs),
+  undoImport: (id: number) => delJson<{ ok: true }>(`/api/imports/${id}`),
   /** ほかの会計ソフトの仕訳帳を、試しに読む。 */
   previewJournal: (file: File, plan: JournalImportPlan) =>
     sendJournal('/api/journal-imports/preview', file, plan, true).then((r) =>
@@ -729,7 +743,19 @@ export const api = {
   rawTransactions: (filter: RawListFilter) =>
     getJson<RawTransactionListResponse>(`/api/raw-transactions${qsOf({ ...filter })}`),
   ignoreRaw: (id: number) => postJson<{ ok: true }>(`/api/raw-transactions/${id}/ignore`, {}),
-  restoreRaw: (id: number) => postJson<{ ok: true }>(`/api/raw-transactions/${id}/restore`, {}),
+  /** 取り込んだ明細と同じ取引が、もう帳簿にある。明細は載せず、その仕訳を明細の口座のものにする。 */
+  dropDuplicate: (draftId: number, entryId: number) =>
+    postJson<{ logIds: number[] }>(`/api/drafts/${draftId}/duplicate`, { entryId }),
+  /** 明細と同じ取引の、口座を付けずに入れた仕訳を、その口座へ移す。 */
+  adoptUnsplit: (subAccountId: number) =>
+    postJson<{ logIds: number[] }>(`/api/reports/reconciliation/${subAccountId}/adopt`, {}).then(
+      (d) => d.logIds,
+    ),
+  /** counter は、載せないことにする前に選んであった相手の科目。 */
+  restoreRaw: (
+    id: number,
+    counter?: Pick<EntryLineView, 'accountId' | 'subAccountId' | 'taxCategoryId'>,
+  ) => postJson<{ ok: true }>(`/api/raw-transactions/${id}/restore`, { counter }),
   linkTransfer: (outRawId: number, inRawId: number) =>
     postJson<{ entryId: number }>('/api/settlement/link', { outRawId, inRawId }).then(
       (d) => d.entryId,
@@ -758,10 +784,16 @@ export const api = {
     postJson<{ fiscalYear: FiscalYearView }>('/api/fiscal-years/next', {}).then(
       (d) => d.fiscalYear,
     ),
+  /** 締めを取り消すと元に戻る、手で直した翌年度の開始残高（科目の名前）。 */
+  openingEdits: (id: number) =>
+    getJson<{ edited: string[] }>(`/api/closing/reopen/${id}`).then((d) => d.edited),
   reopenFiscalYear: (id: number) => postJson<{ ok: true }>(`/api/closing/reopen/${id}`, {}),
   // 初回セットアップ: 推奨年度の取得・対象年度の確定（暦年1本を open で作成）。
   suggestedFiscalYear: () =>
     getJson<{ year: number }>('/api/fiscal-years/suggested').then((d) => d.year),
+  /** まだ何も入れていない最初の年度を、別の年にする。 */
+  moveInitialFiscalYear: (year: number) =>
+    putJson<{ ok: true }>('/api/fiscal-years/initial', { year }),
   createInitialFiscalYear: (year: number) =>
     postJson<{ fiscalYear: FiscalYearView }>('/api/fiscal-years', { year }).then(
       (d) => d.fiscalYear,
@@ -861,6 +893,16 @@ export const api = {
     })
       .then((r) => json<{ attachment: AttachmentMeta }>(r))
       .then((d) => d.attachment),
+  /** 請求書などに載せる、角印・ロゴの画像。 */
+  seal: () =>
+    getJson<{ seal: AttachmentMeta | null }>('/api/business-settings/seal').then((d) => d.seal),
+  setSeal: (file: File) =>
+    req(`/api/business-settings/seal${qsOf({ fileName: file.name })}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': file.type || 'application/octet-stream' },
+      body: file,
+    }).then((r) => json<{ seal: AttachmentMeta }>(r)),
+  removeSeal: () => delJson<{ ok: true }>('/api/business-settings/seal'),
   deleteAttachment: (id: number) => delJson<{ ok: true }>(`/api/attachments/${id}`),
   /** 別の窓でファイルを見るときの URL。PDF は、ページの一覧を閉じた形で開く。 */
   viewUrl: (path: string) => `${path}${bookQuery()}#navpanes=0`,
@@ -992,6 +1034,9 @@ export const api = {
     postJson<{ id: number }>('/api/counterparties', input),
   updateCounterparty: (id: number, input: CounterpartyInput) =>
     putJson<{ ok: true }>(`/api/counterparties/${id}`, input),
+  /** from の仕訳・書類・残高を、すべて into のものにする。 */
+  mergeCounterparties: (from: number, into: number) =>
+    postJson<{ ok: true }>(`/api/counterparties/${from}/merge`, { into }),
   setCounterpartyActive: (id: number, isActive: boolean) =>
     postJson<{ ok: true }>(`/api/counterparties/${id}/active`, { isActive }),
 

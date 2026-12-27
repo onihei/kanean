@@ -91,12 +91,13 @@ export function incomeTaxGroups(
         'widowSingleParent',
         'studentDisability',
       ]),
-      ...(it.taxCredit !== 0
+      // 引ききれなかった分は住民税から引かれるので、税額より多くても、控除額をそのまま入れる。
+      ...(it.inputs.housingLoanCredit
         ? [
             money(
               'input',
               '住宅借入金等特別控除',
-              it.taxCredit,
+              yen(it.inputs.housingLoanCredit),
               '借入金の年末残高や住み始めた日から、コーナーで計算し直す',
             ),
           ]
@@ -222,7 +223,7 @@ function businessItems(it: IncomeTaxReturn, { summary }: BlueStatementReport): F
             '原稿料・印税・講演料などから選ぶ。無ければ「その他」にして5文字以内で書く（デザイン料など）',
           ),
           ...withheld,
-          money('verify', '源泉徴収税額の合計', it.withholding),
+          money('verify', '源泉徴収税額の合計', yen(it.withholding - it.salary.withholding)),
           ...unpaidItems(it),
         ]
       : []),

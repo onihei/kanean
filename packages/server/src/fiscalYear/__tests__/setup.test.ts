@@ -3,8 +3,15 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { DbRouter } from '../../db/router.js'
-import { fiscalYears } from '../../db/data/schema.js'
-import { suggestInitialFiscalYear, createInitialFiscalYear } from '../setup.js'
+import { accounts, fiscalYears, openingBalances } from '../../db/data/schema.js'
+import { seedDataPlane } from '../../db/data/seed.js'
+import { updateTaxProfile } from '../../taxreturn/profile.js'
+import {
+  suggestInitialFiscalYear,
+  createInitialFiscalYear,
+  listFiscalYears,
+  moveInitialFiscalYear,
+} from '../setup.js'
 
 describe('suggestInitialFiscalYear（1〜4月は前年・それ以外は当年）', () => {
   it('申告期（2月）は前年を提案', () => {
@@ -51,5 +58,42 @@ describe('createInitialFiscalYear（初回の暦年1本を open で作成）', (
     expect(() => createInitialFiscalYear(db, 1999)).toThrow(/不正/)
     expect(() => createInitialFiscalYear(db, 3000)).toThrow(/不正/)
     expect(db.select().from(fiscalYears).all()).toHaveLength(0)
+  })
+
+  it('何も入れていなければ、始める年度を選び直せる。開始残高などを入れたあとは、やめられない', () => {
+    const db = new DbRouter().bookDb(USER)
+    seedDataPlane(db)
+    createInitialFiscalYear(db, 2027)
+    expect(listFiscalYears(db)[0].canRestart).toBe(true)
+    // 先に選んであった申告のしかたは残す。課税事業者になった日は、その年だけのもの。
+    updateTaxProfile(db, listFiscalYears(db)[0].id, {
+      filingType: 'white',
+      taxBusinessCategory: 2,
+      taxableFrom: '2027-10-01',
+    })
+    moveInitialFiscalYear(db, 2026)
+    expect(db.select().from(fiscalYears).all()).toMatchObject([
+      {
+        startDate: '2026-01-01',
+        endDate: '2026-12-31',
+        status: 'open',
+        filingType: 'white',
+        taxBusinessCategory: 2,
+        taxableFrom: null,
+      },
+    ])
+    expect(() => moveInitialFiscalYear(db, 26)).toThrow('会計年度の指定が不正です')
+
+    const { id } = listFiscalYears(db)[0]
+    db.insert(openingBalances)
+      .values({
+        fiscalYearId: id,
+        accountId: db.select().from(accounts).all()[0].id,
+        side: 'debit',
+        amount: 100,
+      })
+      .run()
+    expect(listFiscalYears(db)[0].canRestart).toBe(false)
+    expect(() => moveInitialFiscalYear(db, 2025)).toThrow('始める年度は選び直せません')
   })
 })

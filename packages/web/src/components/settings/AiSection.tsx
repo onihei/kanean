@@ -26,7 +26,7 @@ export function AiSection() {
           </dd>
           <dt>できないこと</dt>
           <dd>
-            仕訳を確定する。勘定科目や開始残高を変える。これらは今までどおり、人がアプリの画面で行います。
+            仕訳を確定する。勘定科目や開始残高を変える。これらは今までどおり、アプリの画面で自分で行います。
           </dd>
           <dt>通信</dt>
           <dd>このパソコンの中だけで行い、アプリを終了すると止まります。</dd>
@@ -36,20 +36,22 @@ export function AiSection() {
       <Loaded query={policy}>{(p) => <Policy policy={p} />}</Loaded>
       <Loaded query={settings}>
         {(s) => (
-          <SettingRow
-            title="注文の画面を証憑として残す"
-            note="Claude Code のスキルで Amazon や楽天市場の注文を取り込むとき、注文ごとの画面をファイルに保存します。保存しないほうが早く終わります。"
-          >
-            <label className="check">
-              <SavedCheck
-                checked={s.evidenceCapture}
-                onSave={(evidenceCapture) =>
-                  attempt(() => api.updateBusinessSettings({ evidenceCapture }))
-                }
-              />
-              保存する
-            </label>
-          </SettingRow>
+          <Panel>
+            <SettingRow
+              title="注文の画面を、領収書の代わりに残す"
+              note="Claude Code のスキルで Amazon や楽天市場の注文を取り込むとき、注文ごとの画面をファイルに保存します。保存しないほうが早く終わります。"
+            >
+              <label className="check">
+                <SavedCheck
+                  checked={s.evidenceCapture}
+                  onSave={(evidenceCapture) =>
+                    attempt(() => api.updateBusinessSettings({ evidenceCapture }))
+                  }
+                />
+                保存する
+              </label>
+            </SettingRow>
+          </Panel>
         )}
       </Loaded>
     </Section>

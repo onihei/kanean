@@ -28,7 +28,7 @@ export function ChosenEvidence({
 }) {
   if (files.length === 0) return null
   return (
-    <ul className="chosen-files" aria-label="添付する証憑">
+    <ul className="chosen-files" aria-label="添付するファイル">
       {files.map((f, i) => (
         <li key={`${i} ${f.name}`}>
           <Icon name="clip" size={14} />
@@ -100,7 +100,7 @@ function AttachmentRow({
 export function AttachmentList({
   items,
   readOnly,
-  what = '証憑',
+  what = 'ファイル',
 }: {
   items: readonly AttachmentMeta[]
   readOnly: boolean
@@ -123,7 +123,7 @@ export function EntryAttachments({ entryId, readOnly }: { entryId: number; readO
     setBusy(true)
     await attempt(async () => {
       for (const f of files) await api.uploadAttachment(entryId, f)
-    }, '証憑を保存しました')
+    }, 'ファイルを保存しました')
     setBusy(false)
   }
   return (
@@ -134,7 +134,7 @@ export function EntryAttachments({ entryId, readOnly }: { entryId: number; readO
           {readOnly ? (
             items.length === 0 && <p className="muted small">添付はありません。</p>
           ) : (
-            <EvidenceDrop label="ファイルを選ぶ、またはここに置く" busy={busy} onFiles={upload} />
+            <EvidenceDrop label="ファイルを選ぶか、ここに置く" busy={busy} onFiles={upload} />
           )}
         </>
       )}

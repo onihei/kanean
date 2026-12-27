@@ -91,6 +91,15 @@ function Results({
               : deductedNote('青色申告特別控除', blue.deduction)}
           </Kpi>
         )}
+        {income && (
+          <Kpi
+            label={income.refund > 0 ? '戻ってくる所得税' : '納める所得税'}
+            value={income.refund > 0 ? income.refund : income.payable}
+            href={formatHash({ tab: 'incometax' })}
+          >
+            {prepaidNote(income) ?? '復興特別所得税を含む'}
+          </Kpi>
+        )}
         {calc && (
           <Kpi
             label={calc.payable < 0 ? '戻ってくる消費税' : '納める消費税'}
@@ -102,15 +111,6 @@ function Results({
               : calc.method === 'special20'
                 ? '2割特例'
                 : '3割特例'}
-          </Kpi>
-        )}
-        {income && (
-          <Kpi
-            label={income.refund > 0 ? '戻ってくる所得税' : '納める所得税'}
-            value={income.refund > 0 ? income.refund : income.payable}
-            href={formatHash({ tab: 'incometax' })}
-          >
-            {prepaidNote(income) ?? '復興特別所得税を含む'}
           </Kpi>
         )}
       </div>
@@ -136,6 +136,7 @@ function Steps({ status, white }: { status: ClosingStatus; white: boolean }) {
   const [counting, setCounting] = useState(false)
   // 計算して入れる仕訳のうち、入っていないか古いもの。1つなら行のボタンで足りる。
   const outdated = [
+    status.stock.outdated ? () => api.postStock(countedStock(status.stock)) : null,
     // ほかに償却の仕訳があるときは、固定資産の画面でどうするかを選んでもらう。
     status.depreciation.upToDate || status.depreciation.outside.others.length > 0
       ? null
@@ -162,7 +163,7 @@ function Steps({ status, white }: { status: ClosingStatus; white: boolean }) {
   return (
     <>
       <StepPanel title="1. 帳簿をそろえる" steps={books} actions={readOnly ? undefined : actions}>
-        {{ openItems: status.openItems.length > 0 && <OpenItems status={status} /> }}
+        {{ openItems: <OpenItems status={status} /> }}
       </StepPanel>
       <StepPanel
         title="2. 決算の仕訳を入れる"
@@ -279,9 +280,11 @@ function stepActions(
     balances: () =>
       state === 'warn'
         ? go(formatHash({ tab: 'reconcile' }), '差を調べる', true)
-        : state === 'off'
-          ? go(formatHash({ tab: 'bs' }), '貸借対照表を見る')
-          : go(formatHash({ tab: 'reconcile' }), '見る'),
+        : state === 'todo'
+          ? go(formatHash({ tab: 'services' }), '明細を取り込む', true)
+          : state === 'off'
+            ? go(formatHash({ tab: 'bs' }), '貸借対照表を見る')
+            : go(formatHash({ tab: 'reconcile' }), '見る'),
     oddBalance: () => ledger && go(formatHash(ledgerRoute('closing', ledger)), '元帳を見る', true),
     invoiceGap: () =>
       go(
@@ -299,11 +302,17 @@ function stepActions(
         </>
       ),
     stock: () =>
-      !status.stock.manual && (
-        <button type="button" className={button(state === 'todo')} onClick={count}>
-          {state === 'done' ? '入れ直す' : '在庫の額を入れる'}
-        </button>
-      ),
+      status.stock.outdated
+        ? run(
+            '入れ直す',
+            () => api.postStock(countedStock(status.stock)),
+            '棚卸の仕訳を入れ直しました',
+          )
+        : !status.stock.manual && (
+            <button type="button" className={button(state === 'todo')} onClick={count}>
+              {state === 'done' ? '入れ直す' : '在庫の額を入れる'}
+            </button>
+          ),
     ownUse: () =>
       status.stock.ownUse === 0 &&
       (state === 'done' ? (
@@ -417,6 +426,7 @@ function stepActions(
       <>
         {state !== 'option' && undo('取り消す', () => api.accrueConsumptionTax(false))}
         {state !== 'done' &&
+          (state === 'option' || status.consumptionTax!.amount > 0) &&
           run(
             state === 'option' ? `${year}年の経費にする` : '入れ直す',
             () => api.accrueConsumptionTax(true),
@@ -428,19 +438,33 @@ function stepActions(
   return handlers[key]?.()
 }
 
-/** 期末に残っている売掛金・未払金など。押すと元帳で相手を確かめられる。 */
-function OpenItems({ status: { openItems } }: { status: ClosingStatus }) {
+/** 期末に残っている売掛金・未払金などと、12月に見当たらない毎月の支払い。押すと元帳で確かめられる。 */
+function OpenItems({ status: { openItems, missingPayments } }: { status: ClosingStatus }) {
+  const link = (accountId: number, text: string) => (
+    <a key={text} href={formatHash({ tab: 'closing', ledgerAccountId: accountId })}>
+      {text}
+    </a>
+  )
   return (
-    <p className="step-figures">
-      いま残っている額:
-      {openItems.map((i) => (
-        <a key={i.accountId} href={formatHash({ tab: 'closing', ledgerAccountId: i.accountId })}>
-          {i.name} {yen(i.balance)}
-        </a>
-      ))}
-    </p>
+    <>
+      {openItems.length > 0 && (
+        <p className="step-figures">
+          いま残っている額:{openItems.map((i) => link(i.accountId, `${i.name} ${yen(i.balance)}`))}
+        </p>
+      )}
+      {missingPayments.length > 0 && (
+        <p className="step-figures">
+          毎月あるのに、12月に無い支払い:
+          {missingPayments.map((m) => link(m.accountId, `${m.name} ${yen(m.amount)}`))}
+        </p>
+      )}
+    </>
   )
 }
+
+/** 入れてある期末の在庫。期首だけを直して、そのまま入れ直すときに使う。 */
+const countedStock = ({ items }: ClosingStatus['stock']) =>
+  items.map((i) => ({ accountId: i.accountId, amount: i.closing ?? 0 }))
 
 /** 期末の在庫を入れる。使っていない科目（製品・材料など）は、開くまで隠す。 */
 function StockDialog({ items, onClose }: { items: readonly StockItem[]; onClose: () => void }) {
@@ -612,16 +636,16 @@ function Finish({ status, left, white }: { status: ClosingStatus; left: number; 
   const { incomeTax, consumption } = status.filing
   const filings = [
     {
-      key: 'consumptionFiling' as const,
-      title: '消費税の申告書を確かめる',
-      tab: 'tax' as const,
-      state: consumption,
-    },
-    {
       key: 'incomeTaxFiling' as const,
       title: '所得税の申告書を確かめる',
       tab: 'incometax' as const,
       state: incomeTax,
+    },
+    {
+      key: 'consumptionFiling' as const,
+      title: '消費税の申告書を確かめる',
+      tab: 'tax' as const,
+      state: consumption,
     },
   ].flatMap((f) => (f.state ? [{ ...f, ...f.state }] : []))
   const see = (tab: 'statement' | 'tax' | 'incometax' | 'filing', label = '見る') => (

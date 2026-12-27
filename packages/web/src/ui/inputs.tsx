@@ -14,10 +14,11 @@ import {
 import { yen, type Yen } from '@kanean/shared'
 import { useDraft } from '../lib/draft.js'
 import { addDays, parseDateInput, parseMonthInput, slashDate, todayIso } from '../lib/date.js'
-import { parseMoney } from '../lib/format.js'
+import { readMoney } from '../lib/format.js'
 import { ranker } from '../lib/kana.js'
 import { Icon } from './Icon.js'
-import { useAnchored } from './overlay.js'
+import { useFieldProblem } from './layout.js'
+import { toastError, useAnchored } from './overlay.js'
 
 /** 帳簿の入力欄（金額・日付・候補から選ぶ欄）。どれも全角のまま打てて、キーボードだけで進められる。 */
 
@@ -29,12 +30,27 @@ type NativeInput = Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChan
 export const isPlainEnter = (e: KeyboardEvent): boolean =>
   e.key === 'Enter' && !e.nativeEvent.isComposing
 
-/** 読み取れない文字が残っている間は、フォームを送らせない（送ると、打つ前の値で登録してしまう）。 */
+/** 読み取れない文字が残っている間は、フォームを送らせない（送ると、打つ前の値で登録してしまう）。理由は欄の下に出す。 */
 function useValidity(input: RefObject<HTMLInputElement | null>, problem: string | null) {
-  useLayoutEffect(() => input.current?.setCustomValidity(problem ?? ''), [input, problem])
+  useFieldProblem(problem)
+  useLayoutEffect(() => {
+    const el = input.current
+    if (!el) return
+    el.setCustomValidity(problem ?? '')
+    // ブラウザの吹き出しは、下の欄に重なって数秒で消えるので出さない。欄へ移るだけにする。
+    const onInvalid = (e: Event) => {
+      e.preventDefault()
+      if (el.form?.querySelector(':is(input, select, textarea):invalid') === el) el.focus()
+    }
+    el.addEventListener('invalid', onInvalid)
+    return () => el.removeEventListener('invalid', onInvalid)
+  }, [input, problem])
 }
 
-/** 円の整数。打ちながら3桁ごとに区切る。空は null。 */
+/**
+ * 円の整数。打ちながら3桁ごとに区切る。「1,200+300」のような式も打てて、欄を離れると答えになる。空は null。
+ * 読めない文字（小数や、許していないマイナス）のあいだは null と理由を渡し、打った文字は残す。
+ */
 export function MoneyInput({
   value,
   onChange,
@@ -44,27 +60,43 @@ export function MoneyInput({
   ...rest
 }: NativeInput & {
   value: number | null
-  onChange: (value: number | null) => void
+  onChange: (value: number | null, problem: string | null) => void
   negative?: boolean
   ref?: Ref<HTMLInputElement>
 }) {
   const inner = useRef<HTMLInputElement>(null)
   const [draft, setDraft] = useState<string | null>(null)
+  const [problem, setProblem] = useState<string | null>(null)
+  useValidity(inner, problem)
+  // 読めない文字を打ったあとで、外から額が入った（過去の仕訳を写したなど）。打った文字は捨てて、入った額を見せる。
+  const [seen, setSeen] = useState(value)
+  if (seen !== value) {
+    setSeen(value)
+    if (problem !== null && value !== null) {
+      setProblem(null)
+      setDraft(null)
+    }
+  }
   const caret = useRef<number | null>(null)
   const format = (n: number | null): string =>
     n == null ? '' : n < 0 ? `-${(-n).toLocaleString()}` : n.toLocaleString()
 
   const take = (text: string, cursor: number | null) => {
     const digitsRight = text.slice(cursor ?? text.length).replace(/\D/g, '').length
-    const next = parseMoney(text, negative)
-    // 負の数は「-」から打ち始めるので、数字がまだ無くても残しておく
-    const shown = next == null ? (negative && /^\s*[-−ー△▲－]/.test(text) ? '-' : '') : format(next)
+    const { value: next, problem, raw } = readMoney(text, negative)
+    setProblem(problem)
+    if (raw) {
+      setDraft(text)
+      onChange(next, problem)
+      return
+    }
+    const shown = format(next)
     // 区切りが増減しても、打っている位置より右の数字の個数は変わらない。
     let at = shown.length
     for (let left = digitsRight; left > 0 && at > 0; at--) if (/\d/.test(shown[at - 1])) left--
     caret.current = at
     setDraft(shown)
-    onChange(next)
+    onChange(next, null)
   }
   useLayoutEffect(() => {
     if (caret.current == null || document.activeElement !== inner.current) return
@@ -83,6 +115,8 @@ export function MoneyInput({
       inputMode="numeric"
       autoComplete="off"
       className={`num ${className}`}
+      aria-invalid={problem ? true : rest['aria-invalid']}
+      title={problem ?? rest.title}
       value={draft ?? format(value)}
       onFocus={(e) => {
         e.currentTarget.select()
@@ -94,7 +128,8 @@ export function MoneyInput({
       }}
       onCompositionEnd={(e) => take(e.currentTarget.value, null)}
       onBlur={(e) => {
-        setDraft(null)
+        // 読めなかった文字は、直せるように残す。
+        if (!problem) setDraft(null)
         rest.onBlur?.(e)
       }}
     />
@@ -156,13 +191,26 @@ export function SavedMoney({
   negative?: boolean
 }) {
   const { shown, edited, edit, drop } = useDraft(value)
+  /** 読めないまま離れたら、欄を作り直して保存してある額に戻す。 */
+  const [turn, setTurn] = useState(0)
+  const unread = useRef<string | null>(null)
   return (
     <MoneyInput
       {...rest}
+      key={turn}
       value={shown}
-      onChange={edit}
+      onChange={(next, problem) => {
+        unread.current = problem
+        if (!problem) edit(next)
+      }}
       onBlur={() => {
-        if (edited) void onSave(shown === null ? null : yen(shown)).then((ok) => ok || drop())
+        if (unread.current) {
+          toastError(new Error(`${unread.current}。元の額に戻しました`))
+          unread.current = null
+          drop()
+          setTurn(turn + 1)
+        } else if (edited)
+          void onSave(shown === null ? null : yen(shown)).then((ok) => ok || drop())
       }}
       onKeyDown={(e) => {
         if (isPlainEnter(e)) e.currentTarget.blur()
@@ -221,7 +269,13 @@ export function DateInput({
     onChange,
   )
   useImperativeHandle(ref, () => input.current!)
-  useValidity(input, typed.bad ? '日付を読み取れません。「12/25」のように入れてください' : null)
+  /** ↑↓ で動かしたら、続けて打った文字が後ろに足されないように、全部を選んだままにする。 */
+  const stepped = useRef(false)
+  useLayoutEffect(() => {
+    if (stepped.current && document.activeElement === input.current) input.current?.select()
+    stepped.current = false
+  })
+  useValidity(input, typed.bad ? '「12/25」のように入れてください' : null)
   return (
     <span className="control date-input">
       <input
@@ -246,6 +300,7 @@ export function DateInput({
             e.preventDefault()
             typed.drop()
             onChange(addDays(value, e.key === 'ArrowUp' ? 1 : -1))
+            stepped.current = true
             return
           }
           if (isPlainEnter(e) && !typed.commit()) {
@@ -285,7 +340,7 @@ export function MonthInput({
 }: NativeInput & { value: string; onChange: (month: string) => void }) {
   const input = useRef<HTMLInputElement>(null)
   const typed = useTyped(value, parseMonthInput, onChange)
-  useValidity(input, typed.bad ? '年月を読み取れません。「2020/4」のように入れてください' : null)
+  useValidity(input, typed.bad ? '「2020/4」のように入れてください' : null)
   return (
     <input
       {...rest}
@@ -319,6 +374,8 @@ export interface ComboOption {
   weight?: number
   /** めったに選ばないもの。当たっても、ほかの候補の後ろに出す。 */
   rare?: boolean
+  /** 使わないことにしたもの。候補には出さず、もう入っている値の名前を見せるときだけに使う。 */
+  retired?: boolean
 }
 
 /**
@@ -394,7 +451,10 @@ export function Combo({
   const [active, setActive] = useState(0)
   const popover = useAnchored(box, open)
   const selected = [...options, ...more].find((o) => o.key === value)
-  const hits = text ? findOptions([...options, ...more], text) : [...top, ...options]
+  const listed = (rows: readonly ComboOption[]) => rows.filter((o) => !o.retired)
+  const hits = text
+    ? findOptions(listed([...options, ...more]), text)
+    : [...top, ...listed(options)]
 
   const show = () => {
     setOpen(true)
@@ -480,7 +540,7 @@ export function Combo({
       {open && (
         <div ref={popover} id={listId} popover="manual" role="listbox" className="combo-list">
           {hits.length === 0 && !create && (
-            <div className="combo-option muted">当てはまる候補がありません</div>
+            <div className="combo-option muted">条件に合う候補はありません</div>
           )}
           {hits.map((o, i) => (
             <div

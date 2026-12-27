@@ -15,6 +15,7 @@ import {
   importBatches,
 } from '../../db/data/schema.js'
 import { bankImport, journalizeBankRow } from '../bankImport.js'
+import { listImportRuns } from '../runs.js'
 import { ignoreRawTransaction, restoreRawTransaction } from '../rawStatus.js'
 import { confirmEntry } from '../../journal/confirm.js'
 import type { BankTxn } from '../bank.js'
@@ -267,18 +268,13 @@ describe('bankImport — 普通預金一脚・direction で貸借', () => {
     expect(second.skippedDup).toBe(2)
   })
 
-  it('取込0件（全件重複/期間外）は空バッチを残さない（履歴ノイズ防止）', () => {
+  it('新しい明細が無くても、取り込んだことは残す（一覧には、明細の入ったものだけを出す）', () => {
     const { db, router } = setup()
     const payload = { accountRef: REF, transactions: [txn({ description: 'A', amount: 100 })] }
-    bankImport(router, USER, payload) // 1件取込→batch 1
-    bankImport(router, USER, payload) // 全件dup→空バッチは作らない
-    expect(db.select().from(importBatches).all()).toHaveLength(1)
-    // 翌期のみ（全件期間外）でも空バッチを作らない
-    bankImport(router, USER, {
-      accountRef: REF,
-      transactions: [txn({ description: 'B', txnDate: '2027-03-01' })],
-    })
-    expect(db.select().from(importBatches).all()).toHaveLength(1)
+    bankImport(router, USER, payload)
+    bankImport(router, USER, payload)
+    expect(db.select().from(importBatches).all()).toHaveLength(2)
+    expect(listImportRuns(db, REF)).toHaveLength(1)
   })
 
   it('restore: ignored→復帰で同じ貸借に再仕訳（AI候補から再構築）', () => {

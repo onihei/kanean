@@ -1,5 +1,6 @@
 import { useState, type InputHTMLAttributes, type KeyboardEvent, type ReactNode } from 'react'
 import { useDraft } from '../lib/draft.js'
+import { Icon } from './Icon.js'
 import { isPlainEnter } from './inputs.js'
 import { Field } from './layout.js'
 import { toastError } from './overlay.js'
@@ -123,7 +124,12 @@ export function SavedName({
       drop()
     },
   })
-  return <input className="quiet-input" aria-label={label} autoComplete="off" {...input} />
+  return (
+    <span className="saved-name">
+      <input className="quiet-input" aria-label={label} autoComplete="off" {...input} />
+      <Icon name="pen" size={12} />
+    </span>
+  )
 }
 
 /** 押したらすぐに保存するチェック欄。印は保存を待たずに変え、保存できなければ戻す（onSave は保存できたかを返す）。 */

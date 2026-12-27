@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { phoneNumber, postalCode, registrationNumber } from '../contact.js'
+import { partnerKey, phoneNumber, postalCode, registrationNumber } from '../contact.js'
 
 describe('連絡先の書き方をそろえる', () => {
   it('電話番号を、番号の頭から分かる区切りで3つに分ける', () => {
@@ -29,5 +29,21 @@ describe('連絡先の書き方をそろえる', () => {
     expect(registrationNumber('T123')).toBeNull()
     expect(postalCode('１００ー０００１')).toBe('100-0001')
     expect(postalCode('100-00')).toBeNull()
+  })
+})
+
+describe('partnerKey（取引先の名前が同じか）', () => {
+  it('㈱ と 株式会社、全角と半角、空白の違いは同じ名前とみる', () => {
+    const key = partnerKey('株式会社ミナト製作所')
+    expect(
+      ['㈱ミナト製作所', '(株)ミナト製作所', '（株） ミナト製作所', '株式会社　ミナト製作所'].map(
+        partnerKey,
+      ),
+    ).toEqual([key, key, key, key])
+    expect(partnerKey('ABC Works')).toBe(partnerKey('ＡＢＣ　ｗｏｒｋｓ'))
+  })
+  it('法人格や、前後の付け方が違えば、別の相手', () => {
+    expect(partnerKey('有限会社ミナト')).not.toBe(partnerKey('株式会社ミナト'))
+    expect(partnerKey('ミナト株式会社')).not.toBe(partnerKey('株式会社ミナト'))
   })
 })

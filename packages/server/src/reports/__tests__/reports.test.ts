@@ -562,6 +562,21 @@ describe('補助元帳（subLedger / F-BOK-2）', () => {
       rows: [{ credit: 800, balance: -300 }],
     })
     expect(subLedger(db, fy.id, minato)).toMatchObject({ openingBalance: 0, closingBalance: 3000 })
+    // 科目の元帳には、動きの無い補助科目の開始残高も入っている。
+    const kikyo = createSubAccount(db, { accountId: receivable, name: 'ききょう' })
+    db.insert(openingBalances)
+      .values({
+        fiscalYearId: fy.id,
+        accountId: receivable,
+        subAccountId: kikyo,
+        side: 'debit',
+        amount: 700,
+      })
+      .run()
+    expect(generalLedger(db, fy.id, receivable)).toMatchObject({
+      openingBalance: 1200,
+      openingSubs: [null, 'ききょう'],
+    })
   })
 
   it('期間を指定すると、その前の動きを繰越にまとめる', () => {

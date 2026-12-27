@@ -1,4 +1,4 @@
-import type { AccountReconcile, OpeningShift } from '@kanean/shared'
+import { splitAccountLabel, type AccountReconcile, type OpeningShift } from '@kanean/shared'
 import { api } from '../api.js'
 import { monthDay } from '../lib/date.js'
 import { yen } from '../lib/format.js'
@@ -49,7 +49,7 @@ export function openingFix({
   )
     return null
   const { fix, books, statement, firstDate } = found.cause
-  const [parent, name] = label.split('/')
+  const [parent, name] = splitAccountLabel(label)
   if (fix === 'unsplit') {
     return {
       text: `${parent}の開始残高のうち${yen(found.amount)}が、どの口座のものか決まっていません。この口座の明細と合います`,

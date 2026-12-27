@@ -2,12 +2,12 @@ import { api } from '../api.js'
 import { useWorkspace } from '../lib/workspace.js'
 import { ask, attempt } from '../ui/overlay.js'
 
-/** 次の会計年度を始めて、その年度を開く。 */
-export function useStartNextYear(): () => Promise<void> {
+/** 次の会計年度を始めて、その年度を開く。stay なら、入力の途中なので、いまの年度の画面のままにする。 */
+export function useStartNextYear(): (how?: { stay?: boolean }) => Promise<void> {
   const { years, selectYear, reloadYears } = useWorkspace()
   const latest = years[years.length - 1].year
   const next = latest + 1
-  return async () => {
+  return async ({ stay = false } = {}) => {
     const { ok } = await ask({
       title: `${next}年度を始めますか？`,
       body: (
@@ -22,7 +22,7 @@ export function useStartNextYear(): () => Promise<void> {
     if (!ok) return
     if (await attempt(api.startNextFiscalYear, `${next}年度を始めました`)) {
       await reloadYears()
-      selectYear(next)
+      if (!stay) selectYear(next)
     }
   }
 }

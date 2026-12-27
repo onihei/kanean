@@ -29,6 +29,8 @@ interface Choice {
   serviceKey?: string
   /** 読み方をまだ知らない銀行・カード。最初に CSV を1つ渡してもらう。 */
   institution?: Institution
+  /** もう追加してある。同じ銀行の別の口座なら、もう1つ追加できる。 */
+  added?: boolean
 }
 
 /** 明細を取り込む口座・サービスを足す。読み方を知らない銀行・カードは、明細の CSV を渡してもらう。initial は最初に選んでおく銀行・カード。 */
@@ -70,9 +72,13 @@ export function AddServiceDialog({
         kind: services.find((s) => s.serviceKey === `format:${f.id}`)?.kind ?? 'bank',
         serviceKey: `format:${f.id}`,
       }))
-    return [...groups, { label: '自分で追加した銀行・カード', items: others }].filter(
-      (g) => g.items.length > 0,
-    )
+    const added = new Set(services.filter((s) => s.isActive).map((s) => s.label))
+    return [...groups, { label: '自分で追加した銀行・カード', items: others }]
+      .filter((g) => g.items.length > 0)
+      .map((g) => ({
+        ...g,
+        items: g.items.map((c): Choice => ({ ...c, added: added.has(c.label) })),
+      }))
   })
   const [label, setLabel] = useState(initial)
   const chosen = choices.data?.flatMap((g) => g.items).find((c) => c.label === label)
@@ -137,7 +143,9 @@ export function AddServiceDialog({
                           onClick={() => setLabel(on ? null : c.label)}
                         >
                           {c.label}
-                          {automatic(c) ? (
+                          {c.added ? (
+                            <small>追加済み</small>
+                          ) : automatic(c) ? (
                             <small>自動</small>
                           ) : (
                             c.institution?.former && <small>旧 {c.institution.former}</small>
@@ -166,7 +174,7 @@ export function AddServiceDialog({
                   icon="upload"
                   accept={CSV_ACCEPT}
                   multiple={false}
-                  label="明細の CSV を選ぶ、またはここに置く"
+                  label="明細の CSV を選ぶか、ここに置く"
                   onFiles={([f]) => setFile(f)}
                 />
                 <p className="muted small">

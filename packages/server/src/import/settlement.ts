@@ -1,4 +1,9 @@
-import type { TransferSide, TransferCandidateView, LinkedTransferView } from '@kanean/shared'
+import {
+  splitAccountLabel,
+  type TransferSide,
+  type TransferCandidateView,
+  type LinkedTransferView,
+} from '@kanean/shared'
 export type { TransferSide, TransferCandidateView, LinkedTransferView }
 import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm'
 import type { DataDb } from '../db/router.js'
@@ -272,7 +277,7 @@ export function linkTransfer(db: DataDb, outRawId: number, inRawId: number): num
     date: out.txnDate,
   })
   const labels = accountLabelByRef(db)
-  const nameOf = (ref: string) => labels.get(ref)?.split('/')[1] ?? ref
+  const nameOf = (ref: string) => splitAccountLabel(labels.get(ref) ?? '')[1] ?? ref
   const description = `口座間の振替 ${nameOf(out.accountRef)}→${nameOf(inn.accountRef)}`
 
   return db.transaction((tx) => {

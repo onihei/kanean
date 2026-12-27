@@ -6,7 +6,13 @@ import { eq } from 'drizzle-orm'
 import type { ScrapeResult } from '@kanean/acquisition'
 import { DbRouter, type DataDb } from '../../db/router.js'
 import { seedDataPlane } from '../../db/data/seed.js'
-import { accounts, fiscalYears, journalEntries, subAccounts } from '../../db/data/schema.js'
+import {
+  accounts,
+  fiscalYears,
+  importBatches,
+  journalEntries,
+  subAccounts,
+} from '../../db/data/schema.js'
 import { setCrawler } from '../crawler.js'
 import { jobsDir } from '../paths.js'
 import {
@@ -17,6 +23,7 @@ import {
   resetJobRuntime,
   startJob,
 } from '../jobs.js'
+import { listImportRuns, undoImport } from '../../import/runs.js'
 import { listUnclassified } from '../classify.js'
 import { resolveRange } from '../range.js'
 import { getWatermark } from '../watermark.js'
@@ -384,6 +391,37 @@ describe('取りこぼしの防止', () => {
     const view = startJob(router, BOOK, 'bank_ufj')
     await waitForState(view.jobId, 'done')
     expect(getWatermark(tmp, BOOK, 'bank_ufj')).toBe('2026-06-30')
+  })
+
+  it('取り込みを取り消したら、消した明細の期間からもう一度取りに行く', async () => {
+    const { db, router } = setup()
+    setCrawler(fakeCrawler())
+    await waitForState(startJob(router, BOOK, 'bank_ufj').jobId, 'done')
+    expect(resolveRange(db, tmp, BOOK, 'bank_ufj', {}, '2026-08-12').since).toBe('2026-07-01')
+    undoImport(db, BOOK, listImportRuns(db, REF)[0].id)
+    expect(resolveRange(db, tmp, BOOK, 'bank_ufj', {}, '2026-08-12')).toEqual({
+      since: '2026-05-10',
+      until: '2026-08-12',
+      rangeLimited: false,
+    })
+    await waitForState(startJob(router, BOOK, 'bank_ufj').jobId, 'done')
+    expect(listImportRuns(db, REF)).toMatchObject([{ count: 2 }])
+  })
+
+  it('取りに行って新しい明細が無かったことも、取り込んだこととして残す。取れなかった分があれば残さない', async () => {
+    const { db, router } = setup()
+    const batches = () =>
+      db
+        .select()
+        .from(importBatches)
+        .all()
+        .map((b) => [b.accountRef, b.rowCount])
+    setCrawler(fakeCrawler({ result: scrapeResult({ transactions: [], partial: true }) }))
+    await waitForState(startJob(router, BOOK, 'bank_ufj').jobId, 'done')
+    expect(batches()).toEqual([])
+    setCrawler(fakeCrawler({ result: scrapeResult({ transactions: [] }) }))
+    await waitForState(startJob(router, BOOK, 'bank_ufj').jobId, 'done')
+    expect(batches()).toEqual([[REF, 0]])
   })
 
   it('範囲を限った取得では前進させない（残りが次回の対象として残る）', async () => {

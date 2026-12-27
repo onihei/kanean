@@ -236,9 +236,12 @@ function advanceIfContinuous(job: PersistedJob, result: ScrapeResult): void {
  */
 function runImport(router: DbRouter, job: PersistedJob, scrape: ScrapeResult): ImportCounts {
   const fileName = `${job.source}-${job.range.since}_${job.range.until}`
+  // 取れなかった分がある0件は、まだ確かめていない。確かめて何も無かった0件なら、取り込んだことを残す
+  // （年が明けてから取りに行って何も無かったことを、決算の点検が見る）。
+  const unchecked = scrape.partial === true || (scrape.failedOrders ?? []).length > 0
   if (job.kind === 'ec') {
     const orders = scrape.orders ?? []
-    if (orders.length === 0) return empty(scrape)
+    if (orders.length === 0 && unchecked) return empty(scrape)
     const summary = ecImport(router, job.bookId, { accountRef: job.accountRef, fileName, orders })
     return {
       accepted: summary.acceptedLines,
@@ -254,7 +257,7 @@ function runImport(router: DbRouter, job: PersistedJob, scrape: ScrapeResult): I
     }
   }
   const transactions = scrape.transactions ?? []
-  if (transactions.length === 0) return empty(scrape)
+  if (transactions.length === 0 && unchecked) return empty(scrape)
   const summary = bankImport(router, job.bookId, {
     accountRef: job.accountRef,
     fileName,

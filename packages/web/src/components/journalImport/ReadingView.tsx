@@ -112,6 +112,7 @@ const toView = (e: JournalImportEntry): EntryView => ({
   debitTotal: 0,
   creditTotal: 0,
   attachmentCount: 0,
+  payment: false,
   lines: e.lines.map((l, i) => ({
     id: i,
     lineNo: i + 1,
@@ -212,7 +213,7 @@ const REASONS: Record<JournalImportYear['state'], string> = {
   closed: '締めた年度です。締めを取り消すと取り込めます',
   before: 'あとの年度を締めてあるので、足せません',
   opening: 'あとの年度に開始残高を入れてあるので、足せません',
-  gap: '帳簿の年度とつながっていないので、足せません',
+  gap: '選んだ年とつながっていないので、足せません',
   future: 'まだ来ていない年です。日付を確かめてください',
 }
 

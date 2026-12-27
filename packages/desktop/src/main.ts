@@ -200,7 +200,6 @@ if (!app.requestSingleInstanceLock()) {
       copyright: '個人事業主の帳簿と確定申告\nGNU AGPL-3.0',
     })
     const actions = windowActions(() => mainWindow, {
-      printPreview: (win) => void previews.show(win),
       showDataFolder: () => void shell.openPath(dataDir),
     })
     Menu.setApplicationMenu(Menu.buildFromTemplate(appMenu(actions, { dev: !app.isPackaged })))

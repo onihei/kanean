@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { JournalImportPlan } from '@kanean/shared'
-import { eq } from 'drizzle-orm'
+import { asc, eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { executeRollover } from '../../closing/rollover.js'
 import { syncCarryForward } from '../../closing/carryForward.js'
@@ -14,6 +14,7 @@ import {
   fiscalYears,
   importBatches,
   journalEntries,
+  journalLines,
   mappingHistory,
   openingBalances,
   subAccounts,
@@ -27,6 +28,8 @@ import { listEntriesPage, updateEntry } from '../../journal/entries.js'
 import { createManualEntry } from '../../journal/manualEntry.js'
 import { listAccounts } from '../../masters/accounts.js'
 import { getBusinessSettings } from '../../masters/businessSettings.js'
+import { createCounterparty } from '../../masters/counterparties.js'
+import { mergeCounterparties } from '../../masters/mergeCounterparties.js'
 import { trialBalance } from '../../reports/reports.js'
 import { importJournal, listJournalImports, previewJournal, undoJournalImport } from '../service.js'
 
@@ -458,6 +461,58 @@ describe('もう使っている帳簿', () => {
     ).reading!
     expect(next).toMatchObject({ known: 1, count: 1, partners: [] })
     expect(next.accounts.map((a) => a.name)).toEqual(['通信費', '現金'])
+  })
+
+  it('取引先の名前は、かなや法人格の書き方が違っても、1つの取引先にする', () => {
+    createInitialFiscalYear(db, 2026)
+    createCounterparty(db, { name: 'ヤマト運輸株式会社' })
+    const file = csv(
+      ...[
+        'さくらインターネット',
+        'サクラインターネット',
+        '㈱さくらインターネット',
+        'やまと運輸株式会社',
+        'カフェみどり',
+        'かふぇみどり',
+      ].map((debitPartner, i) =>
+        row(i + 1, `2026/05/0${i + 1}`, '通信費', '現金', 100 + i, `利用料${i}`, { debitPartner }),
+      ),
+    )
+    expect(previewJournal(db, file, {}).reading!.partners).toEqual([
+      'さくらインターネット',
+      'カフェみどり',
+    ])
+    expect(run(file)).toMatchObject({ made: { partners: 2 } })
+    const used = db
+      .select({ name: counterparties.name })
+      .from(journalLines)
+      .innerJoin(counterparties, eq(journalLines.counterpartyId, counterparties.id))
+      .orderBy(asc(journalLines.id))
+      .all()
+    expect(used.map((c) => c.name)).toEqual([
+      'さくらインターネット',
+      'さくらインターネット',
+      'さくらインターネット',
+      'ヤマト運輸株式会社',
+      'カフェみどり',
+      'カフェみどり',
+    ])
+  })
+
+  it('使わないことにした取引先より、使っている取引先に入れる', () => {
+    createInitialFiscalYear(db, 2026)
+    const former = createCounterparty(db, { name: 'ミナト製作所' })
+    mergeCounterparties(db, former, createCounterparty(db, { name: '株式会社ミナト製作所' }))
+    run(
+      csv(row(1, '2026/05/01', '売掛金', '売上高', 100, '部品', { debitPartner: 'ミナト製作所' })),
+    )
+    expect(
+      db
+        .select({ name: subAccounts.name })
+        .from(subAccounts)
+        .innerJoin(journalLines, eq(journalLines.subAccountId, subAccounts.id))
+        .all(),
+    ).toEqual([{ name: '株式会社ミナト製作所' }])
   })
 
   it('開始残高をまだ入れていなければ、前の年も足せる。入れてあれば断る', () => {

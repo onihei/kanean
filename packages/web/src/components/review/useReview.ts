@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { api, type DraftView, type SplitLine, type WithholdingSaleInput } from '../../api.js'
 import { accountKey, defaultTaxCategory, parseAccountKey, useMasters } from '../../lib/masters.js'
 import { notifyChanged, useKept, useQuery, type Query } from '../../lib/query.js'
@@ -59,6 +59,8 @@ export interface Review {
   /** 片づけた1行を元に戻す。まとめて片づけた行も、押した行だけを戻す。 */
   undoRow: (draft: DraftView) => Promise<void>
   undoLast: () => Promise<void>
+  /** いちばん新しく元に戻した行。 */
+  undone: RefObject<DraftView | null>
   /** 候補を使わず、ふつうに科目を選ぶ。 */
   dismiss: (draft: DraftView) => void
   /** 片づけた行を一覧から外す。 */
@@ -100,6 +102,7 @@ export function useReview(): Review {
   /** 新しいものが最後。「元に戻す」は、ここから1つずつ戻す。 */
   const history = useRef<Act[]>([])
   const undoing = useRef(Promise.resolve())
+  const undone = useRef<DraftView | null>(null)
   const { data } = query
 
   // 届いた値に反映された控えは捨てる。残すと、あとから別の場所で変わった科目を隠してしまう。
@@ -223,6 +226,7 @@ export function useReview(): Review {
         )
         .filter((a) => a.drafts.length > 0)
     history.current = minus(history.current)
+    undone.current = rows[0]
     setActs((a) => [...minus(a), { ...act, id: nextActId++, drafts: rows, undone: true }])
     notifyChanged()
     toast(
@@ -297,24 +301,44 @@ export function useReview(): Review {
     })
   }
 
-  const exclude = (targets: readonly DraftView[]) => {
-    const raws = targets.flatMap((d) => (d.rawId === null ? [] : [d.rawId]))
-    return finish(
+  /** 帳簿に載せない。もう帳簿にある取引なら、その仕訳をこの明細の口座のものにして、残高が合うようにする。 */
+  const exclude = (targets: readonly DraftView[]) =>
+    finish(
       targets,
       '載せない',
       targets.length === 1
         ? `帳簿に載せない明細にしました（${targets[0].description ?? ''}）`
         : `${targets.length}件を帳簿に載せない明細にしました`,
       async () => {
-        for (const id of raws) await api.ignoreRaw(id)
+        const moved = new Map<number, readonly number[]>()
+        for (const { id, rawId, suggestion } of targets) {
+          if (rawId === null) continue
+          if (suggestion?.kind === 'recorded')
+            moved.set(id, (await api.dropDuplicate(id, suggestion.entryId)).logIds)
+          else await api.ignoreRaw(rawId)
+        }
         return {
           undo: async (rows) => {
-            for (const { rawId } of rows) if (rawId !== null) await api.restoreRaw(rawId)
+            for (const { id, rawId, edited, lines } of rows) {
+              const [, counter] = lines
+              if (rawId !== null)
+                await api.restoreRaw(
+                  rawId,
+                  edited && lines.length === 2
+                    ? {
+                        accountId: counter.accountId,
+                        subAccountId: counter.subAccountId,
+                        taxCategoryId: counter.taxCategoryId,
+                      }
+                    : undefined,
+                )
+              const logIds = moved.get(id) ?? []
+              if (logIds.length > 0) await api.bulkRevert([...logIds])
+            }
           },
         }
       },
     )
-  }
 
   const asImported = (id: number) => api.unconfirmEntry(id, null, { asImported: true })
   const splitting = (d: DraftView, lines: readonly SplitLine[]): Parameters<typeof perform> => [
@@ -411,6 +435,7 @@ export function useReview(): Review {
     recordWithheld,
     undoRow,
     undoLast,
+    undone,
     dismiss: (d) => {
       setTouched((t) => new Set([...t, d.id]))
       setDismissed(new Set([...dismissed, d.id]))

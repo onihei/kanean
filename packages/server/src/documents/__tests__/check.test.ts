@@ -124,15 +124,11 @@ describe('発行する前の確認', () => {
 
   it('5万円以上の領収書は、紙なら収入印紙が要ると知らせる', () => {
     const { db } = openBook()
+    const counterpartyId = customer(db)
     const receipt = (amount: number) =>
       notes(
         db,
-        invoice({
-          docType: 'receipt',
-          counterpartyId: customer(db),
-          dueDate: null,
-          lines: [line(amount)],
-        }),
+        invoice({ docType: 'receipt', counterpartyId, dueDate: null, lines: [line(amount)] }),
       )
     expect(receipt(49_999)).toEqual([])
     expect(receipt(50_000)[0]).toMatch(/収入印紙/)

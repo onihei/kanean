@@ -63,6 +63,14 @@ const spend = (accountId: number, subAccountId: number | null, amount: number) =
       { side: 'credit', accountId, subAccountId, amount },
     ],
   })
+const sale = (amount: number) =>
+  createManualEntry(db, {
+    entryDate: '2026-06-10',
+    lines: [
+      { side: 'debit', accountId: account('現金'), amount },
+      { side: 'credit', accountId: account('売上高'), amount },
+    ],
+  })
 
 describe('ホームの「やること」', () => {
   it('作ったばかりの帳簿は、設定がどれも終わっていない', () => {
@@ -201,6 +209,7 @@ describe('ホームの「やること」', () => {
     expect(on('2026-11-30').todo.filings).toEqual([])
     const due = {
       year: 2026,
+      closed: false,
       incomeTax: { due: '2027-03-15', filed: false, difference: null },
       consumption: { due: '2027-03-31', filed: false, difference: null },
     }
@@ -221,14 +230,6 @@ describe('ホームの「やること」', () => {
 
   it('提出した後に帳簿を直して税額が変わったら、どちらの額も添えて出す', () => {
     updateTaxProfile(db, 1, { taxMethod: 'exempt' })
-    const sale = (amount: number) =>
-      createManualEntry(db, {
-        entryDate: '2026-06-10',
-        lines: [
-          { side: 'debit', accountId: account('現金'), amount },
-          { side: 'credit', accountId: account('売上高'), amount },
-        ],
-      })
     sale(5_000_000)
     const { amount } = createFilingRecord(db, 1, {
       taxKind: 'income_tax',
@@ -260,11 +261,26 @@ describe('ホームの「やること」', () => {
     expect(on('2027-04-01').todo.handovers).toEqual([])
   })
 
-  it('締めた年度の申告は出さない', () => {
-    spend(account('現金'), null, 300)
-    expect(on('2027-02-01').todo.filings).toHaveLength(1)
+  it('申告より先に年度を締めても、出したことを記録するか、期限を過ぎてしばらくするまでは、額と一緒に出す', () => {
+    sale(5_000_000)
+    expect(on('2027-02-01').todo.filings).toMatchObject([{ year: 2026, closed: false }])
     db.update(fiscalYears).set({ status: 'closed' }).run()
-    expect(on('2027-02-01').todo.filings).toEqual([])
+    const [filing] = on('2027-02-01').todo.filings
+    expect(filing).toMatchObject({ year: 2026, closed: true, incomeTax: { filed: false } })
+    expect(filing.incomeTax.amount).toBeGreaterThan(0)
+    expect(on('2027-04-30').todo.filings).toHaveLength(1)
+    expect(on('2027-05-01').todo.filings).toEqual([])
+    createFilingRecord(db, 1, {
+      taxKind: 'income_tax',
+      method: 'corner_etax',
+      submittedOn: '2027-02-20',
+    })
+    createFilingRecord(db, 1, {
+      taxKind: 'consumption',
+      method: 'corner_etax',
+      submittedOn: '2027-02-20',
+    })
+    expect(on('2027-02-21').todo.filings).toEqual([])
   })
 
   it('年が明けて、その年の年度がまだ無ければ、次の年度を出す', () => {

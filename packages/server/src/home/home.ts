@@ -8,7 +8,7 @@ import type {
 } from '@kanean/shared'
 import { and, asc, eq, inArray, max, sql } from 'drizzle-orm'
 import { taxYearOf } from '@kanean/core'
-import { compareCell, yen } from '@kanean/shared'
+import { addDays, compareCell, yen } from '@kanean/shared'
 import type { DataDb } from '../db/router.js'
 import { isFiledElsewhere } from '../closing/checks.js'
 import { CLOSING_SOURCES } from '../closing/entries.js'
@@ -35,6 +35,7 @@ import {
 } from '../db/lookups.js'
 import { listOpenInvoices } from '../documents/receivables.js'
 import { filingState } from '../filing/deadlines.js'
+import { currentTax } from '../filing/records.js'
 import { countEntries } from '../journal/confirm.js'
 import { getBusinessSettings } from '../masters/businessSettings.js'
 import { listServices } from '../masters/services.js'
@@ -63,7 +64,7 @@ export function buildHome(db: DataDb, fiscalYearId: number, now = new Date()): H
       ),
       ...bookIssues(db, open),
       staleImports: staleImports(db, services, now),
-      filings: dueFilings(db, open, today),
+      filings: dueFilings(db, today),
       handovers: open.filter((y) => isFiledElsewhere(y)).map((y) => taxYearOf(y.startDate)),
       nextYear: nextYear(db, today),
     },
@@ -215,8 +216,14 @@ function staleImports(
   })
 }
 
-/** 決算と申告の時期に入った年度のうち、まだ出していない申告か、出した後に税額が変わった申告があるもの。 */
-function dueFilings(db: DataDb, open: readonly FiscalYearRow[], today: string): HomeFiling[] {
+/** 締めた年度の申告を、期限が過ぎてからも知らせておく日数。 */
+const REMIND_DAYS = 30
+
+/**
+ * 決算と申告の時期に入った年度のうち、まだ出していない申告か、出した後に税額が変わった申告があるもの。
+ * 申告より先に年度を締める人もいるので、締めた年度も、期限が過ぎてしばらくするまでは額と一緒に知らせる。
+ */
+function dueFilings(db: DataDb, today: string): HomeFiling[] {
   // まだ1件も記帳していない年度は、申告の時期が来ても知らせない。
   const recorded = (y: FiscalYearRow) =>
     db
@@ -225,12 +232,29 @@ function dueFilings(db: DataDb, open: readonly FiscalYearRow[], today: string): 
       .where(and(eq(journalEntries.fiscalYearId, y.id), eq(journalEntries.status, 'confirmed')))
       .limit(1)
       .all().length > 0
-  return open
+  const pending = ({ incomeTax, consumption }: HomeFiling) =>
+    [incomeTax, consumption].some((t) => t && (!t.filed || t.difference))
+  return db
+    .select()
+    .from(fiscalYears)
+    .orderBy(asc(fiscalYears.startDate))
+    .all()
     .filter((y) => today >= `${y.endDate.slice(0, 4)}-12-01` && recorded(y))
-    .map((y) => filingState(db, y))
-    .filter(({ incomeTax, consumption }) =>
-      [incomeTax, consumption].some((t) => t && (!t.filed || t.difference)),
+    .map((y) => ({ id: y.id, ...filingState(db, y) }))
+    .filter(
+      (f) =>
+        pending(f) &&
+        (!f.closed || today <= addDays(f.consumption?.due ?? f.incomeTax.due, REMIND_DAYS)),
     )
+    .map(({ id, ...f }) => {
+      if (!f.closed) return f
+      const { incomeTax, consumption } = f
+      return {
+        ...f,
+        incomeTax: { ...incomeTax, amount: currentTax(db, id, 'income_tax') },
+        consumption: consumption && { ...consumption, amount: currentTax(db, id, 'consumption') },
+      }
+    })
 }
 
 /** 今日がどの年度にも入らなければ、最後の年度の次の年。 */

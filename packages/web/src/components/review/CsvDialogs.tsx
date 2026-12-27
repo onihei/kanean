@@ -1,6 +1,6 @@
 import type { Institution, RegisteredService } from '@kanean/shared'
 import { useState } from 'react'
-import { api, type LinkedService } from '../../api.js'
+import { api, type CsvLayout, type LinkedService } from '../../api.js'
 import { FileDrop } from '../../ui/FileDrop.js'
 import { Callout, Field, Loading, Seg } from '../../ui/layout.js'
 import { attempt, Dialog, toastError } from '../../ui/overlay.js'
@@ -167,10 +167,61 @@ export function FixCsvDialog({
           icon="upload"
           accept={CSV_ACCEPT}
           multiple={false}
-          label="新しい明細の CSV を選ぶ、またはここに置く"
+          label="新しい明細の CSV を選ぶか、ここに置く"
           onFiles={([f]) => setFile(f)}
         />
         <p className="muted small">列の意味を読み取り直して見せます。まだ取り込みません。</p>
+      </div>
+    </Dialog>
+  )
+}
+
+/** 組込の読み方で読めない CSV を、列の意味を選んで1回だけ読む。 */
+export function ReadCsvDialog({
+  service,
+  file,
+  onRead,
+  onClose,
+}: {
+  service: LinkedService
+  file: File
+  onRead: (layout: CsvLayout) => void
+  onClose: () => void
+}) {
+  const { reading, error, change } = useCsvReading(file)
+  return (
+    <Dialog
+      title={`${service.label}の CSV を、列を選んで読む`}
+      variant="modal wide"
+      onClose={onClose}
+      foot={
+        <>
+          <button type="button" className="btn" onClick={onClose}>
+            戻る
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={!reading?.result?.count}
+            onClick={() => onRead(reading!.layout)}
+          >
+            この読み方で取り込む
+          </button>
+        </>
+      }
+    >
+      <div className="stack csv-reading">
+        {error ? (
+          <Callout kind="error">{error}</Callout>
+        ) : reading ? (
+          <CsvReadingView
+            reading={reading}
+            kind={service.kind === 'card' ? 'card' : 'bank'}
+            onChange={change}
+          />
+        ) : (
+          <Loading />
+        )}
       </div>
     </Dialog>
   )

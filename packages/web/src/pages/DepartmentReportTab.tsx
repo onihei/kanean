@@ -1,9 +1,11 @@
 import { api, qsOf, type DepartmentColumn } from '../api.js'
 import { ReportPage, StatementTable, usePeriodControls } from '../components/report.js'
 import { useReportPeriod } from '../lib/period.js'
+import { useMasters } from '../lib/masters.js'
 import { useKept, useQuery } from '../lib/query.js'
 import { departmentPlLines, departmentTrialLines, type StatementLine } from '../lib/statement.js'
 import { formatHash } from '../nav/route.js'
+import { Hold } from '../ui/Hold.js'
 import { Empty, Loaded, Seg } from '../ui/layout.js'
 
 type View = 'pl' | 'trial'
@@ -34,7 +36,7 @@ export function DepartmentReportTab() {
       }
       controls={usePeriodControls(period, setPeriod)}
     >
-      {view === 'pl' ? <Pl /> : <Trial />}
+      <Hold id={view}>{view === 'pl' ? <Pl /> : <Trial />}</Hold>
     </ReportPage>
   )
 }
@@ -107,8 +109,21 @@ const hasDepartments = (departments: readonly DepartmentColumn[]): boolean =>
   departments.some((d) => d.departmentId !== null)
 
 function NoDepartments() {
+  // 部門をもう登録してあるなら、足りないのは仕訳に付けること。
+  if (useMasters().departments.length > 0) {
+    return (
+      <Empty icon="dept" title="この期間に、部門の付いた仕訳はありません">
+        <p>
+          仕訳帳の「まとめて直す」か、仕訳入力の「取引先・部門・行の摘要」で部門を選ぶと、ここに分かれて出ます。
+        </p>
+        <a className="btn" href={formatHash({ tab: 'journal' })}>
+          仕訳帳を開く
+        </a>
+      </Empty>
+    )
+  }
   return (
-    <Empty icon="dept" title="この期間に、部門の付いた仕訳はありません">
+    <Empty icon="dept" title="部門がまだありません">
       <p>
         店舗や事業ごとに損益を分けたいときに使います。設定で部門を追加し、仕訳の「取引先・部門・行の摘要」で選んでください。
       </p>

@@ -7,10 +7,12 @@ import { DbRouter, type DataDb } from '../../db/router.js'
 import { seedDataPlane } from '../../db/data/seed.js'
 import { accounts, fiscalYears, journalEntries, openingBalances } from '../../db/data/schema.js'
 import { filingPrecheck } from '../../filing/service.js'
+import { deleteEntry } from '../../journal/entries.js'
 import { createManualEntry } from '../../journal/manualEntry.js'
 import { registerService } from '../../masters/services.js'
 import { createSubAccount } from '../../masters/subAccounts.js'
 import { oddBalances } from '../oddBalances.js'
+import { openNextFiscalYear } from '../rollover.js'
 import { postStock } from '../stock.js'
 
 let tmp: string
@@ -200,6 +202,17 @@ describe('oddBalances', () => {
     const sale = post('2026-04-30', '売掛金', '売上高', 128_000)
     db.update(journalEntries).set({ status: 'draft' }).where(eq(journalEntries.id, sale)).run()
     expect(titles()).toEqual([])
+  })
+
+  it('締めていない前の年度の確認待ちを確定すれば直るものも、知らせない', () => {
+    const card = sub('未払金', '三菱UFJ-VISA')
+    const used = postSub('2026-12-20', ['消耗品費'], ['未払金', card], 84_475)
+    db.update(journalEntries).set({ status: 'draft' }).where(eq(journalEntries.id, used)).run()
+    fyId = openNextFiscalYear(db).id
+    postSub('2027-01-12', ['未払金', card], ['事業主借'], 84_475)
+    expect(titles()).toEqual([])
+    deleteEntry(db, used)
+    expect(titles()).toEqual(['三菱UFJ-VISAの未払金がマイナスになっています（△84,475円）'])
   })
 
   it('確認待ちの仕訳だけがマイナスにするものは、元帳で確かめられないので、確定してから知らせる', () => {

@@ -8,6 +8,7 @@ import {
 } from '../api.js'
 import { CornerSheet } from '../components/filing/CornerSheet.js'
 import { Submissions } from '../components/filing/Submissions.js'
+import { UnbookedNote } from '../components/tax/UnbookedNote.js'
 import { closingSteps, isPending } from '../lib/closing.js'
 import { daysBetween, deadlineText, slashDate, todayIso } from '../lib/date.js'
 import { amendmentAdvice, checkRows, type CheckRow } from '../lib/filing.js'
@@ -84,7 +85,7 @@ function Filing() {
   )
   return (
     <ScreenPage
-      lead={`${year.year}年分（${eraYearText(year.year)}分）　税理士に確認するまでは参考の数字です`}
+      lead={`${year.year}年分（${eraYearText(year.year)}分）。税理士に確認するまでは、参考の数字です。`}
       tabs={
         <Tabs
           label="申告の手順"
@@ -183,6 +184,7 @@ function Deadlines({ filing, records }: { filing: HomeFiling; records: readonly 
           </Kpi>
         ))}
       </div>
+      <UnbookedNote />
       {taxes.map(
         ({ kind, due }) =>
           due.difference && (
@@ -203,8 +205,8 @@ function DueText({ due, submittedOn }: { due: FilingDue; submittedOn?: string })
   if (submittedOn) return <span className="ok-text">{slashDate(submittedOn)}に提出</span>
   const left = daysBetween(todayIso(), due.due)
   const date = deadlineText(due.due)
-  // 締めた年度は出し終えているはずなので、期限で急がせない。
-  if (readOnly) return <>期限は{date}・提出の記録はありません</>
+  // 締めた年度は出し終えているはずなので、期限を過ぎていても急がせない。
+  if (readOnly && left < 0) return <>期限は{date}・提出の記録はありません</>
   return left < 0 ? (
     <span className="error-text">期限の{date}を過ぎています</span>
   ) : (

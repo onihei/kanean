@@ -1,14 +1,16 @@
 import type {
   AccountReconcile,
+  BalanceBreak,
   BalanceDifference,
   OpeningCause,
   ReconcileGap,
   ReconcileReport,
 } from '@kanean/shared'
 export type { AccountReconcile, BalanceDifference, ReconcileGap, ReconcileReport }
-import { and, asc, eq, isNotNull, isNull, lte } from 'drizzle-orm'
+import { and, asc, eq, gte, isNotNull, isNull, lte } from 'drizzle-orm'
 import { isFirstOpenYear } from '../closing/openingBalances.js'
-import { openFiscalYears } from '../db/lookups.js'
+import { openFiscalPeriod, openFiscalYears } from '../db/lookups.js'
+import { earlierDrafts } from '../closing/earlierDrafts.js'
 import type { DataDb } from '../db/router.js'
 import {
   accounts,
@@ -18,6 +20,15 @@ import {
   rawTransactions,
   subAccounts,
 } from '../db/data/schema.js'
+import { listDrafts } from '../journal/confirm.js'
+import {
+  findRecorded,
+  giveToAccount,
+  movementsOf,
+  type Movement,
+  type Recorded,
+} from '../journal/duplicates.js'
+import type { ParsedRow } from './types.js'
 
 /**
  * 残高同期・突合（csv-format C-10 / roadmap Phase3・Exit基準3）。見るものは2つ:
@@ -106,8 +117,70 @@ export function linkBalances<T extends Balanced>(
   return { unrooted, endOfDay }
 }
 
-/** 1つの口座の、年度の中の帳簿の動き。 */
-function bookMovements(db: DataDb, year: BookYear, subAccountId: number) {
+/**
+ * これから取り込む明細が、取込済みの明細の続きになっているか（純関数）。つながらなければ、そのところを返す。
+ * 残高の列が無い明細や、はじめての取り込みでは、比べるものが無いので null。
+ */
+export function balanceBreak(
+  known: readonly Balanced[],
+  incoming: readonly Balanced[],
+): BalanceBreak | null {
+  if (known.length === 0 || incoming.length === 0) return null
+  const byDate = (rows: readonly Balanced[]) =>
+    [...rows].sort((a, b) => a.txnDate.localeCompare(b.txnDate))
+  const rows = [byDate(known), byDate(incoming)]
+  const all = linkBalances(byDate([...known, ...incoming])).unrooted
+  if (all.length <= linkBalances(rows[0]).unrooted.length) return null
+  // はじめの1件は、前の取引が無くて当たり前。それより後の、相手の側の残高につながらない行を示す。
+  for (const next of all.slice(1)) {
+    const [before] = rows
+      .filter((side) => !side.includes(next))
+      .flatMap((side) =>
+        [...linkBalances(side).endOfDay].filter(([date]) => date <= next.txnDate).slice(-1),
+      )
+    if (before)
+      return {
+        date: before[0],
+        balance: before[1],
+        nextDate: next.txnDate,
+        nextBalance: preOf(next),
+      }
+  }
+  return null
+}
+
+/** {@link balanceBreak} を、口座の取込済みの明細と比べて行う。取込済みと同じ行と、開いている年度の外の行は見ない。 */
+export function breakBefore(
+  db: DataDb,
+  accountRef: string,
+  rows: readonly ParsedRow[],
+): BalanceBreak | null {
+  const period = openFiscalPeriod(db)
+  const known = db
+    .select({
+      txnDate: rawTransactions.txnDate,
+      amount: rawTransactions.amount,
+      direction: rawTransactions.direction,
+      balance: rawTransactions.balance,
+      dedupHash: rawTransactions.dedupHash,
+    })
+    .from(rawTransactions)
+    .where(eq(rawTransactions.accountRef, accountRef))
+    .all()
+  const taken = new Set(known.map((r) => r.dedupHash))
+  const inPeriod = (date: string): boolean =>
+    period !== undefined && date >= period.startDate && date <= period.endDate
+  return balanceBreak(
+    known.filter((r) => r.balance !== null),
+    rows.filter((r) => r.balance != null && !taken.has(r.dedupHash) && inPeriod(r.txnDate)),
+  )
+}
+
+/**
+ * 1つの口座の、年度の中の帳簿の動き。
+ * earlier は、締めていない前の年度に残っている確認待ちの分。確定すれば、この年度の開始残高（暫定値）に入る。
+ */
+function bookMovements(db: DataDb, year: BookYear, subAccountId: number, earlier: number) {
   const opening = db
     .select()
     .from(openingBalances)
@@ -139,9 +212,9 @@ function bookMovements(db: DataDb, year: BookYear, subAccountId: number) {
   const balanceAt = (date: string, withDrafts: boolean): number =>
     moves.reduce(
       (s, m) => (m.date <= date && (withDrafts || m.status === 'confirmed') ? s + m.delta : s),
-      opening,
+      opening + (withDrafts ? earlier : 0),
     )
-  return { opening, moves, balanceAt }
+  return { opening: opening + earlier, moves, balanceAt }
 }
 
 /**
@@ -152,6 +225,7 @@ function balanceDifferences(
   rows: readonly BalanceRow[],
   endOfDay: ReadonlyMap<string, number>,
   book: ReturnType<typeof bookMovements>,
+  unsplit: ReadonlyMap<number, Recorded>,
 ): BalanceDifference[] {
   const first = rows[0]
   const dayOfFirst = rows.filter((r) => r.txnDate === first.txnDate)
@@ -177,11 +251,14 @@ function balanceDifferences(
         r.journalEntryId === null &&
         signedDelta(r.direction, r.amount) === amount,
     )
+    const same = unbooked && unsplit.get(unbooked.id)
     const cause = extra
       ? ({ kind: 'entry', id: extra.entryId, description: extra.description } as const)
-      : unbooked
-        ? ({ kind: 'raw', id: unbooked.id, description: unbooked.description } as const)
-        : null
+      : same
+        ? ({ kind: 'unsplit', id: same.entryId, description: same.description } as const)
+        : unbooked
+          ? ({ kind: 'raw', id: unbooked.id, description: unbooked.description } as const)
+          : null
     differences.push({ date, amount, cause })
   }
   if (firstEnd !== undefined) {
@@ -248,6 +325,55 @@ export interface BookYear {
   endDate: string
 }
 
+/** 仕訳になっていない明細と、それと同じ取引の、口座（補助科目）を付けずに入れた仕訳。 */
+function unsplitEntries(
+  db: DataDb,
+  account: { accountId: number; subAccountId: number },
+  rows: readonly BalanceRow[],
+) {
+  const movements = rows
+    .filter((r) => r.journalEntryId === null)
+    .map((r): Movement => ({
+      id: r.id,
+      date: r.txnDate,
+      ...account,
+      side: r.direction === 'in' ? 'debit' : 'credit',
+      amount: r.amount,
+    }))
+  const found = new Map([...findRecorded(db, movements)].filter(([, r]) => r.subAccountId === null))
+  return {
+    found,
+    pairs: movements.flatMap((movement) =>
+      found.has(movement.id) ? [{ movement, entryId: found.get(movement.id)!.entryId }] : [],
+    ),
+  }
+}
+
+/** 口座（補助科目）を付けずに入れた、明細と同じ取引の仕訳を、その口座のものにする。返すのは、変更の記録の id。 */
+export function adoptUnsplit(db: DataDb, year: BookYear, subAccountId: number): number[] {
+  const sub = db
+    .select({ accountId: subAccounts.accountId, ref: subAccounts.linkedAccountRef })
+    .from(subAccounts)
+    .where(eq(subAccounts.id, subAccountId))
+    .get()
+  if (!sub?.ref) throw new Error('口座が見つかりません')
+  const rows = db
+    .select()
+    .from(rawTransactions)
+    .where(
+      and(
+        eq(rawTransactions.accountRef, sub.ref),
+        gte(rawTransactions.txnDate, year.startDate),
+        lte(rawTransactions.txnDate, year.endDate),
+      ),
+    )
+    .all()
+  return giveToAccount(
+    db,
+    unsplitEntries(db, { accountId: sub.accountId, subAccountId }, rows).pairs,
+  )
+}
+
 /** 選んだ年度の、口座ごとの突合。明細のつながりは前の年度の行から続けて見る。 */
 export function reconcileBalances(db: DataDb, year: BookYear): ReconcileReport {
   const rows = db
@@ -289,6 +415,23 @@ export function reconcileBalances(db: DataDb, year: BookYear): ReconcileReport {
       .map((s) => [s.ref, s]),
   )
 
+  /** 確認待ちのうち、もう記帳してある取引と重なるものの、口座（補助科目）ごとの件数。 */
+  const duplicates = new Map<number | null, number>()
+  const before = openFiscalYears(db).filter((y) => y.startDate < year.startDate)
+  const waiting = movementsOf(listDrafts(db, [...before.map((y) => y.id), year.id]))
+  const recorded = findRecorded(db, waiting)
+  for (const { id, date, subAccountId } of waiting)
+    if (recorded.has(id) && date >= year.startDate)
+      duplicates.set(subAccountId, (duplicates.get(subAccountId) ?? 0) + 1)
+  // 前の年度の確認待ちのうち、同じ口座でもう記帳してあるものは、載せないほうの分なので数えない。
+  const twice = waiting
+    .filter(
+      ({ id, subAccountId }) =>
+        subAccountId !== null && recorded.get(id)?.subAccountId === subAccountId,
+    )
+    .map((d) => d.id)
+  const earlier = new Map(earlierDrafts(db, year, twice).map((d) => [d.subAccountId, d.amount]))
+
   const reconciled: AccountReconcile[] = []
   for (const [accountRef, list] of byAccount) {
     const { unrooted, endOfDay } = linkBalances(list)
@@ -307,8 +450,10 @@ export function reconcileBalances(db: DataDb, year: BookYear): ReconcileReport {
       }))
     const last = own[own.length - 1]
     const sub = linked.get(accountRef)
-    const book = sub && bookMovements(db, year, sub.subAccountId)
+    const earlierDrafts = (sub && earlier.get(sub.subAccountId)) ?? 0
+    const book = sub && bookMovements(db, year, sub.subAccountId, earlierDrafts)
     const bookBalance = book ? book.balanceAt(last.txnDate, false) : null
+    const unsplit = sub && unsplitEntries(db, sub, own)
     reconciled.push({
       accountRef,
       accountId: sub?.accountId ?? null,
@@ -320,8 +465,11 @@ export function reconcileBalances(db: DataDb, year: BookYear): ReconcileReport {
       bookBalance,
       draftAmount:
         book && bookBalance !== null ? book.balanceAt(last.txnDate, true) - bookBalance : 0,
+      earlierDrafts,
+      duplicateDrafts: sub ? (duplicates.get(sub.subAccountId) ?? 0) : 0,
+      unsplitEntries: unsplit?.pairs.length ?? 0,
       differences: book
-        ? balanceDifferences(own, endOfDay, book).map((d) =>
+        ? balanceDifferences(own, endOfDay, book, unsplit!.found).map((d) =>
             d.date === null
               ? {
                   ...d,

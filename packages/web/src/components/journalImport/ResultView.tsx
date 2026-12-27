@@ -50,6 +50,7 @@ export function ResultView({
                   title: `${first}年度の開始残高を入力する`,
                   detail: `前の会計ソフトの、${first}年の期首の残高を写します。${r.years.length > 1 ? 'あとの年度の開始残高は、自動で決まります。' : 'その年に始めた事業なら、要りません。'}`,
                   action: '入力する',
+                  main: true,
                   open: go({ tab: 'settings', settingsSection: 'opening', year: first }),
                 },
               ]
@@ -59,6 +60,7 @@ export function ResultView({
             title: '試算表を、前の会計ソフトと見比べる',
             detail: '科目ごとの残高が同じなら、正しく移せています。',
             action: '試算表を見る',
+            main: !r.needsOpening,
             open: go({ tab: 'trial', year: first }),
           },
           ...(r.hasAssets

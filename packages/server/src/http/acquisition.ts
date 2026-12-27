@@ -11,7 +11,7 @@ import {
   type ClassifyResult,
   type UnclassifiedResult,
 } from '../acquisition/classify.js'
-import { listTargets } from '../acquisition/range.js'
+import { listTargets, resolveRange } from '../acquisition/range.js'
 import { getCalibration, resetCalibration, updateCalibration } from '../acquisition/calibration.js'
 import { getDiagnostic } from '../acquisition/diagnostics.js'
 import { getPolicy, resetPolicy, setPolicy } from '../acquisition/policy.js'
@@ -87,6 +87,10 @@ export function acquisitionRoutes(router: DbRouter): Hono<{ Variables: BookVaria
       evidenceCapture,
       targets: targets.map((t): AcquisitionTarget => ({
         ...t,
+        // 画面に出す「○日以降の明細が対象です」と、実際に取りに行く範囲を合わせる。
+        fetchSince: openFiscalYear
+          ? resolveRange(db, dataDir(), bookId, t.source).since
+          : t.fetchSince,
         continuousUntil: getWatermark(dataDir(), bookId, t.source),
         hasCrawler: getCalibrationSafe(t.source) !== null,
       })),

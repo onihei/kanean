@@ -42,9 +42,9 @@ describe('仕訳帳の条件', () => {
 
 describe('まとめて直す仕訳', () => {
   it('ほかの画面で入れた仕訳は、理由を付けて選べなくする', () => {
-    expect(fixedElsewhere({ source: 'import' })).toBeNull()
-    expect(fixedElsewhere({ source: 'depreciation' })).toContain('固定資産の画面')
-    expect(fixedElsewhere({ source: 'invoice' })).toContain('請求書の画面')
+    expect(fixedElsewhere({ source: 'import', payment: false })).toBeNull()
+    expect(fixedElsewhere({ source: 'depreciation', payment: false })).toContain('固定資産の画面')
+    expect(fixedElsewhere({ source: 'invoice', payment: false })).toContain('請求書の画面')
   })
 })
 

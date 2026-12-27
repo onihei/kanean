@@ -19,7 +19,7 @@ export function CsvButton({
     setBusy(false)
   }
   return (
-    <button type="button" className="btn" data-once disabled={busy} onClick={save}>
+    <button type="button" className="btn csv-button" data-once disabled={busy} onClick={save}>
       <Icon name="download" />
       {label}
     </button>

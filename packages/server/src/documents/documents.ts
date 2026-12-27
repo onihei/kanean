@@ -1,6 +1,6 @@
 import { isYen } from '@kanean/shared'
-import { and, asc, desc, eq, inArray, ne, or } from 'drizzle-orm'
-import { containsText } from '../db/like.js'
+import { and, asc, desc, eq, inArray, ne, or, sql, type SQL } from 'drizzle-orm'
+import { containsText, everyWord } from '../db/like.js'
 import {
   DOCUMENT_LABELS,
   documentLineAmount,
@@ -240,10 +240,16 @@ export interface ListDocumentsFilter {
   limit?: number
 }
 
+/** 請求額（源泉徴収税額を引いた額）で探す条件。一覧にも紙面にも、この額を出している。 */
+const billedIs = (amount: number): SQL | undefined =>
+  and(
+    inArray(documents.docType, ['invoice', 'receipt']),
+    sql`${documents.total} - coalesce(${documents.withholdingTotal}, 0) = ${amount}`,
+  )
+
 /** 書類の一覧（新しい順）。削除したものは、status で指定したときだけ返す。 */
 export function listDocuments(db: DataDb, filter: ListDocumentsFilter = {}): DocumentView[] {
   const { q } = filter
-  const amount = q && /^[\d,]+$/.test(q) ? Number(q.replaceAll(',', '')) : null
   return viewQuery(db)
     .where(
       and(
@@ -253,11 +259,13 @@ export function listDocuments(db: DataDb, filter: ListDocumentsFilter = {}): Doc
           ? eq(documents.counterpartyId, filter.counterpartyId)
           : undefined,
         q
-          ? or(
-              containsText(documents.docNo, q),
-              containsText(documents.subject, q),
-              containsText(counterparties.name, q),
-              amount === null ? undefined : eq(documents.total, amount),
+          ? everyWord(q, (word, amount) =>
+              or(
+                containsText(documents.docNo, word),
+                containsText(documents.subject, word),
+                containsText(counterparties.name, word),
+                amount === null ? undefined : or(eq(documents.total, amount), billedIs(amount)),
+              ),
             )
           : undefined,
       ),

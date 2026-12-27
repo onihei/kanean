@@ -171,11 +171,11 @@ describe('違う銀行・カードのファイル', () => {
 
   it('列を読み違えずに、見出しを示して断る', () => {
     expect(() => parseBankUfj(shinsei)).toThrow(
-      '（日付・摘要・摘要内容・支払い金額・預かり金額・差引残高）が、この CSV にはありません',
+      '（日付・摘要・摘要内容・支払い金額・預かり金額・差引残高）が見つかりません',
     )
-    expect(() => parseBankShinsei(ufj)).toThrow('この CSV にはありません')
+    expect(() => parseBankShinsei(ufj)).toThrow('別の銀行・カードの明細かもしれません')
     expect(() => parseCardMufgVisa(ufj)).toThrow(
-      '（確定情報・ご利用店名・ご利用日・ご利用金額）が、この CSV にはありません',
+      '（確定情報・ご利用店名・ご利用日・ご利用金額）が見つかりません',
     )
   })
 

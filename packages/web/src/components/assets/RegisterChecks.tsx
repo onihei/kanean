@@ -43,7 +43,7 @@ export function Candidates({
     >
       <table className="tbl fixed candidates">
         <colgroup>
-          <col style={{ width: 62 }} />
+          <col style={{ width: 70 }} />
           <col />
           <col style={{ width: 128 }} />
           <YenCol least="104px" values={candidates.map((c) => c.amount)} />

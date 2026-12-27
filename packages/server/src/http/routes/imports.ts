@@ -13,7 +13,9 @@ import type { BookVariables } from '../../books/middleware.js'
 import { parseFile } from '../../import/dispatch.js'
 import { SOURCE_TYPES, customFormatId, type SourceType } from '../../import/types.js'
 import { importRows } from '../../import/importer.js'
-import { reconcileBalances } from '../../import/reconcile.js'
+import { layoutFrom } from '../../import/layout.js'
+import { adoptUnsplit, breakBefore, reconcileBalances } from '../../import/reconcile.js'
+import { listImportRuns, undoImport } from '../../import/runs.js'
 import {
   listRawTransactions,
   ignoreRawTransaction,
@@ -26,17 +28,20 @@ import {
   unlinkTransfer,
 } from '../../import/settlement.js'
 import { journalizeBatch } from '../../journal/journalize.js'
-import { countEntries, listDrafts } from '../../journal/confirm.js'
+import { countEntries, countTypedDrafts, listDrafts } from '../../journal/confirm.js'
 import { withSuggestions } from '../../journal/draftSuggestions.js'
 import { collectionFor } from '../../journal/collection.js'
+import { dropDuplicate } from '../../journal/duplicates.js'
 import { confirmSplit } from '../../journal/split.js'
 import type { ManualEntryLineInput } from '../../journal/manualEntry.js'
 import { settleDeposit } from '../../documents/receivables.js'
 import { layoutOfFormat } from '../../masters/importFormats.js'
 import { ensureLinkedSubAccount } from '../../masters/subAccounts.js'
+import { syncCarryForward } from '../../closing/carryForward.js'
+import { validationError } from '../errors.js'
 import { isoDate, yenAmount } from '../fields.js'
 import { bookHelpers, intParam } from '../helpers.js'
-import { openFiscalYears, requireOpenFiscalYear } from '../../db/lookups.js'
+import { openFiscalYears, requireFiscalYear, requireOpenFiscalYear } from '../../db/lookups.js'
 
 /**
  * 取込ルート（CSV 取込・draft レビュー・取込明細の状態・突合・口座間振替の名寄せ）。
@@ -59,9 +64,20 @@ const collectionQuery = z.object({
     .transform((v) => v || null),
 })
 
+/** 載せないことにする前に選んであった、相手の科目。 */
+const restoreSchema = z.object({
+  counter: z
+    .object({
+      accountId: z.number().int().positive(),
+      subAccountId: z.number().int().positive().nullable(),
+      taxCategoryId: z.number().int().positive().nullable(),
+    })
+    .optional(),
+})
+
 export function importsRoutes(router: DbRouter): Hono<{ Variables: BookVariables }> {
   const app = new Hono<{ Variables: BookVariables }>()
-  const { dbOf, yearOf } = bookHelpers(router)
+  const { dbOf, yearOf, requireOpenYear } = bookHelpers(router)
 
   // 確認待ちの件数。ナビの印には、一覧と同じく開いている年度の分をまとめた数を、帳票の断りにはその年度の数を使う。
   app.get('/drafts/count', (c) => {
@@ -69,6 +85,7 @@ export function importsRoutes(router: DbRouter): Hono<{ Variables: BookVariables
     const years = openFiscalYears(db).map((y) => ({
       year: Number(y.startDate.slice(0, 4)),
       count: countEntries(db, [y.id], 'draft'),
+      typed: countTypedDrafts(db, y.id),
     }))
     return c.json({ count: years.reduce((s, y) => s + y.count, 0), years } satisfies DraftCount)
   })
@@ -99,6 +116,8 @@ export function importsRoutes(router: DbRouter): Hono<{ Variables: BookVariables
     const q = c.req.query('q') || undefined
     // 確認待ちは、選んでいる年度によらず開いている年度の分をまとめて出す（年をまたぐ取込で見落とさないため）。
     const years = openFiscalYears(db).map((y) => y.id)
+    // 前の年の売掛金が残っているかを見て候補を決めるので、開始残高を先に合わせる。
+    syncCarryForward(db)
     return c.json({
       drafts: withSuggestions(
         db,
@@ -117,6 +136,15 @@ export function importsRoutes(router: DbRouter): Hono<{ Variables: BookVariables
       return c.json({ error: 'documentIds が必要' }, 400)
     settleDeposit(dbOf(c), id, ids as number[])
     return c.json({ ok: true })
+  })
+
+  // 取り込んだ明細と同じ取引が、もう帳簿にある。明細は載せず、その仕訳を明細の口座のものにする。
+  app.post('/drafts/:id/duplicate', async (c) => {
+    const id = intParam(c)
+    const body = (await c.req.json().catch(() => null)) as { entryId?: unknown } | null
+    if (id == null || !Number.isInteger(body?.entryId))
+      return c.json({ error: 'entryId が必要' }, 400)
+    return c.json(dropDuplicate(dbOf(c), id, body!.entryId as number))
   })
 
   // ある取引先の、入金を待っている売掛金。もう入れた売上の入金を、もう一度売上にしないための確かめに使う。
@@ -140,6 +168,13 @@ export function importsRoutes(router: DbRouter): Hono<{ Variables: BookVariables
   app.get('/reports/reconciliation', (c) => {
     const year = yearOf(c)
     return c.json({ report: year ? reconcileBalances(dbOf(c), year) : { accounts: [] } })
+  })
+  // 口座を追加する前に入れた仕訳（補助科目が無い）のうち、明細と同じ取引を、その口座へ移す。
+  app.post('/reports/reconciliation/:id/adopt', (c) => {
+    const id = intParam(c)
+    if (id == null) return c.json({ error: 'id が不正' }, 400)
+    const { db, fyId } = requireOpenYear(c)
+    return c.json({ logIds: adoptUnsplit(db, requireFiscalYear(db, fyId), id) })
   })
 
   // 取込明細の状態フィルタ＋退避/復帰（Phase3「未確定明細の溜め込み強化」・ignored 配線）。
@@ -171,10 +206,12 @@ export function importsRoutes(router: DbRouter): Hono<{ Variables: BookVariables
     ignoreRawTransaction(dbOf(c), id)
     return c.json({ ok: true })
   })
-  app.post('/raw-transactions/:id/restore', (c) => {
+  app.post('/raw-transactions/:id/restore', async (c) => {
     const id = intParam(c)
     if (id == null) return c.json({ error: 'id が不正' }, 400)
-    restoreRawTransaction(dbOf(c), id)
+    const body = restoreSchema.safeParse((await c.req.json().catch(() => null)) ?? {})
+    if (!body.success) return c.json(validationError(body.error), 400)
+    restoreRawTransaction(dbOf(c), id, body.data.counter)
     return c.json({ ok: true })
   })
 
@@ -199,7 +236,20 @@ export function importsRoutes(router: DbRouter): Hono<{ Variables: BookVariables
     return c.json({ ok: true })
   })
 
-  // CSV取込: ?sourceType=&accountRef=&accountName= 、body=ファイルバイト列
+  // 口座ごとの取り込みの一覧と、1回の取り込みの取り消し。
+  app.get('/imports', (c) =>
+    c.json({ runs: listImportRuns(dbOf(c), c.req.query('accountRef') ?? '') }),
+  )
+  app.delete('/imports/:id', (c) => {
+    const id = intParam(c)
+    if (id == null) return c.json({ error: 'id が不正' }, 400)
+    undoImport(dbOf(c), c.get('bookId'), id)
+    return c.json({ ok: true })
+  })
+
+  // CSV取込: ?sourceType=&accountRef=&accountName=&fileName= 、body=ファイルバイト列。
+  // ?layout= に読み方の JSON を渡すと、組込の読み取りの代わりに使う（銀行が CSV の形を変えたとき）。
+  // 残高が取込済みの明細とつながらなければ、取り込まずに 409 で返す。?anyway=1 なら、そのまま取り込む。
   app.post('/import', async (c) => {
     const sourceType = c.req.query('sourceType')
     const accountRef = c.req.query('accountRef')
@@ -210,10 +260,16 @@ export function importsRoutes(router: DbRouter): Hono<{ Variables: BookVariables
     if (formatId === null && !SOURCE_TYPES.includes(sourceType as SourceType))
       return c.json({ error: `未対応の source_type: ${sourceType}` }, 400)
     // 一覧に無い銀行・カードは、登録した読み方で読む。口座は読み方と一緒に登録するので、ふつうここで作ることはない。
-    const how = formatId === null ? (sourceType as SourceType) : layoutOfFormat(db, formatId)
+    const layout = c.req.query('layout')
+    const how =
+      layout !== undefined
+        ? layoutFrom(JSON.parse(layout))
+        : formatId === null
+          ? (sourceType as SourceType)
+          : layoutOfFormat(db, formatId)
     const accountName =
       c.req.query('accountName') ??
-      (typeof how === 'string' ? DEFAULT_SOURCE_ACCOUNT[how] : '普通預金')
+      (formatId === null ? DEFAULT_SOURCE_ACCOUNT[sourceType as SourceType] : '普通預金')
 
     const parsed = parseFile(how, Buffer.from(await c.req.arrayBuffer()))
     const { rows, errors: parseErrors } = parsed
@@ -228,6 +284,7 @@ export function importsRoutes(router: DbRouter): Hono<{ Variables: BookVariables
           inserted: 0,
           skippedDup: 0,
           skippedOutOfPeriod: 0,
+          outsideYears: [],
           duplicates: [],
           errorCount: parseErrors.length,
           errors: parseErrors.slice(0, 50),
@@ -243,10 +300,13 @@ export function importsRoutes(router: DbRouter): Hono<{ Variables: BookVariables
     // 素の 500 でなく 400(JSON) で返す（他ルートと同じ契約）。
     // 会計年度は初回セットアップで明示作成済みの前提（CSV先頭行からの自動確定は廃止）。
     requireOpenFiscalYear(db)
+    const broken = c.req.query('anyway') === '1' ? null : breakBefore(db, accountRef, rows)
+    if (broken) return c.json({ error: '残高が、取込済みの明細とつながりません', broken }, 409)
     ensureLinkedSubAccount(db, accountRef, accountName, sourceType)
     const summary = importRows(router, c.get('bookId'), {
       sourceType,
       accountRef,
+      fileName: c.req.query('fileName'),
       rows,
       parseErrors,
     })

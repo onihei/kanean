@@ -64,8 +64,8 @@ export const NAV: readonly NavGroup[] = [
         icon: 'closing',
         tabs: [{ key: 'closing', tab: '決算の手順' }, { key: 'proration' }, { key: 'statement' }],
       },
-      { key: 'tax', icon: 'percent' },
       { key: 'incometax', icon: 'yen' },
+      { key: 'tax', icon: 'percent' },
       { key: 'filing', icon: 'send' },
     ],
   },
@@ -101,7 +101,7 @@ export const SETTINGS: readonly { group: string; items: readonly SettingsItem[] 
     ],
   },
   {
-    group: 'マスタ',
+    group: 'よく使う内容',
     items: [
       {
         key: 'accounts',
@@ -148,14 +148,14 @@ export const SETTINGS: readonly { group: string; items: readonly SettingsItem[] 
         key: 'books',
         label: '帳簿',
         reading: 'ちょうぼ',
-        words: 'アーカイブ/あーかいぶ 事務所/じむしょ',
+        words: '使い方/つかいかた アーカイブ/あーかいぶ 事務所/じむしょ',
       },
       {
         key: 'data',
         label: 'データの保管',
         reading: 'でーたのほかん',
         words:
-          'バックアップ/ばっくあっぷ 書き出し/かきだし エクスポート/えくすぽーと 復元/ふくげん 引っ越し/ひっこし 会計ソフトの乗り換え/かいけいそふとののりかえ 仕訳帳の取込/しわけちょうのとりこみ 移行/いこう インポート/いんぽーと',
+          '控え/ひかえ バックアップ/ばっくあっぷ 元に戻す/もとにもどす 書き出し/かきだし エクスポート/えくすぽーと 復元/ふくげん 引っ越し/ひっこし 会計ソフトの乗り換え/かいけいそふとののりかえ 仕訳帳の取込/しわけちょうのとりこみ 移行/いこう インポート/いんぽーと',
       },
       {
         key: 'ai',
@@ -185,7 +185,7 @@ const SCREEN_WORDS: Record<TabKey, { reading: string; words: string }> = {
   services: {
     reading: 'とりこみとかくにん',
     words:
-      'CSV/しーえすぶい 下書き/したがき 確定/かくてい 銀行/ぎんこう カード/かーど 領収書の取込/りょうしゅうしょ',
+      'CSV/しーえすぶい 取り込み/とりこみ 下書き/したがき 確定/かくてい 銀行/ぎんこう カード/かーど レシート/れしーと 領収書の取込/りょうしゅうしょ',
   },
   raw: { reading: 'とりこみめいさい', words: '入出金明細/にゅうしゅっきんめいさい' },
   reconcile: {
@@ -194,7 +194,8 @@ const SCREEN_WORDS: Record<TabKey, { reading: string; words: string }> = {
   },
   entry: {
     reading: 'しわけにゅうりょく',
-    words: '記帳/きちょう 経費/けいひ 振替伝票/ふりかえでんぴょう 現金/げんきん',
+    words:
+      '記帳/きちょう 経費/けいひ 振替伝票/ふりかえでんぴょう 現金/げんきん 領収書の添付/りょうしゅうしょのてんぷ 証憑/しょうひょう',
   },
   invoices: {
     reading: 'せいきゅうしょ',
@@ -202,7 +203,8 @@ const SCREEN_WORDS: Record<TabKey, { reading: string; words: string }> = {
   },
   journal: {
     reading: 'しわけちょう',
-    words: 'まとめて直す/まとめてなおす 変更の履歴/へんこうのりれき 訂正/ていせい 削除/さくじょ',
+    words:
+      'まとめて直す/まとめてなおす 変更の履歴/へんこうのりれき 訂正/ていせい 削除/さくじょ 元に戻す/もとにもどす 証憑/しょうひょう',
   },
   ledger: { reading: 'そうかんじょうもとちょう', words: '補助元帳/ほじょもとちょう 残高/ざんだか' },
   trial: { reading: 'しさんひょう', words: '' },
@@ -239,7 +241,7 @@ const SCREEN_WORDS: Record<TabKey, { reading: string; words: string }> = {
   incometax: {
     reading: 'しょとくぜい',
     words:
-      '控除/こうじょ 源泉徴収/げんせんちょうしゅう ふるさと納税/ふるさとのうぜい 医療費/いりょうひ 社会保険料/しゃかいほけんりょう 生命保険料/せいめいほけんりょう 予定納税/よていのうぜい 還付/かんぷ 申告書/しんこくしょ 赤字の繰越/あかじ',
+      '控除/こうじょ 扶養/ふよう 配偶者/はいぐうしゃ 国保/こくほ 国民年金/こくみんねんきん 源泉徴収/げんせんちょうしゅう ふるさと納税/ふるさとのうぜい 医療費/いりょうひ 社会保険料/しゃかいほけんりょう 生命保険料/せいめいほけんりょう 予定納税/よていのうぜい 還付/かんぷ 申告書/しんこくしょ 赤字の繰越/あかじ',
   },
   filing: {
     reading: 'かくていしんこく',

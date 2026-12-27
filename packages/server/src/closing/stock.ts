@@ -5,6 +5,7 @@ import type { DataDb } from '../db/router.js'
 import { journalEntries, journalLines, openingBalances } from '../db/data/schema.js'
 import { requireAccountIdByName, requireFiscalYear } from '../db/lookups.js'
 import { accountAggregates } from '../reports/reports.js'
+import { checksOf } from './checks.js'
 import { bookedClosingEntries, replaceClosingEntries, type ClosingEntry } from './entries.js'
 
 /**
@@ -21,23 +22,42 @@ const OWN_USE = '家事消費等'
 
 export function stockState(db: DataDb, fiscalYearId: number): StockState {
   const booked = bookedClosingEntries(db, fiscalYearId, 'stock')
-  const closingId = requireAccountIdByName(db, CLOSING)
-  const items = stockAccounts(db, fiscalYearId).map((a) => {
-    const line = booked
-      .flatMap((e) => (e.lines.some((l) => l.accountId === closingId) ? e.lines : []))
-      .find((l) => l.accountId === a.accountId)
-    return { ...a, closing: booked.length === 0 ? null : yen(line?.amount ?? 0) }
-  })
+  /** 期首（期末）の仕訳に入れた、その在庫の額。 */
+  const bookedAs = (kind: typeof OPENING | typeof CLOSING, accountId: number): number => {
+    const id = requireAccountIdByName(db, kind)
+    return (
+      booked
+        .filter((e) => e.lines.some((l) => l.accountId === id))
+        .flatMap((e) => e.lines)
+        .find((l) => l.accountId === accountId)?.amount ?? 0
+    )
+  }
+  const accounts = stockAccounts(db, fiscalYearId)
+  const items = accounts.map((a) => ({
+    ...a,
+    closing: booked.length === 0 ? null : yen(bookedAs(CLOSING, a.accountId)),
+  }))
+  const bookedOpening = accounts.reduce((sum, a) => sum + bookedAs(OPENING, a.accountId), 0)
   const balances = accountAggregates(db, fiscalYearId)
+  const manual = hasManualEntries(db, fiscalYearId)
+  // 期首も期末も0円で数えたときは、仕訳が無く、印だけがある。
+  const counted =
+    booked.length > 0 ||
+    (!manual && checksOf(requireFiscalYear(db, fiscalYearId)).includes('stock'))
   return {
     items,
+    // 入れたあとで開始残高を直した・前の年の期末が変わった。
+    outdated:
+      counted && accounts.some((a) => bookedAs(OPENING, a.accountId) !== Math.max(0, a.opening))
+        ? { bookedOpening: yen(bookedOpening) }
+        : null,
     purchases: yen(
       balances
         .filter((r) => r.categoryName === PURCHASES)
         .reduce((s, r) => s + (r.contra ? -r.balance : r.balance), 0),
     ),
     ownUse: balances.find((r) => r.accountName === OWN_USE)?.balance ?? yen(0),
-    manual: hasManualEntries(db, fiscalYearId),
+    manual,
   }
 }
 

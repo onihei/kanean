@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { RAW_STATES, type RawState } from '@kanean/shared'
+import { RAW_STATES, wideKana, type RawState } from '@kanean/shared'
 import { api, type RawListFilter, type RawTransactionView } from '../api.js'
 import { EntryDrawer } from '../components/EntryDrawer.js'
 import { AccountName } from '../components/JournalTable.js'
@@ -53,7 +53,7 @@ const stateOf = (r: RawTransactionView): RawState =>
 
 /** 取り込んだ明細の控え。どの明細がどの仕訳になったか、帳簿に載せなかったものは何かを確かめる。 */
 export function RawTransactionsTab() {
-  const { years } = useWorkspace()
+  const { year, years, readOnly } = useWorkspace()
   const [view, setView] = useKept<View>('raw', RAW_VIEW)
   const [openId, setOpenId] = useState<number | null>(null)
   const services = useQuery('services', null, api.services, true)
@@ -73,6 +73,9 @@ export function RawTransactionsTab() {
     window.scrollTo({ top: 0 })
   }
   const counts = query.data?.counts
+  const typed =
+    useQuery('draftCount', null, api.draftCount, true).data?.years.find((y) => y.year === year.year)
+      ?.typed ?? 0
   const filtered = view.state !== 'all' || !!view.accountRef || !!view.month || !!view.q
   const isOpen = (date: string) =>
     years.some((y) => y.status === 'open' && y.startDate <= date && date <= y.endDate)
@@ -144,6 +147,12 @@ export function RawTransactionsTab() {
               </span>
               <Pager offset={view.offset} limit={PAGE_SIZE} total={page.total} onMove={move} />
             </div>
+            {view.state === 'draft' && !view.accountRef && typed > 0 && (
+              <p className="muted small list-note">
+                ほかに、手で入力した確認待ちの仕訳が{typed}件あります。
+                <a href={formatHash({ tab: 'services' })}>確認待ちの一覧</a>には、まとめて出ます。
+              </p>
+            )}
             {page.rawTransactions.length === 0 ? (
               filtered ? (
                 <Empty title="条件に合う明細はありません">
@@ -156,10 +165,18 @@ export function RawTransactionsTab() {
                   </button>
                 </Empty>
               ) : (
-                <Empty title="この年度の明細はまだありません">
-                  <a className="btn" href={formatHash({ tab: 'services' })}>
-                    明細を取り込む
-                  </a>
+                <Empty
+                  title={
+                    readOnly
+                      ? `${year.year}年度に取り込んだ明細はありません`
+                      : `${year.year}年度の明細はまだありません`
+                  }
+                >
+                  {!readOnly && (
+                    <a className="btn" href={formatHash({ tab: 'services' })}>
+                      明細を取り込む
+                    </a>
+                  )}
                 </Empty>
               )
             ) : (
@@ -246,7 +263,9 @@ function RawTable({
               onClick={() => r.journalEntryId && onOpen(r.journalEntryId)}
             >
               <td className="sub">{fullDate ? slashDate(r.txnDate) : monthDay(r.txnDate)}</td>
-              <td title={r.description ?? undefined}>{r.description}</td>
+              <td title={wideKana(r.description ?? '') || undefined}>
+                {wideKana(r.description ?? '')}
+              </td>
               {showAccount && (
                 <td className="sub" title={r.accountLabel ?? undefined}>
                   {r.accountLabel ?? NO_ACCOUNT}
@@ -304,7 +323,7 @@ function Booked({ row, open }: { row: RawTransactionView; open: boolean }) {
   }
   return (
     <>
-      {state === 'draft' && <span className="badge">確認待ち</span>}{' '}
+      {state === 'draft' && <span className="badge warn">確認待ち</span>}{' '}
       <AccountName
         account={row.counterAccount ?? ''}
         sub={row.counterSubAccount}

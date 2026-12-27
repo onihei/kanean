@@ -16,6 +16,21 @@ import { MonthPicker } from './MonthPicker.js'
 
 /** 帳票の画面に共通の枠と表。 */
 
+/** 見ている年度の、確認待ちの仕訳の件数。 */
+function useDrafts(): number {
+  const { year } = useWorkspace()
+  return (
+    useQuery('draftCount', null, api.draftCount, true).data?.years.find((y) => y.year === year.year)
+      ?.count ?? 0
+  )
+}
+
+/** 紙に書く断り。渡された人が、すべて入った数字だと思わないようにする。 */
+export function useDraftNote(): string | null {
+  const drafts = useDrafts()
+  return drafts > 0 ? `確認待ちの${drafts}件は入っていません` : null
+}
+
 export function ReportPage({
   title,
   period,
@@ -34,10 +49,7 @@ export function ReportPage({
   controls?: { side?: ReactNode; below?: ReactNode }
   children: ReactNode
 }) {
-  const { year } = useWorkspace()
-  const drafts =
-    useQuery('draftCount', null, api.draftCount, true).data?.years.find((y) => y.year === year.year)
-      ?.count ?? 0
+  const drafts = useDrafts()
   return (
     <Page
       title={title}
@@ -56,6 +68,7 @@ export function ReportPage({
         </>
       }
       caption={`${period}　（単位: 円）`}
+      captionNote={useDraftNote()}
     >
       {(views || controls?.side) && (
         <div className="toolbar">
@@ -171,7 +184,12 @@ export function StatementTable({
             <th className={dense ? 'sticky' : undefined}>{heading}</th>
             {columns.map((c, i) => (
               <th key={i} className={c.stay ? 'num sticky end' : 'num'}>
-                {c.label}
+                <span
+                  className="col-name"
+                  title={typeof c.label === 'string' && c.label.length > 7 ? c.label : undefined}
+                >
+                  {c.label}
+                </span>
               </th>
             ))}
           </tr>
@@ -294,7 +312,7 @@ function Cell({
     case 'money':
     case 'balance': {
       const zero =
-        kind === 'money' && (line.kind === 'account' || line.kind === 'part') ? '' : undefined
+        kind === 'money' && line.kind !== 'result' && line.kind !== 'total' ? '' : undefined
       return line.contra ? <Money v={-value} less zero={zero} /> : <Money v={value} zero={zero} />
     }
     // 経費の減少のように、減ることが悪いとは限らない。増減は色で良し悪しを付けない。

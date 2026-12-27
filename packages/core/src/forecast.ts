@@ -39,6 +39,9 @@ export const RESIDENT_TAX_RATE_PERCENT = 10
 /** 住民税均等割の概算額（円。均等割4,000円＋森林環境税1,000円。自治体の超過課税は考慮しない）。 */
 export const RESIDENT_TAX_PER_CAPITA = yen(5_000)
 
+/** 地方税の、納める額の端数処理（100円未満は切り捨てる）。 */
+const floor100 = (amount: number): Yen => yen(Math.floor(amount / 100) * 100)
+
 export interface ResidentTaxInput {
   /** 所得の年分（課税は翌年度）。 */
   year: number
@@ -57,7 +60,7 @@ export interface ResidentTaxEstimate {
   taxableIncome: Yen
   /** 所得割（ふるさと納税の分を引く前）。 */
   incomeLevy: Yen
-  /** 所得割（ふるさと納税の分を引いた後）＋均等割。 */
+  /** 所得割（ふるさと納税の分を引いた後。100円未満切捨て）＋均等割。 */
   total: Yen
 }
 
@@ -80,7 +83,7 @@ export function estimateResidentTax(input: ResidentTaxInput): ResidentTaxEstimat
   return {
     taxableIncome: yen(taxable),
     incomeLevy,
-    total: yen(incomeLevy - credit + RESIDENT_TAX_PER_CAPITA),
+    total: yen(floor100(incomeLevy - credit) + RESIDENT_TAX_PER_CAPITA),
   }
 }
 
@@ -133,7 +136,7 @@ export const BUSINESS_TAX_OWNER_DEDUCTION = yen(2_900_000)
 export const BUSINESS_TAX_RATE_PERCENT = 5
 
 /**
- * 個人事業税の概算: max(0, 事業所得 − 事業主控除290万円) × 5%（floor）。マイナスは0。
+ * 個人事業税の概算: max(0, 事業所得 − 事業主控除290万円) × 5%（100円未満切捨て）。マイナスは0。
  *
  * 概算前提:
  * - businessIncome は**青色申告特別控除前**の事業所得（㊸相当）を渡す（事業税に青色控除の適用はない）。
@@ -142,10 +145,12 @@ export const BUSINESS_TAX_RATE_PERCENT = 5
  */
 export function estimateBusinessTax(businessIncome: Yen, monthsOfBusiness = 12): Yen {
   const deduction = Math.ceil((BUSINESS_TAX_OWNER_DEDUCTION * monthsOfBusiness) / 12_000) * 1_000
-  return applyRate(
-    yen(Math.max(0, businessIncome - deduction)),
-    BUSINESS_TAX_RATE_PERCENT,
-    100,
-    'floor',
+  return floor100(
+    applyRate(
+      yen(Math.max(0, businessIncome - deduction)),
+      BUSINESS_TAX_RATE_PERCENT,
+      100,
+      'floor',
+    ),
   )
 }

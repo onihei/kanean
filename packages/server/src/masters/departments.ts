@@ -36,7 +36,9 @@ function requireName(db: DataDb, name: string, exceptId?: number): string {
     .find((d) => d.id !== exceptId)
   if (same)
     throw new Error(
-      `部門「${n}」は既にあります${same.isActive ? '' : '（使わないことにした部門です。また使うように戻せます）'}`,
+      same.isActive
+        ? `部門「${n}」は、もうあります`
+        : `使わないことにした部門に「${n}」があります。また使うように戻せます`,
     )
   return n
 }

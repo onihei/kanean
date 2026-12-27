@@ -114,7 +114,7 @@ export function documentsRoutes(router: DbRouter): Hono<{ Variables: BookVariabl
   app.post('/documents/preview', async (c) => {
     const input = await readInput(c)
     return input
-      ? pdfResponse(c, 'preview.pdf', await renderDocument(dbOf(c), input))
+      ? pdfResponse(c, 'preview.pdf', await renderDocument(dbOf(c), c.get('bookId'), input))
       : invalid(c, 'docType と lines が必要')
   })
   app.get('/documents/:id', (c) => {
@@ -139,7 +139,9 @@ export function documentsRoutes(router: DbRouter): Hono<{ Variables: BookVariabl
     const doc = getDocument(db, id)
     const copy = doc.status === 'draft' ? undefined : doc.copies.at(-1)
     const row = copy && getAttachmentRow(db, copy.id)
-    const bytes = row ? readAttachmentBytes(c.get('bookId'), row) : await renderDocument(db, doc)
+    const bytes = row
+      ? readAttachmentBytes(c.get('bookId'), row)
+      : await renderDocument(db, c.get('bookId'), doc)
     return pdfResponse(c, copy?.fileName ?? documentFileName(doc, doc.counterpartyName), bytes)
   })
   app.post('/documents', async (c) => {

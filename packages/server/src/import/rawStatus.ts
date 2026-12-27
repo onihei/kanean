@@ -7,9 +7,16 @@ import type {
 export type { RawTransactionView }
 import { and, desc, eq, gt, gte, lt, lte, or, sql, type SQL } from 'drizzle-orm'
 import type { DataDb } from '../db/router.js'
-import { importBatches, journalEntries, rawTransactions, subAccounts } from '../db/data/schema.js'
-import { containsText } from '../db/like.js'
+import {
+  importBatches,
+  journalEntries,
+  journalLines,
+  rawTransactions,
+  subAccounts,
+} from '../db/data/schema.js'
+import { containsText, everyWord } from '../db/like.js'
 import { getOpenFiscalYear, requireOpenYearOn } from '../db/lookups.js'
+import { updateLineAccount } from '../journal/confirm.js'
 import { deleteEntry } from '../journal/entries.js'
 import { journalizeRawById } from '../journal/journalize.js'
 import type { FiscalPeriod } from '../journal/fiscalPeriod.js'
@@ -51,13 +58,13 @@ function statusCondition(status: RawListFilter['status']): SQL | undefined {
   return eq(rawTransactions.status, status)
 }
 
-function textCondition(q: string): SQL {
-  const amount = /^[\d,]+$/.test(q) ? Number(q.replaceAll(',', '')) : null
-  return or(
-    containsText(rawTransactions.description, q),
-    amount === null ? undefined : eq(rawTransactions.amount, amount),
-  )!
-}
+const textCondition = (q: string): SQL | undefined =>
+  everyWord(q, (word, amount) =>
+    or(
+      containsText(rawTransactions.description, word),
+      amount === null ? undefined : eq(rawTransactions.amount, amount),
+    ),
+  )
 
 /** 取込明細の一覧。新しい順。件数と金額は、ページに分ける前の絞り込み全体の値。 */
 export function listRawTransactions(
@@ -80,7 +87,7 @@ export function listRawTransactions(
     or(lt(rawTransactions.txnDate, period.startDate), gt(rawTransactions.txnDate, period.endDate))
   const common = and(
     opts.accountRef ? eq(rawTransactions.accountRef, opts.accountRef) : undefined,
-    opts.q?.trim() ? textCondition(opts.q.trim()) : undefined,
+    opts.q ? textCondition(opts.q) : undefined,
     opts.from ? gte(rawTransactions.txnDate, opts.from) : undefined,
     opts.to ? lte(rawTransactions.txnDate, opts.to) : undefined,
   )
@@ -196,8 +203,15 @@ export function ignoreRawTransaction(db: DataDb, rawId: number, note?: string | 
   })
 }
 
-/** 退避した明細か、仕訳を削除して仕訳の無くなった明細を、もう一度 draft 仕訳にする。 */
-export function restoreRawTransaction(db: DataDb, rawId: number): void {
+/**
+ * 退避した明細か、仕訳を削除して仕訳の無くなった明細を、もう一度 draft 仕訳にする。
+ * counter は、退避する前に選んであった相手の科目（「元に戻す」で、選んだ科目まで戻す）。
+ */
+export function restoreRawTransaction(
+  db: DataDb,
+  rawId: number,
+  counter?: { accountId: number; subAccountId: number | null; taxCategoryId: number | null },
+): void {
   const raw = db.select().from(rawTransactions).where(eq(rawTransactions.id, rawId)).all()[0]
   if (!raw) throw new Error(`取込明細 ${rawId} が見つかりません`)
   if (raw.status === 'journalized')
@@ -208,5 +222,13 @@ export function restoreRawTransaction(db: DataDb, rawId: number): void {
   db.transaction((tx) => {
     tx.update(rawTransactions).set({ status: 'pending' }).where(eq(rawTransactions.id, rawId)).run()
     journalizeRawById(db, rawId)
+    if (!counter) return
+    const line = tx
+      .select({ id: journalLines.id })
+      .from(journalLines)
+      .innerJoin(rawTransactions, eq(rawTransactions.journalEntryId, journalLines.entryId))
+      .where(and(eq(rawTransactions.id, rawId), eq(journalLines.lineNo, 2)))
+      .get()
+    if (line) updateLineAccount(tx, line.id, counter)
   })
 }

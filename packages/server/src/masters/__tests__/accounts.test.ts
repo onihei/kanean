@@ -85,7 +85,7 @@ describe('勘定科目マスタ', () => {
     updateAccount(db, id, { name: '通信費', searchKey: 'つうしんひ でんわ', statementItemId })
     expect(byName('通信費')).toMatchObject({ searchKey: 'つうしんひ でんわ', defaultTaxCategoryId })
     expect(() => updateAccount(db, id, { name: '電話代' })).toThrow('標準の勘定科目は')
-    expect(() => createAccount(db, { name: '通信費' })).toThrow('既にあります')
+    expect(() => createAccount(db, { name: '通信費' })).toThrow('もうあります')
   })
 
   it('決算書の科目を移すと、残高の向きも移した先に合わせる。締めた年度で使った科目は移せない', () => {

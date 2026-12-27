@@ -14,6 +14,7 @@ import {
 } from '../../db/data/schema.js'
 import { bankImport } from '../../import/bankImport.js'
 import type { BankTxn } from '../../import/bank.js'
+import { setAccountActive } from '../../masters/accounts.js'
 import { updateBusinessSettings } from '../../masters/businessSettings.js'
 import { createCounterparty } from '../../masters/counterparties.js'
 import { registerCsvService, registerService } from '../../masters/services.js'
@@ -203,6 +204,20 @@ describe('取込明細の相手科目（どの取込経路でも同じ順番で�
       confidence: 'high',
       reason: '前回と同じ科目（1回確定）',
     })
+  })
+
+  it('使わないことにした科目は、覚えていても辞書にあっても推測しない', () => {
+    const [first] = take([{ description: 'スターバックス 目黒店' }])
+    updateLineAccount(db, first.draft.lines[1].id, { accountId: accountId('接待交際費') })
+    confirmEntry(db, first.draft.id)
+    setAccountActive(db, accountId('接待交際費'), false)
+    expect(
+      take([{ description: 'スターバックス 目黒店', txnDate: '2026-06-10' }]).at(-1),
+    ).toMatchObject({ counter: '会議費', reason: '「スターバックス」から推測' })
+    setAccountActive(db, accountId('会議費'), false)
+    expect(
+      take([{ description: 'スターバックス 目黒店', txnDate: '2026-07-10' }]).at(-1),
+    ).toMatchObject({ counter: '未確定勘定' })
   })
 
   it('前回、科目を分けた明細は、同じ科目1つで確定させない', () => {

@@ -1,5 +1,5 @@
-import { MADE_ON } from '@kanean/shared'
-import { useEffect, useState } from 'react'
+import { MADE_ON, wideKana } from '@kanean/shared'
+import { useEffect, useRef, useState } from 'react'
 import { api, type EntryDetail, type EntryView } from '../api.js'
 import { slashDate, todayIso, weekday } from '../lib/date.js'
 import { copyOf, draftOf, pairLines, type EntryDraft } from '../lib/entry.js'
@@ -38,6 +38,19 @@ export function EntryDrawer({
   const today = useDefaultDate(todayIso())
   const masters = useMasters()
   const at = ids.indexOf(id)
+  // 前後へ移ってから閉じたら、最後に見ていた行に戻す（どこまで見たかを失わない）。
+  const seen = useRef({ first: id, last: id })
+  seen.current.last = id
+  useEffect(
+    () => () => {
+      const { first, last } = seen.current
+      if (first !== last)
+        requestAnimationFrame(() =>
+          document.querySelector<HTMLElement>(`.main [data-entry="${last}"] button`)?.focus(),
+        )
+    },
+    [],
+  )
   const step = (by: number) => {
     const next = ids[at + by]
     if (at >= 0 && next != null) onMove?.(next)
@@ -142,7 +155,7 @@ function Detail({
     const { ok, note } = await ask({
       title: '確定を取り消しますか？',
       body: '確認待ちに戻り、確定し直すまで帳簿や申告書の集計から外れます。',
-      noteLabel: '理由（変更履歴に残ります）',
+      noteLabel: '理由（変更の履歴に残ります）',
       okLabel: '確認待ちに戻す',
     })
     if (ok) await attempt(() => api.unconfirmEntry(entry.id, note), '確認待ちに戻しました')
@@ -162,7 +175,7 @@ function Detail({
           <p className="sub">{afterDelete(entry)}</p>
         </div>
       ),
-      noteLabel: '理由（変更履歴に残ります）',
+      noteLabel: '理由（変更の履歴に残ります）',
       okLabel: '削除',
       danger: true,
     })
@@ -183,7 +196,7 @@ function Detail({
             <span className="badge ok">確定</span>
           )}
         </div>
-        <p className="entry-title">{entry.description || '（摘要なし）'}</p>
+        <p className="entry-title">{wideKana(entry.description ?? '') || '（摘要なし）'}</p>
       </div>
 
       <EntryLines entry={entry} />
@@ -299,7 +312,7 @@ function Detail({
       )}
 
       <section>
-        <h3>証憑</h3>
+        <h3>領収書など</h3>
         <EntryAttachments entryId={entry.id} readOnly={closed} />
       </section>
       <section>
@@ -314,7 +327,7 @@ function Detail({
 function afterDelete({ source, attachmentCount }: EntryDetail): string {
   if (isImported(source) || source === 'transfer')
     return '取り込んだ明細は残るので、取込明細の「仕訳にする」から作り直せます。'
-  return `元に戻すには入力し直しになります。${attachmentCount > 0 ? '付けてある証憑も、画面からは見られなくなります。' : ''}`
+  return `元に戻すには入力し直しになります。${attachmentCount > 0 ? '付けてある領収書なども、画面からは見られなくなります。' : ''}`
 }
 
 function EntryLines({ entry }: { entry: EntryView }) {
@@ -323,13 +336,17 @@ function EntryLines({ entry }: { entry: EntryView }) {
     line && (
       <div className="slip-line">
         <div className="row between">
-          <a className="plain" href={formatHash(ledgerRoute(tab, line))} title="元帳を開く">
+          <a
+            className="plain slip-name"
+            href={formatHash(ledgerRoute(tab, line))}
+            title="元帳を開く"
+          >
             {line.accountName}
-            {line.subAccountName && <span className="muted"> ／ {line.subAccountName}</span>}
           </a>
           <Money v={line.amount} />
         </div>
         <div className="muted small">
+          {line.subAccountName && <div className="sub">{line.subAccountName}</div>}
           {[
             line.taxCategoryLabel,
             line.taxAmount ? `うち消費税 ${yenText(line.taxAmount)}` : null,

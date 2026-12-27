@@ -1,9 +1,9 @@
-import type { ClosingStatus, OpenItem, UnbalancedAccount } from '@kanean/shared'
-import { and, asc, between, eq, sql } from 'drizzle-orm'
+import type { ClosingStatus, OpenItem } from '@kanean/shared'
+import { and, asc, between, eq, max, sql } from 'drizzle-orm'
 import { yen } from '@kanean/shared'
 import type { DataDb } from '../db/router.js'
-import { fiscalYears, rawTransactions } from '../db/data/schema.js'
-import { requireFiscalYear, type FiscalYearRow } from '../db/lookups.js'
+import { fiscalYears, importBatches, rawTransactions } from '../db/data/schema.js'
+import { localToday, requireFiscalYear, type FiscalYearRow } from '../db/lookups.js'
 import { invoiceGaps } from '../documents/receivables.js'
 import { assetAccountChecks, purchaseCandidates } from '../fixedAssets/books.js'
 import { depreciationState } from '../fixedAssets/posting.js'
@@ -17,6 +17,7 @@ import { filingState } from '../filing/deadlines.js'
 import { allowanceState } from './allowance.js'
 import { checksOf } from './checks.js'
 import { consumptionAccrualState } from './consumptionTax.js'
+import { missingPayments } from './monthlyPayments.js'
 import { oddBalances } from './oddBalances.js'
 import { hasFirstOpening } from './openingBalances.js'
 import { stockState } from './stock.js'
@@ -49,6 +50,7 @@ export function closingStatus(db: DataDb, fiscalYearId: number): ClosingStatus {
       suspense: suspense ? { accountId: suspense.accountId, amount: suspense.balance } : null,
     },
     balances: accountBalanceCheck(db, year),
+    missingPayments: missingPayments(db, year),
     oddBalances: oddBalances(db, fiscalYearId),
     invoiceGaps: invoiceGaps(db, fiscalYearId),
     openItems: balances.flatMap((r): OpenItem[] => {
@@ -103,21 +105,37 @@ export function countUnbookedRows(db: DataDb, from: string, to: string): number 
     .all()[0].n
 }
 
-/** 明細の残高と帳簿の残高を比べた口座の数と、合わなかった口座。 */
-export function accountBalanceCheck(
-  db: DataDb,
-  year: FiscalYearRow,
-): { checked: number; unbalanced: UnbalancedAccount[] } {
+/**
+ * 明細の残高と帳簿の残高を比べた口座の数と、合わなかった口座、明細が年末まで届いていない口座。
+ * 最後の明細が12月の途中でも、年が明けてから取り込んでいれば、そのあとの取引は無かったとみる。
+ */
+export function accountBalanceCheck(db: DataDb, year: FiscalYearRow): ClosingStatus['balances'] {
   const names = new Map(listServices(db).map((s) => [s.subAccountId, s.name]))
   const { accounts } = reconcileBalances(db, year)
+  const labelOf = (a: (typeof accounts)[number]): string =>
+    (a.subAccountId !== null && names.get(a.subAccountId)) || a.label
+  const importedAfter = new Set(
+    db
+      .select({ ref: importBatches.accountRef, at: max(importBatches.importedAt) })
+      .from(importBatches)
+      .groupBy(importBatches.accountRef)
+      .all()
+      .flatMap((b) => (b.at !== null && localToday(new Date(b.at)) > year.endDate ? [b.ref] : [])),
+  )
   return {
     checked: accounts.length,
     unbalanced: accounts
       .filter((a) => a.differences.length > 0 || a.gaps.length > 0)
       .map((a) => ({
-        label: (a.subAccountId !== null && names.get(a.subAccountId)) || a.label,
+        label: labelOf(a),
         difference: yen(a.bookBalance === null ? 0 : a.lastBalance - a.bookBalance - a.draftAmount),
         gaps: a.gaps.length,
       })),
+    short: accounts
+      .filter(
+        (a) =>
+          a.subAccountId !== null && a.lastDate < year.endDate && !importedAfter.has(a.accountRef),
+      )
+      .map((a) => ({ label: labelOf(a), lastDate: a.lastDate })),
   }
 }

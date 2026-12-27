@@ -67,6 +67,8 @@ export interface TaxCategory {
   adjustment: string
   /** 事業区分を指定する税区分だけ「第N種」。null は事業者設定の事業区分を使う。 */
   simplifiedCategory: string | null
+  /** 仕訳に使ったことがある。 */
+  used: boolean
 }
 
 /** 取引先（counterparties 行のうち一覧・選択が使う部分）。wire は行全体を返す。 */

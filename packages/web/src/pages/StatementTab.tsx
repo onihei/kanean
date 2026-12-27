@@ -25,7 +25,7 @@ export function StatementTab() {
   const query = useQuery('blueStatement', null, api.blueStatement)
   return (
     <ScreenPage
-      lead={`${year.year}年分の${query.data?.summary.filingType === 'white' ? '収支内訳書' : '青色申告決算書'}（一般用）　税理士に確認するまでは参考の書類です`}
+      lead={`${year.year}年分の${query.data?.summary.filingType === 'white' ? '収支内訳書' : '青色申告決算書'}（一般用）。税理士に確認するまでは、参考の数字です。`}
     >
       <Loaded query={query}>
         {(report) =>
@@ -280,7 +280,7 @@ function SpecialNotes({ value }: { value: string | null }) {
         label="前の年と売上や経費が大きく変わったわけなど、税務署に伝えたいこと"
         rows={2}
         disabled={readOnly}
-        placeholder="例: 5月から2か月、病気で休業"
+        placeholder="例 5月から2か月、病気で休業"
         value={value}
         onSave={async (text) => {
           await api.setTaxReturnInputs({ specialNotes: text })

@@ -37,6 +37,7 @@ const CLOSING_STEP_OF: Readonly<Record<string, StepKey>> = {
   balance_unmatched: 'balances',
   balance_below_zero: 'oddBalance',
   stock_missing: 'stock',
+  stock_outdated: 'stock',
   asset_unregistered: 'depreciation',
   depreciation_mismatch: 'depreciation',
   depreciation_outdated: 'depreciation',
@@ -63,7 +64,8 @@ function taskList(steps: readonly ClosingStep[]): string {
 const FILL_IN: Readonly<Record<string, string>> = {
   deduction_inputs_missing: '控除を入力する',
   deduction_unclaimed: '控除を入力する',
-  payer_missing: '売上先を入れる',
+  prepaid_uneven: '予定納税を直す',
+  payer_missing: '取引先を入れる',
   withholding_unmarked: '源泉徴収を直す',
   base_period_sales_missing: '売上高を入力する',
   profile_incomplete: '入力する',

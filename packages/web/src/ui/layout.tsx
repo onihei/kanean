@@ -1,6 +1,16 @@
-import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react'
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react'
 import type { Query } from '../lib/query.js'
 import { useWorkspace } from '../lib/workspace.js'
+import { useReady } from './Hold.js'
 import { Icon, type IconName } from './Icon.js'
 import { PrintCaption } from './print.js'
 
@@ -13,6 +23,7 @@ export function Page({
   actions,
   tabs,
   caption,
+  captionNote,
   children,
 }: {
   title: ReactNode
@@ -22,8 +33,10 @@ export function Page({
   lead?: ReactNode
   actions?: ReactNode
   tabs?: ReactNode
-  /** 印刷したときに、帳簿の名前に続けて題の下へ出すこと（集計の期間など）。省くと年度。 */
+  /** 印刷したときに、帳簿の名前に続けて題の下へ出すこと（集計の期間など）。省くと年。 */
   caption?: string
+  /** 印刷したときに、1ページ目の題の下にだけ出す断り。 */
+  captionNote?: string | null
   children: ReactNode
 }) {
   const { book, year } = useWorkspace()
@@ -55,7 +68,8 @@ export function Page({
       <PrintCaption
         title={paperTitle ?? (typeof title === 'string' ? title : undefined)}
         book={book.name}
-        caption={caption ?? `${year.year}年度`}
+        caption={caption ?? `${year.year}年　（単位: 円）`}
+        note={captionNote}
       />
       {tabs}
       {children}
@@ -110,8 +124,10 @@ export function Callout({
 }) {
   return (
     <div className={`callout ${kind}`} role={kind === 'error' ? 'alert' : undefined}>
-      <Icon name={CALLOUT_ICON[kind]} />
-      <div className="grow">{children}</div>
+      <div className="says">
+        <Icon name={CALLOUT_ICON[kind]} />
+        <div className="grow">{children}</div>
+      </div>
       {actions && <div className="actions">{actions}</div>}
     </div>
   )
@@ -160,6 +176,7 @@ export function Loaded<T>({
       {query.error}
     </Callout>
   )
+  useReady(query.data !== undefined || !!query.error)
   if (query.data === undefined) return error || <Loading />
   return (
     <>
@@ -248,18 +265,41 @@ export function Field({
   style?: React.CSSProperties
   children: ReactNode
 }) {
+  /** 中の欄が、打たれた文字を読み取れなかった理由。 */
+  const [unread, setUnread] = useState<string | null>(null)
+  const wrong = unread ?? error
   return (
     <label className="field" style={style}>
       <span>{label}</span>
-      {children}
-      {error ? (
-        <span className="error">{error}</span>
+      <Unread value={setUnread}>{children}</Unread>
+      {wrong ? (
+        <span className="error">{wrong}</span>
       ) : (
         hint && <span className="hint">{hint}</span>
       )}
     </label>
   )
 }
+
+const Unread = createContext<((problem: string | null) => void) | null>(null)
+
+/** 打たれた文字を読み取れない理由（日付でない、など）を、囲んでいる {@link Field} の下に出す。 */
+export function useFieldProblem(problem: string | null): void {
+  const report = useContext(Unread)
+  useLayoutEffect(() => {
+    report?.(problem)
+    return () => report?.(null)
+  }, [report, problem])
+}
+
+/** {@link Field} に入れない欄（表の中など）の、読み取れない理由を受け取る。 */
+export const UnreadTo = ({
+  report,
+  children,
+}: {
+  report: (problem: string | null) => void
+  children: ReactNode
+}) => <Unread value={report}>{children}</Unread>
 
 /** 前後のページへ。1ページに収まるときは何も出さない。 */
 export function Pager({

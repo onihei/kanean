@@ -16,7 +16,7 @@ import { useKept } from '../lib/query.js'
 import { SUSPENSE } from '../lib/review.js'
 import { useStored } from '../lib/stored.js'
 import { useWorkspace } from '../lib/workspace.js'
-import { Combo, DateInput, isPlainEnter, MoneyInput } from '../ui/inputs.js'
+import { Combo, DateInput, isPlainEnter, MoneyInput, type ComboOption } from '../ui/inputs.js'
 import { Field, Seg } from '../ui/layout.js'
 import { attempt, toast } from '../ui/overlay.js'
 import { useProblems } from '../ui/problems.js'
@@ -25,6 +25,7 @@ import { ChosenEvidence, EvidenceDrop } from './Attachments.js'
 import { attachFiles, DescriptionInput, focusNext, savedText } from './EntryForm.js'
 import { TaxCategorySelect } from './TaxCategorySelect.js'
 import { undoEntries } from './undo.js'
+import { useDateProblem } from './yearOfDate.js'
 
 type Kind = 'expense' | 'income' | 'transfer'
 
@@ -102,14 +103,14 @@ const isBlank = ({ amount, target, counterpartyId, description }: EasyDraft): bo
 /**
  * かんたん入力。支出・収入・振替を選び、日付・金額・科目・口座だけで1件の仕訳にする。
  * 書きかけは、ほかの画面を見ても、アプリを終えても残る。
- * 呼び出した過去の仕訳が複合仕訳なら、onComplex で振替伝票へ引き継ぐ。
+ * 呼び出した過去の仕訳が複合仕訳なら、onComplex で振替伝票へ引き継ぐ（引き継いだら true）。
  */
 export function EasyEntryForm({
   date,
   onComplex,
 }: {
   date: string
-  onComplex: (draft: EntryDraft) => void
+  onComplex: (draft: EntryDraft, files: File[], typed: number | null) => Promise<boolean>
 }) {
   const { book, year } = useWorkspace()
   const masters = useMasters()
@@ -130,13 +131,13 @@ export function EasyEntryForm({
   const { entryDate, amount, target, taxCategoryId, description } = draft
   /** 振替に相手は無い。種類を切り替えて戻したときのために、選んだ相手は書きかけに残しておく。 */
   const counterpartyId = kind === 'transfer' ? null : draft.counterpartyId
-  const [files, setFiles] = useKept<File[]>('entry/files', [])
+  const [files, setFiles] = useKept<File[]>(`entry/easy-files/${year.year}`, [])
   const [busy, setBusy] = useState(false)
   const def = KINDS[kind]
   const targets = useMemo(() => accountOptions(masters, def.isTarget, def.flow), [masters, def])
   const others = useMemo(() => accountOptions(masters, isOther(def), def.flow), [masters, def])
   const funds = useMemo(() => accountOptions(masters, def.isFund), [masters, def])
-  const fund = funds.find((o) => o.key === lastFunds[kind])?.key ?? null
+  const fund = funds.find((o) => o.key === lastFunds[kind] && !o.retired)?.key ?? null
   const setFund = (key: string | null) => setLastFunds({ ...lastFunds, [kind]: key })
 
   const patch = (p: Partial<EasyDraft>) => {
@@ -188,8 +189,11 @@ export function EasyEntryForm({
     lineNo: null,
     ...p,
   })
+  const dateProblem = useDateProblem(entryDate)
   const problems = useProblems({
-    date: !entryDate && '日付を入れてください',
+    date: !entryDate
+      ? '日付を入れてください'
+      : dateProblem !== null && '仕訳を入れられない日付です',
     amount: !amount && '金額を入れてください',
     target: !target && `${def.target}を選んでください`,
     fund: !fund ? `${def.fund}を選んでください` : target === fund && '振替先と振替元が同じです',
@@ -200,33 +204,43 @@ export function EasyEntryForm({
       '何の取引か分かるように、摘要か取引先を入れてください',
   })
 
-  const recall = (e: EntryView) => {
+  const recall = async (e: EntryView) => {
     const copy = copyOf(e, entryDate, masters)
     const { rows } = copy
     const t = rows[0][targetSide]
     const f = rows[0][fundSide]
+    const usable = (options: readonly ComboOption[], account: string | null) =>
+      options.some((o) => o.key === account && !o.retired)
     if (
       rows.length > 1 ||
-      ![...targets, ...others].some((o) => o.key === t.account) ||
-      !funds.some((o) => o.key === f.account)
+      !usable([...targets, ...others], t.account) ||
+      !usable(funds, f.account)
     ) {
+      if (!(await onComplex(copy, files, latest.current.amount))) return
       patch(blank(entryDate))
-      onComplex(copy)
+      setFiles([])
       return
     }
+    // もう入れてある金額・科目・取引先は変えない（毎月額の違う支払いで、前回の額に戻さないように）。
+    const now = latest.current
     patch({
       description: copy.description,
-      amount: t.amount,
-      target: t.account,
-      taxCategoryId: t.taxCategoryId,
-      counterpartyId: t.counterpartyId,
+      amount: now.amount ?? t.amount,
+      counterpartyId: now.counterpartyId ?? t.counterpartyId,
+      ...(now.target === null && { target: t.account, taxCategoryId: t.taxCategoryId }),
     })
-    setFund(f.account)
+    if (now.target === null) setFund(f.account)
   }
 
   const save = async (status: 'draft' | 'confirmed') => {
     // 確認待ちにする分は、あとで書き足せるように、摘要が無くても受ける。
-    if (busy || problems.stop(status === 'draft' ? ['description'] : [])) return
+    // 読み取れない文字が残っている欄があれば、打つ前の値で入れずに、その欄へ移る。
+    if (
+      busy ||
+      !problems.form.current?.checkValidity() ||
+      problems.stop(status === 'draft' ? ['description'] : [])
+    )
+      return
     setBusy(true)
     // 登録を待たずに空けて、続けて打てるようにする（日付と口座は残す）。登録できなければ元に戻す。
     const sent = latest.current
@@ -309,7 +323,7 @@ export function EasyEntryForm({
         options={(Object.keys(KINDS) as Kind[]).map((k) => ({ value: k, label: KINDS[k].label }))}
       />
       <div className="easy-grid">
-        <Field label="日付" error={problems.of('date')}>
+        <Field label="日付" error={dateProblem ?? problems.of('date')}>
           <DateInput autoFocus value={entryDate} base={year.startDate} onChange={chooseDate} />
         </Field>
         <Field label="金額（税込）" error={problems.of('amount')}>
@@ -345,7 +359,7 @@ export function EasyEntryForm({
           <DescriptionInput
             value={description}
             onChange={(description) => patch({ description })}
-            onRecall={recall}
+            onRecall={(e) => void recall(e)}
           />
         </Field>
         {kind !== 'transfer' && (

@@ -159,7 +159,8 @@ export function navigate(route: Route): void {
 
 /** 履歴に積まない置換（起動時の正規化・帳簿を閉じたときのリセット用）。search も消す。 */
 export function replaceRoute(route: Route): void {
-  history.replaceState(null, '', window.location.pathname + formatHash(route))
+  // state は変えない（nav/scroll が、履歴ごとの位置を覚えるのに使う）。
+  history.replaceState(history.state, '', window.location.pathname + formatHash(route))
   // replaceState は hashchange を発火しないので、購読者（useHashRoute）へ自前で知らせる。
   window.dispatchEvent(new HashChangeEvent('hashchange'))
 }

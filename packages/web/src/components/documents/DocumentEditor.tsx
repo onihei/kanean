@@ -9,18 +9,20 @@ import {
   isBlank,
   lineAmount,
   moveLine,
+  moveMonths,
   newLine,
   toDraft,
   toInput,
   withIssueDate,
   withSaleDate,
   withSuggestion,
+  withTermOf,
   type DocumentDraft,
   type DraftLine,
 } from '../../lib/documents.js'
 import { yenText } from '../../lib/format.js'
 import { matcher, searchTarget } from '../../lib/kana.js'
-import { useCounterpartyOptions, useMasters } from '../../lib/masters.js'
+import { findIn, useCounterpartyOptions, useMasters } from '../../lib/masters.js'
 import { useQuery } from '../../lib/query.js'
 import { formatHash, navigate } from '../../nav/route.js'
 import { Icon } from '../../ui/Icon.js'
@@ -63,10 +65,16 @@ export function DocumentEditor({
   const label = DOCUMENT_LABELS[docType]
   const [draft, setDraft] = useState(() => toDraft(initial))
   const [copied, setCopied] = useState(copiedFrom)
+  /** 前回から写したときの内容と、いままでの請求日。日付を変えたら、写した文字の「○月分」も動かす。 */
+  const written = useRef(
+    copiedFrom && draft.issueDate ? { base: draft, date: draft.issueDate } : null,
+  )
   const [busy, setBusy] = useState(false)
-  const { counterparties } = useMasters()
+  const masters = useMasters()
   const [customer, setCustomer] = useState<CustomerDialog | null>(null)
   const current = useRef(draft)
+  /** 支払期限を自分で決めたか（前に保存した下書きの期限も、決めたものとみる）。決めていなければ、選んだ取引先の支払条件にする。 */
+  const dueChosen = useRef(id !== null)
   const savedId = useRef(id)
   const autosave = useAutosave(async (input: DocumentInput) => {
     if (savedId.current !== null) return void (await api.updateDocument(savedId.current, input))
@@ -133,10 +141,16 @@ export function DocumentEditor({
   // 白紙のうちに取引先を選ぶと、その取引先に出した前回の書類を写す。
   const choose = async (counterpartyId: number | null) => {
     const blank = isBlank(current.current)
-    const chosen = counterparties.find((c) => c.id === counterpartyId)
+    const chosen = findIn(masters, 'counterparties', counterpartyId)
     change((d) => ({ ...d, counterpartyId, honorific: chosen?.honorific ?? d.honorific }))
-    if (counterpartyId === null || !blank) return
+    if (counterpartyId === null || (!blank && dueChosen.current)) return
     const { document, copiedFrom: from } = await api.prefillDocument(docType, { counterpartyId })
+    if (!blank) {
+      change((d) =>
+        d.counterpartyId === counterpartyId && !dueChosen.current ? withTermOf(d, document) : d,
+      )
+      return
+    }
     change((d) =>
       d.counterpartyId !== counterpartyId || !isBlank(d)
         ? d
@@ -145,11 +159,20 @@ export function DocumentEditor({
           : { ...d, dueDate: document.dueDate, honorific: document.honorific },
     )
     setCopied(from)
+    written.current =
+      from && current.current.issueDate
+        ? { base: current.current, date: current.current.issueDate }
+        : null
   }
 
   // 年をまたいだら、番号も「2027-001」のようにその年のものにする。
   const moveTo = async (date: string | null) => {
     change((d) => withIssueDate(d, date))
+    if (written.current && date) {
+      const { base, date: from } = written.current
+      change((d) => moveMonths(d, base, from, date))
+      written.current = { base, date }
+    }
     const { docNo } = current.current
     if (!docNo || !date) return
     const next = await api.documentNumber(docType, docNo, date).catch(() => docNo)
@@ -273,7 +296,15 @@ export function DocumentEditor({
                   </p>
                 )}
               </div>
-              <Dates draft={draft} onChange={change} onIssueDate={(date) => void moveTo(date)} />
+              <Dates
+                draft={draft}
+                onChange={change}
+                onIssueDate={(date) => void moveTo(date)}
+                onDueDate={(dueDate) => {
+                  dueChosen.current = true
+                  patch({ dueDate })
+                }}
+              />
             </section>
             <Lines draft={draft} onChange={change} totals={check?.totals} />
             <section>
@@ -282,7 +313,7 @@ export function DocumentEditor({
                   <textarea
                     rows={2}
                     value={draft.paymentInfo ?? ''}
-                    placeholder="○○銀行 ○○支店 普通 1234567"
+                    placeholder="例 青葉銀行 本店 普通 1234567"
                     onChange={(e) => patch({ paymentInfo: e.target.value })}
                   />
                 </Field>
@@ -327,7 +358,7 @@ export function DocumentEditor({
       {/* 取引先の窓にも入力欄があるので、書類の入力欄の外に出す（中に置くと、Enter や保存が書類のほうへ届く） */}
       {customer && (
         <CounterpartyDialog
-          counterparty={counterparties.find((c) => c.id === customer.id)}
+          counterparty={findIn(masters, 'counterparties', customer.id)}
           name={customer.name}
           onSaved={(saved) => customer.id === undefined && void choose(saved)}
           onClose={() => setCustomer(null)}
@@ -353,9 +384,9 @@ function Recipient({
   onChange: Change
   onDialog: (dialog: CustomerDialog) => void
 }) {
-  const { counterparties } = useMasters()
+  const masters = useMasters()
   const options = useCounterpartyOptions()
-  const customer = counterparties.find((c) => c.id === draft.counterpartyId)
+  const customer = findIn(masters, 'counterparties', draft.counterpartyId)
   const honorific = useRef<HTMLSelectElement>(null)
 
   return (
@@ -425,10 +456,12 @@ function Dates({
   draft,
   onChange,
   onIssueDate,
+  onDueDate,
 }: {
   draft: DocumentDraft
   onChange: Change
   onIssueDate: (date: string | null) => void
+  onDueDate: (date: string | null) => void
 }) {
   const names = DATE_NAMES[draft.docType]
   const [split, setSplit] = useState(
@@ -451,7 +484,7 @@ function Dates({
             <DateInput
               value={draft.dueDate ?? ''}
               base={draft.issueDate ?? undefined}
-              onChange={(date) => onChange((d) => ({ ...d, dueDate: date || null }))}
+              onChange={(date) => onDueDate(date || null)}
             />
           </Field>
         )}
@@ -698,7 +731,7 @@ function Totals({
       <div className="sum">
         <dt>
           {docType === 'invoice'
-            ? 'ご請求金額'
+            ? '請求額'
             : docType === 'receipt'
               ? '領収金額'
               : totals && totals.withholdingTotal > 0

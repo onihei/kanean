@@ -225,6 +225,13 @@
       "when": 1798383936175,
       "tag": "0031_journal_import",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "6",
+      "when": 1798409971289,
+      "tag": "0032_attachment_raw",
+      "breakpoints": true
     }
   ]
 }

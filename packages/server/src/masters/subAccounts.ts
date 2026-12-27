@@ -95,7 +95,7 @@ export function createSubAccount(db: DataDb, input: SubAccountInput): number {
     input.counterpartyId != null &&
     findCounterpartySubAccount(db, input.accountId, input.counterpartyId) != null
   ) {
-    throw new Error('この勘定科目には同じ取引先の補助科目が既にあります')
+    throw new Error('この勘定科目には、同じ取引先の補助科目がもうあります')
   }
   if (
     input.counterpartyId == null &&
@@ -105,7 +105,7 @@ export function createSubAccount(db: DataDb, input: SubAccountInput): number {
       .where(and(eq(subAccounts.accountId, input.accountId), eq(subAccounts.name, name)))
       .all().length > 0
   ) {
-    throw new Error(`この勘定科目には、補助科目「${name}」が既にあります`)
+    throw new Error(`この勘定科目には、補助科目「${name}」がもうあります`)
   }
 
   // 同一勘定の末尾へ。sort_order は現状の最大+1。
@@ -179,7 +179,7 @@ export function updateSubAccount(db: DataDb, id: number, patch: SubAccountPatch)
   if (patch.counterpartyId != null) {
     const dupId = findCounterpartySubAccount(db, existing.accountId, patch.counterpartyId)
     if (dupId != null && dupId !== id)
-      throw new Error('この勘定科目には同じ取引先の補助科目が既にあります')
+      throw new Error('この勘定科目には、同じ取引先の補助科目がもうあります')
   }
   db.update(subAccounts)
     .set({

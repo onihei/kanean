@@ -15,6 +15,7 @@ import { useReportPeriod } from '../lib/period.js'
 import { useQuery } from '../lib/query.js'
 import { bsLines, compareBsLines, type StatementLine } from '../lib/statement.js'
 import { useWorkspace } from '../lib/workspace.js'
+import { Hold } from '../ui/Hold.js'
 import { Callout, Loaded } from '../ui/layout.js'
 
 /** 貸借対照表。月を選ぶと、その月末の残高になる。 */
@@ -45,7 +46,7 @@ export function BsTab() {
         ),
       }}
     >
-      {compare ? <Compare /> : <Standard />}
+      <Hold id={String(compare)}>{compare ? <Compare /> : <Standard />}</Hold>
     </ReportPage>
   )
 }

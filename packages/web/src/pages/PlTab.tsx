@@ -14,6 +14,7 @@ import { useKept, useQuery } from '../lib/query.js'
 import { comparePlLines, plLines, taxExcludedPlLines } from '../lib/statement.js'
 import { useWorkspace } from '../lib/workspace.js'
 import { formatHash, useHashRoute } from '../nav/route.js'
+import { Hold } from '../ui/Hold.js'
 import { Empty, Loaded, Panel, Seg } from '../ui/layout.js'
 import { Money } from '../ui/Money.js'
 
@@ -58,7 +59,9 @@ export function PlTab() {
           仕訳の税区分から消費税を抜いた額です。申告書は税込で記帳した額から作ります。
         </p>
       )}
-      {compare ? <Compare tax={tax} /> : excluded ? <TaxExcluded /> : <Standard />}
+      <Hold id={`${compare} ${tax}`}>
+        {compare ? <Compare tax={tax} /> : excluded ? <TaxExcluded /> : <Standard />}
+      </Hold>
     </ReportPage>
   )
 }
@@ -122,7 +125,15 @@ function ExpenseRanking({ pl }: { pl: ProfitAndLoss }) {
   ]
   const max = Math.max(...bars.map((b) => b.amount))
   return (
-    <Panel title="経費の多い順" note={pl.costOfSales.total > 0 ? '売上原価を含む' : undefined}>
+    <Panel
+      title="経費の多い順"
+      note={pl.costOfSales.total > 0 ? '売上原価を含む' : undefined}
+      actions={
+        <span className="muted small">
+          {pl.costOfSales.total > 0 ? '原価と経費' : '経費'}のうち
+        </span>
+      }
+    >
       <ol className="ranking">
         {bars.map((b) => (
           <li key={b.label}>

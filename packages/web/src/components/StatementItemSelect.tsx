@@ -20,7 +20,7 @@ export function StatementItemSelect({
       value={value ?? ''}
       onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}
     >
-      {orBlank && <option value="">経費の空欄の行に、この名前で載せる</option>}
+      {orBlank && <option value="">決算書の経費の空いている行に、この名前で出す</option>}
       {[...Map.groupBy(items, (i) => i.category)].map(([category, group]) => (
         <optgroup key={category} label={category}>
           {group.map((i) => (

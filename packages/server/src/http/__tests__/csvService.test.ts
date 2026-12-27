@@ -112,7 +112,9 @@ describe('一覧に無い銀行の CSV', () => {
       'ご利用日,ご利用店名,ご利用金額\n2026/05/01,文具店,1000',
     )
     expect(res.status).toBe(400)
-    expect(((await res.json()) as { error: string }).error).toContain('この CSV にはありません')
+    expect(((await res.json()) as { error: string }).error).toContain(
+      '別の銀行・カードの明細かもしれません',
+    )
   })
 
   it('読み方を直すと、次の取込から効く。足りない読み方や種類は 400', async () => {

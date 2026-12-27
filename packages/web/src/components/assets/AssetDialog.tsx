@@ -691,7 +691,7 @@ function Methods({
               {m.refused === null && (
                 <span className="expense">
                   {m.expense === null ? (
-                    <span className="small muted">{missing}が要ります</span>
+                    <span className="small muted">{missing}を入れると出ます</span>
                   ) : (
                     <Money v={m.expense} unit />
                   )}
@@ -772,6 +772,7 @@ function Notes({
       accountName !== purchase.accountName &&
       `追加すると、この購入の仕訳の科目を「${purchase.accountName}」から「${accountName}」に直します。`,
   ].filter((n) => typeof n === 'string')
+  if (notes.length === 1) return <p className="note">{notes[0]}</p>
   return (
     notes.length > 0 && (
       <ul className="notes">

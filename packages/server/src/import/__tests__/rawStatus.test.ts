@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { eq } from 'drizzle-orm'
+import { asc, eq } from 'drizzle-orm'
 import { DbRouter, type DataDb } from '../../db/router.js'
 import { seedDataPlane } from '../../db/data/seed.js'
 import {
@@ -10,6 +10,7 @@ import {
   accounts,
   subAccounts,
   journalEntries,
+  journalLines,
   rawTransactions,
 } from '../../db/data/schema.js'
 import { importRows } from '../importer.js'
@@ -128,6 +129,25 @@ describe('取込明細の状態ライフサイクル（ignored 退避・Phase3�
       .where(eq(journalEntries.id, restored.journalEntryId!))
       .all()[0]
     expect(e.status).toBe('draft')
+  })
+
+  it('退避する前に選んであった科目まで戻せる', () => {
+    const { db } = setup()
+    const raw = rawByAmount(db, 8000)
+    const supplies = db.select().from(accounts).where(eq(accounts.name, '消耗品費')).get()!.id
+    ignoreRawTransaction(db, raw.id)
+    restoreRawTransaction(db, raw.id, {
+      accountId: supplies,
+      subAccountId: null,
+      taxCategoryId: null,
+    })
+    const lines = db
+      .select()
+      .from(journalLines)
+      .where(eq(journalLines.entryId, rawByAmount(db, 8000).journalEntryId!))
+      .orderBy(asc(journalLines.lineNo))
+      .all()
+    expect(lines.map((l) => l.accountId === supplies)).toEqual([false, true])
   })
 
   it('仕訳のある明細は restore できない', () => {

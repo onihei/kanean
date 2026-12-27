@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm'
-import { PDFDocument } from 'pdf-lib'
+import { PDFDocument, type PDFImage } from 'pdf-lib'
 import {
   DOCUMENT_LABELS,
   isReducedRate,
@@ -15,6 +15,7 @@ import type { DataDb } from '../db/router.js'
 import { counterparties } from '../db/data/schema.js'
 import { amountLines } from '../documents/documents.js'
 import { getBusinessSettings } from '../masters/businessSettings.js'
+import { embedSeal } from '../masters/seal.js'
 import { embedJapaneseFont } from './assets.js'
 import { A4, Sheet, SIZE, SUB } from './sheet.js'
 
@@ -33,6 +34,8 @@ const TOP = 48
 const BOTTOM = A4.height - 54
 /** 発行者と番号の左端。 */
 const ISSUER = RIGHT - 190
+/** 角印・ロゴの大きさ（約21mm）。 */
+const SEAL = 60
 /** 「件名」「お振込先」などの見出しの幅。 */
 const LABEL = 78
 
@@ -113,7 +116,11 @@ function recipientOf(db: DataDb, doc: DocumentInput): Recipient | null {
 }
 
 /** 紙面を PDF にする。下書きの確認にも、発行した控えにも同じものを使う。 */
-export async function renderDocument(db: DataDb, doc: DocumentInput): Promise<Uint8Array> {
+export async function renderDocument(
+  db: DataDb,
+  bookId: string,
+  doc: DocumentInput,
+): Promise<Uint8Array> {
   // 作成日時を書かない。内容が同じなら同じバイト列になり、画面は中身が変わったときだけ描き直せる。
   const pdf = await PDFDocument.create({ updateMetadata: false })
   pdf.setTitle([DOCUMENT_LABELS[doc.docType], doc.docNo].filter(Boolean).join(' '))
@@ -124,6 +131,7 @@ export async function renderDocument(db: DataDb, doc: DocumentInput): Promise<Ui
     documentTotals(amountLines(doc.lines)),
     getBusinessSettings(db),
     recipientOf(db, doc),
+    await embedSeal(pdf, db, bookId),
   ).draw()
   return pdf.save()
 }
@@ -156,6 +164,7 @@ class DocumentPaper {
     private readonly totals: DocumentTotals,
     private readonly issuer: BusinessSettingsView,
     private readonly recipient: Recipient | null,
+    private readonly seal: PDFImage | null,
   ) {
     this.words = WORDING[doc.docType]
     this.col = this.columns()
@@ -271,6 +280,8 @@ class DocumentPaper {
       left += 4
     }
 
+    // 角印は、屋号の右の端に重ねる。文字が読めるように、先に置く。
+    if (this.seal) sheet.image(this.seal, RIGHT, top - 6, SEAL)
     let right = top
     const put = (
       value: string | null,

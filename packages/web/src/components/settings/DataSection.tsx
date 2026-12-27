@@ -15,19 +15,19 @@ export function DataSection() {
   return (
     <Section
       title="データの保管"
-      lead="会計データと証憑は、すべてこのパソコンの中に保存しています。"
+      lead="仕訳も、添付した領収書なども、すべてこのパソコンの中に保存しています。"
     >
       <BackupPanel />
       <Panel title="書き出す">
         <div className="row between">
           <p className="sub">
-            「{book.name}」の会計データと証憑を、1つの zip
+            「{book.name}」の仕訳や設定と、添付した領収書などを、1つの zip
             ファイルにします。別のパソコンへ移すときに使います。
           </p>
           {/* 大きくなるので、画面のメモリに載せずにそのまま保存させる */}
           <a className="btn" href={`/api/export${bookQuery()}`} download>
             <Icon name="download" />
-            すべて書き出す
+            この帳簿を書き出す
           </a>
         </div>
       </Panel>
@@ -46,7 +46,7 @@ function ImportPanel() {
     <Panel title="書き出した帳簿を取り込む">
       <div className="stack">
         <p className="sub">
-          「すべて書き出す」で作った zip
+          「この帳簿を書き出す」で作った zip
           から、帳簿をその時の内容に戻したり、別のパソコンの帳簿を移したりできます。
         </p>
         <BookDrop
@@ -58,7 +58,7 @@ function ImportPanel() {
             setDone(
               replaced
                 ? `「${r.bookName}」を、書き出した時の内容に戻しました。戻す前の内容は、${failure ? `${r.preImportDir} に残してあります` : '上の控えの一覧から戻せます'}。`
-                : `「${r.bookName}」を取り込みました${r.attachmentCount > 0 ? `（証憑${r.attachmentCount.toLocaleString()}件）` : ''}。`,
+                : `「${r.bookName}」を取り込みました${r.attachmentCount > 0 ? `（添付ファイル${r.attachmentCount.toLocaleString()}件）` : ''}。`,
             )
             onBooksChanged(await api.books())
             await reloadYears()

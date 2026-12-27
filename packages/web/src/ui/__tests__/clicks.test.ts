@@ -41,6 +41,35 @@ describe('ignoreStrayClicks', () => {
     expect(pressed).toEqual(['発行する', 'PDF を保存'])
   })
 
+  const row = (text: string) => {
+    const table = document.createElement('table')
+    table.innerHTML = '<tbody><tr><td></td></tr></tbody>'
+    const cell = table.querySelector('td')!
+    cell.textContent = text
+    table.querySelector('tr')!.addEventListener('click', () => pressed.push(text))
+    document.body.append(table)
+    return cell
+  }
+
+  it('窓を閉じたあとに現れた表の行も、二度押しの2回目では開かない', () => {
+    press(button('削除'), 0)
+    const next = row('12/20 家賃')
+    press(next, 150)
+    expect(pressed).toEqual(['削除'])
+    press(next, 500)
+    press(next, 150)
+    expect(pressed).toEqual(['削除', '12/20 家賃', '12/20 家賃'])
+  })
+
+  it('ラベルを押して続けて届く、中のチェックの click は止めない', () => {
+    const label = document.createElement('label')
+    label.innerHTML = '仕事だけに使う<input type="checkbox">'
+    document.body.append(label)
+    press(button('割合を足す'), 0)
+    press(label, 150)
+    expect(label.querySelector('input')!.checked).toBe(true)
+  })
+
   it('同じボタンを続けて押す操作は通す', () => {
     const next = button('次のページ')
     press(next, 0)

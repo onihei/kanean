@@ -27,6 +27,7 @@ export function TaxCategorySelect({
   value,
   onChange,
   emptyLabel,
+  usedOnly = false,
   ...rest
 }: {
   /** 取引の日。飲食料品の 1% は、始まってからの日付でだけ選べる。 */
@@ -38,18 +39,25 @@ export function TaxCategorySelect({
   onChange: (id: number | null) => void
   /** 選ばないことを許すときの、その名前（絞り込みの「すべて」など）。 */
   emptyLabel?: string
+  /** 仕訳に使ったことのあるものだけを先に出す（絞り込み）。残りは「ほかの税区分」から。 */
+  usedOnly?: boolean
 } & Omit<React.ComponentProps<'select'>, 'value' | 'onChange'>) {
   const masters = useMasters()
   const select = useRef<HTMLSelectElement>(null)
   // 「ほかの税区分」を押した科目。科目を選び直したら、また短い一覧に戻る。
   const [full, setFull] = useState<string | null>(null)
-  const key = account ? accountKey(account) : null
+  const key = account ? accountKey(account) : usedOnly ? 'used' : null
   const taxCategories = masters.taxCategories.filter(
     (t) => t.rate !== 1 || date >= FOOD_RATE_CUT.from || t.id === value,
   )
+  const known = account
+    ? usualTaxCategories(masters, account, date)
+    : usedOnly
+      ? taxCategories.filter((t) => t.used)
+      : []
   const usual =
-    account && full !== key
-      ? new Set(usualTaxCategories(masters, account, date).map((t) => t.id))
+    key !== null && full !== key && (account || known.length > 0)
+      ? new Set(known.map((t) => t.id))
       : null
   const option = (t: TaxCategory) => (
     <option key={t.id} value={t.id}>

@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { api, type BookInfo } from '../api.js'
+import { bookNoteText, useBookNotes } from '../lib/bookNotes.js'
 import { dateTime } from '../lib/history.js'
 import { Icon } from '../ui/Icon.js'
 import { ask, toastError } from '../ui/overlay.js'
@@ -12,28 +13,12 @@ import { Welcome } from '../ui/Welcome.js'
  */
 export function PersonalBookRepair({ books, onDone }: { books: BookInfo[]; onDone: () => void }) {
   const [busy, setBusy] = useState(false)
-  /** 帳簿ごとの、記帳している年度。同じ名前の帳簿が並んでも見分けられるように出す。 */
-  const [years, setYears] = useState<Record<string, string>>({})
-  useEffect(() => {
-    for (const { id } of books) {
-      api.fiscalYears(id).then(
-        (list) =>
-          setYears((known) => ({
-            ...known,
-            [id]:
-              list.length > 0
-                ? `${list.map((y) => y.year).join('・')}年度`
-                : 'まだ何も入っていません',
-          })),
-        () => {}, // 読めなくても、名前と日時で選べる
-      )
-    }
-  }, [books])
+  const notes = useBookNotes(books)
   const keep = async (book: BookInfo) => {
     const others = books.filter((b) => b.id !== book.id)
     const { ok } = await ask({
       title: 'この帳簿を使いますか？',
-      body: `${dateTime(book.createdAt)} に追加した「${book.name}」${years[book.id] ? `（${years[book.id]}）` : ''}を開きます。${others.length === 1 ? 'もう1冊' : `ほかの${others.length}冊`}はアーカイブします。データは消えず、設定の「帳簿」から戻せます。`,
+      body: `${dateTime(book.createdAt)} に追加した「${book.name}」${notes[book.id] === undefined ? '' : `（${bookNoteText(notes[book.id])}）`}を開きます。${others.length === 1 ? 'もう1冊' : `ほかの${others.length}冊`}はアーカイブします。データは消えず、設定の「帳簿」から戻せます。`,
       okLabel: 'この帳簿を使う',
     })
     if (!ok) return
@@ -49,7 +34,7 @@ export function PersonalBookRepair({ books, onDone }: { books: BookInfo[]; onDon
   return (
     <Welcome
       title={`帳簿が${books.length}冊あります`}
-      lead="「じぶんの帳簿」では、帳簿を1冊だけ使います。使う帳簿を選んでください。"
+      lead="自分の帳簿をつける使い方では、帳簿を1冊だけ使います。使う帳簿を選んでください。"
     >
       {books.map((b) => (
         <button
@@ -63,7 +48,7 @@ export function PersonalBookRepair({ books, onDone }: { books: BookInfo[]; onDon
           <span className="grow">
             <strong>{b.name}</strong>
             <span className="sub small">
-              {years[b.id] && `${years[b.id]}　`}
+              {notes[b.id] !== undefined && `${bookNoteText(notes[b.id])}　`}
               {dateTime(b.createdAt)} に追加
             </span>
           </span>

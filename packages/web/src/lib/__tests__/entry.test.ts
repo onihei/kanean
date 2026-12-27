@@ -14,7 +14,7 @@ import {
   type EntryDraft,
   type SideDraft,
 } from '../entry.js'
-import type { Masters } from '../masters.js'
+import { NOTHING_RETIRED, type Masters } from '../masters.js'
 
 let id = 0
 const line = (over: Partial<EntryLineView>): EntryLineView => ({
@@ -104,16 +104,16 @@ describe('仕訳の入力', () => {
   })
 
   it('登録できない理由を、直す場所がわかる言葉で返す', () => {
-    expect(draftProblem(emptyDraft('2026-04-01'))).toBe('科目と金額を入力してください')
+    expect(draftProblem(emptyDraft('2026-04-01'))).toBe('科目と金額を入れてください')
     expect(draftProblem({ ...draft([side('1', 100), side('2', 100)]), entryDate: '' })).toBe(
-      '日付を入力してください',
+      '日付を入れてください',
     )
     expect(draftProblem(draft([side('1', 100), side(null, 100)]))).toBe(
       '貸方の科目を選んでください',
     )
-    expect(draftProblem(draft([side('1', 100), side('2', 0)]))).toBe('貸方の金額を入力してください')
+    expect(draftProblem(draft([side('1', 100), side('2', 0)]))).toBe('貸方の金額を入れてください')
     expect(draftProblem(draft([side('1', 1100), side('2', 100)], [none, side('3', null)]))).toBe(
-      '2行目の貸方の金額を入力してください',
+      '2行目の貸方の金額を入れてください',
     )
     expect(draftProblem(draft([side('1', 3000), side('2', 1000)]))).toBe(
       '借方と貸方が2,000円合っていません',
@@ -166,7 +166,9 @@ describe('飲食料品の税率が変わる日', () => {
       { id: 1, name: '仕入高' },
       { id: 2, name: '新聞図書費' },
     ],
+    subAccounts: [],
     taxCategories: [category(10, 10), category(8, 8), category(1, 1)],
+    retired: NOTHING_RETIRED,
   } as unknown as Masters
   const taxed = (account: string, taxCategoryId: number, taxAmount: number | null = 7) => ({
     ...side(account, 100),
@@ -209,7 +211,12 @@ describe('飲食料品の税率が変わる日', () => {
 })
 
 describe('取り込んだ仕訳に、過去の仕訳を写す', () => {
-  const masters = { accounts: [], taxCategories: [] } as unknown as Masters
+  const masters = {
+    accounts: [],
+    subAccounts: [],
+    taxCategories: [],
+    retired: NOTHING_RETIRED,
+  } as unknown as Masters
   // 普通預金（10）から 46,200 円出た明細。相手の科目はまだ仮のもの（99）。
   const imported = draftOf(
     entry([

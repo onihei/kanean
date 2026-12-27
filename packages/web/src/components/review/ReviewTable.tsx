@@ -1,3 +1,4 @@
+import { splitAccountLabel, wideKana } from '@kanean/shared'
 import { useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import type { DraftSuggestion, DraftView, LinkedService } from '../../api.js'
@@ -89,17 +90,20 @@ export function ReviewTable({
   const checkable = waiting.filter((d) => !d.suggestion)
   const all = checkable.length > 0 && checkable.every((d) => checked.has(d.id))
   const engaged = useSweep(box, review)
-  /** 「元に戻す」を押した行。確認待ちに戻ったら、焦点をその行に置き直す。 */
-  const back = useRef<DraftView | null>(null)
+  // 「元に戻す」や ⌘Z で戻した行が確認待ちに戻ったら、焦点をその行に置く。続けて直せる。
   useEffect(() => {
+    const undone = review.undone.current
     const row =
-      back.current &&
-      waiting.find(
-        (d) => d.id === back.current?.id || (d.rawId !== null && d.rawId === back.current?.rawId),
-      )
+      undone &&
+      waiting.find((d) => d.id === undone.id || (d.rawId !== null && d.rawId === undone.rawId))
     if (!row) return
-    back.current = null
-    if (document.activeElement === document.body) focusRow(box.current, row.id, 'account')
+    review.undone.current = null
+    // 絞り込みで隠れていた行が、検索欄に打っている途中で現れることがある。打っている欄からは焦点を奪わない。
+    const at = document.activeElement
+    const elsewhere =
+      at !== null && !box.current?.contains(at) && at.matches('input, select, textarea')
+    if (!elsewhere && !document.querySelector('dialog[open]'))
+      focusRow(box.current, row.id, 'account')
   })
 
   /** 片づけたら、次の行の同じ場所へ進む。下に残っていなければ、上の行へ戻る。 */
@@ -179,10 +183,6 @@ export function ReviewTable({
             const error = review.errors.get(d.id)
             const settled = review.done.get(d.id)
             if (settled) {
-              const undo = () => {
-                back.current = d
-                void review.undoRow(d)
-              }
               return (
                 <DoneRow
                   key={d.id}
@@ -191,7 +191,7 @@ export function ReviewTable({
                   service={service}
                   from={oneAccount ? '' : service?.name}
                   year={year}
-                  onUndo={undo}
+                  onUndo={() => void review.undoRow(d)}
                 />
               )
             }
@@ -283,7 +283,8 @@ export function ReviewTable({
                     className={state === 'ready' ? 'btn btn-sm accept strong' : 'btn btn-sm accept'}
                     disabled={state === 'choose'}
                     aria-label={`${nameOf(d)}を${acceptLabel(d.suggestion)}`}
-                    onClick={() => act(d, 'button')}
+                    // キーで押したときは、次の行の科目の欄へ進む（候補の行を1つ通っても、科目を選ぶ流れに戻れる）。
+                    onClick={(e) => act(d, e.detail === 0 ? 'account' : 'button')}
                   >
                     {acceptLabel(d.suggestion)}
                   </button>
@@ -359,7 +360,7 @@ function slideUp(box: HTMLElement | null, remove: () => void): void {
 const nameOf = (d: DraftView): string =>
   `${monthDay(d.entryDate)} ${d.description || '摘要のない仕訳'}`
 
-/** 明細から来た仕訳なら、明細に載っている額（源泉を引かれた売上では、売上の額と違う）。1行目が明細の口座。 */
+/** 明細から来た仕訳なら、明細に載っている額（源泉徴収された売上では、売上の額と違う）。1行目が明細の口座。 */
 const amountOf = (d: DraftView): number =>
   d.rawId !== null && d.lines[0]
     ? d.lines[0].amount
@@ -381,7 +382,7 @@ function MovementCells({
 }) {
   const flow = flowOf(d)
   const imported = d.rawId !== null && d.source !== 'transfer'
-  const text = d.description || '（摘要なし）'
+  const text = wideKana(d.description ?? '') || '（摘要なし）'
   return (
     <>
       <td className="sub">
@@ -392,16 +393,11 @@ function MovementCells({
       </td>
       <td>
         {onOpen ? (
-          <button
-            type="button"
-            className="plain ellipsis"
-            title={d.description ?? undefined}
-            onClick={onOpen}
-          >
+          <button type="button" className="plain ellipsis" title={text} onClick={onOpen}>
             {text}
           </button>
         ) : (
-          <div className="ellipsis" title={d.description ?? undefined}>
+          <div className="ellipsis" title={text}>
             {text}
           </div>
         )}
@@ -472,7 +468,7 @@ function DoneRow({
 /** ボタンに書く、押すとどうなるか。 */
 function acceptLabel(s: DraftSuggestion | null): string {
   if (s?.kind === 'recorded') return '載せない'
-  if (s?.kind === 'split' && !s.ready) return '分ける'
+  if (s?.kind === 'split' && !s.ready) return s.reason === 'withheld' ? '確かめる' : '分ける'
   return '確定'
 }
 
@@ -501,7 +497,7 @@ function menuOf(
     items.push({ label: '候補を使わず科目を選ぶ', icon: 'undo', onSelect: () => review.dismiss(d) })
   if (inlineLines(d) && flowOf(d) === 'in')
     items.push({
-      label: '源泉を引かれた売上として入れる',
+      label: '源泉徴収された売上として入れる',
       icon: 'percent',
       onSelect: () => onSplit(d, 'withheld'),
     })
@@ -631,7 +627,7 @@ function describe(
       return {
         icon: 'swap',
         title: '口座間の振替',
-        detail: `${s.label.split('/').at(-1)}の${flow === 'in' ? '出金' : '入金'}とまとめる`,
+        detail: `${splitAccountLabel(s.label).at(-1)}の${flow === 'in' ? '出金' : '入金'}とまとめる`,
       }
     case 'recorded':
       return { icon: 'copy', title: '帳簿にある取引と重複', detail: s.label }
@@ -666,7 +662,7 @@ function describe(
       }
       return {
         icon: 'percent',
-        title: '源泉を引かれた売上',
+        title: '源泉徴収された売上',
         note: s.ready
           ? `${yenText(s.lines.reduce((sum, l) => (l.side === 'credit' ? sum + l.amount : sum), 0))}円`
           : undefined,
@@ -680,7 +676,7 @@ function describe(
               .join('　')
           : payer
             ? `${payer}の売上の額を確かめてください`
-            : '売上の額と支払者を確かめてください',
+            : '売上の額と取引先を確かめてください',
       }
     }
   }

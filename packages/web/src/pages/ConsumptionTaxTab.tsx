@@ -36,7 +36,7 @@ export function ConsumptionTaxTab() {
   const sales = useQuery('taxSales', null, api.taxSales)
   return (
     <ScreenPage
-      lead={`${year.year}年分の消費税と地方消費税　税理士に確認するまでは参考の計算です`}
+      lead={`${year.year}年分の消費税と地方消費税。税理士に確認するまでは、参考の数字です。`}
       tabs={
         <Tabs
           label="表示"
@@ -78,7 +78,9 @@ export function ConsumptionTaxTab() {
                   ) : (
                     !r.methodProblem && <NotCalculated r={r} />
                   )}
-                  {r.calc && r.calc.categories.length > 1 && <Categories calc={r.calc} />}
+                  {r.calc?.method === 'simplified' && r.calc.categories.length > 1 && (
+                    <Categories calc={r.calc} />
+                  )}
                   {sales.data && sales.data.rows.length > 0 && <SalesByTax sales={sales.data} />}
                 </div>
                 <Conditions r={r} />
@@ -142,12 +144,12 @@ function TaxTable({ r, calc }: { r: ConsumptionTaxReturn; calc: Calc }) {
   const deemed = (v: ByTaxRate) => v.total - v.food
   const percent =
     deemed(calc.creditBase) > 0
-      ? Math.round((deemed(calc.purchaseCredit) / deemed(calc.creditBase)) * 1000) / 10
-      : 0
+      ? `${Math.round((deemed(calc.purchaseCredit) / deemed(calc.creditBase)) * 1000) / 10}%`
+      : '—'
   const share =
     calc.taxableSales.food !== 0
-      ? `1%は全額、ほかは${percent}%`
-      : `${calc.method === 'simplified' ? 'みなし仕入率' : METHOD[calc.method]} ${percent}%`
+      ? `1%は全額、ほかは${percent}`
+      : `${calc.method === 'simplified' ? 'みなし仕入率' : METHOD[calc.method]} ${percent}`
   const optional = (row: Row): Row[] =>
     (typeof row.amounts === 'number' ? row.amounts : row.amounts.total) === 0 ? [] : [row]
   const rows: Row[] = [
@@ -370,7 +372,8 @@ function Methods({
   const choices = [
     {
       on: false,
-      name: taxMethod === 'simplified' ? METHOD.simplified : '使わない（一般課税）',
+      name:
+        taxMethod === 'simplified' ? METHOD.simplified : '一般課税（このアプリでは計算できません）',
       payable: payableOf('simplified'),
       refused: null,
     },

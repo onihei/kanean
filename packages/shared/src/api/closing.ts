@@ -191,6 +191,8 @@ export interface StockItem {
 
 export interface StockState {
   items: StockItem[]
+  /** 棚卸の仕訳を入れたあとで期首の在庫が変わっていれば、仕訳に入っている期首の額。入れ直しが要る。 */
+  outdated: { bookedOpening: Yen } | null
   /** この年度の仕入高。 */
   purchases: Yen
   /** 家で使った商品を売上に入れた額（家事消費等）。 */
@@ -243,6 +245,22 @@ export interface UnbalancedAccount {
   gaps: number
 }
 
+/** 明細が年末まで届いていない口座。 */
+export interface ShortStatement {
+  label: string
+  /** 最後の明細の日付。 */
+  lastDate: string
+}
+
+/** 9〜11月に毎月あって、12月に無い経費。 */
+export interface MissingPayment {
+  accountId: number
+  /** 「地代家賃（山田不動産）」。 */
+  name: string
+  /** 11月の額。 */
+  amount: Yen
+}
+
 /** 残高がふつうと逆の側に立っている（マイナスの）科目。 */
 export interface OddBalance {
   accountId: number
@@ -276,7 +294,9 @@ export interface ClosingStatus {
     suspense: { accountId: number; amount: Yen } | null
   }
   /** 明細の残高と比べた口座の数と、合わなかった口座。 */
-  balances: { checked: number; unbalanced: UnbalancedAccount[] }
+  balances: { checked: number; unbalanced: UnbalancedAccount[]; short: ShortStatement[] }
+  /** 年が明けても見当たらない、毎月の支払い。 */
+  missingPayments: MissingPayment[]
   /** 残高がマイナスになっている科目。 */
   oddBalances: OddBalance[]
   /** 売掛金の残高が、入金待ちの請求書と合わない取引先。 */

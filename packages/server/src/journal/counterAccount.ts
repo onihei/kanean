@@ -85,27 +85,25 @@ export function counterGuesser(
   accountRef: string,
   options: GuessOptions = {},
 ): Guesser {
+  const inUse = accountsInUse(db)
   const ruleFor = firstRule(
     db
       .select()
       .from(autoJournalRules)
       .where(eq(autoJournalRules.isActive, true))
       .orderBy(asc(autoJournalRules.priority), asc(autoJournalRules.id))
-      .all(),
+      .all()
+      .filter((r) => inUse(r.resultAccountId, r.resultSubAccountId)),
   )
-  const history: HistoryLike[] = db
-    .select()
-    .from(mappingHistory)
-    .where(eq(mappingHistory.sourceType, sourceType))
-    .all()
-  const former = new Map(
+  const learned = (from: string) =>
     db
       .select()
       .from(mappingHistory)
-      .where(eq(mappingHistory.sourceType, FORMER_JOURNAL))
+      .where(eq(mappingHistory.sourceType, from))
       .all()
-      .map((h) => [h.pattern, h]),
-  )
+      .filter((h) => inUse(h.accountId, h.subAccountId))
+  const history: HistoryLike[] = learned(sourceType)
+  const former = new Map(learned(FORMER_JOURNAL).map((h) => [h.pattern, h]))
   const kind = kindOfAccount(db, sourceType, accountRef)
   const interestDates = new Set(options.interestDates)
   for (const { d } of db
@@ -145,7 +143,7 @@ export function counterGuesser(
     rest: Omit<CounterGuess, 'accountId' | 'subAccountId' | 'taxCategoryId'>,
   ): CounterGuess | null => {
     const accountId = findAccountIdByName(db, name)
-    return accountId == null
+    return accountId == null || !inUse(accountId, null)
       ? null
       : { accountId, subAccountId: null, taxCategoryId: null, ...rest }
   }
@@ -259,6 +257,23 @@ export function counterGuesser(
       })
     )
   }
+}
+
+/** 使っている科目（と補助科目）か。使わないことにした科目は、覚えていても推測に使わない。 */
+function accountsInUse(db: DataDb): (accountId: number, subAccountId: number | null) => boolean {
+  const idsOf = (rows: { id: number }[]) => new Set(rows.map((r) => r.id))
+  const retired = idsOf(
+    db.select({ id: accounts.id }).from(accounts).where(eq(accounts.isActive, false)).all(),
+  )
+  const retiredSubs = idsOf(
+    db
+      .select({ id: subAccounts.id })
+      .from(subAccounts)
+      .where(eq(subAccounts.isActive, false))
+      .all(),
+  )
+  return (accountId, subAccountId) =>
+    !retired.has(accountId) && (subAccountId === null || !retiredSubs.has(subAccountId))
 }
 
 /** その日を含む年度の期首に、この科目の残高があるか。 */

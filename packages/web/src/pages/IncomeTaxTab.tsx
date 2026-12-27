@@ -4,6 +4,7 @@ import { api, type IncomeTaxReturn } from '../api.js'
 import { FormPreview } from '../components/FormPreview.js'
 import { BookedAmount, Deductions } from '../components/tax/Deductions.js'
 import { Incomes, LossNotice } from '../components/tax/Incomes.js'
+import { UnbookedNote } from '../components/tax/UnbookedNote.js'
 import { Withheld } from '../components/tax/Withheld.js'
 import { incomeTaxBlanks } from '../lib/blanks.js'
 import { deadlineText } from '../lib/date.js'
@@ -26,7 +27,7 @@ export function IncomeTaxTab() {
   const blue = useQuery('blueDeduction', null, api.blueDeduction).data?.filingType !== 'white'
   return (
     <ScreenPage
-      lead={`${year.year}年分の所得税　事業と給与の所得から計算します。税理士に確認するまでは参考にとどめてください`}
+      lead={`${year.year}年分の所得税を、事業と給与の所得から計算します。税理士に確認するまでは、参考の数字です。`}
       tabs={
         <Tabs
           label="表示"
@@ -240,7 +241,7 @@ function TaxPanel({ report: r }: { report: IncomeTaxReturn }) {
     ),
   ].filter(Boolean)
   return (
-    <aside className="sticky-side">
+    <aside className="sticky-side on-paper">
       <Panel title="税額の計算" flush>
         <ul className="amounts">
           {rows
@@ -259,6 +260,7 @@ function TaxPanel({ report: r }: { report: IncomeTaxReturn }) {
         </div>
         {notes.length > 0 && <div className="panel-note small">{notes}</div>}
       </Panel>
+      <UnbookedNote />
     </aside>
   )
 }

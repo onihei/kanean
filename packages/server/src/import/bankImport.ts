@@ -335,10 +335,7 @@ export function bankImport(
     }
   })
 
-  // 取込0件（全件重複/期間外）なら空バッチを残さない（取込履歴のノイズ防止）。raws は未挿入なので安全に削除できる。
-  if (summary.acceptedRows === 0) {
-    db.delete(importBatches).where(eq(importBatches.id, batch.id)).run()
-  }
-
+  // 新しい明細が無くても、バッチは残す。その日まで取り込んだことが分かり、明細が年末まで届いているかなどを見分けられる
+  // （取り込みの一覧には、明細の入ったものだけを出す）。
   return summary
 }

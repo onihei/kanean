@@ -15,7 +15,7 @@ export async function issueDocument(db: DataDb, bookId: string, id: number): Pro
   if (doc.status !== 'draft') throw new Error('下書きの書類だけを発行できます')
   const { problems } = checkDocument(db, doc, id)
   if (problems.length > 0) throw new Error(problems[0].text)
-  const bytes = Buffer.from(await renderDocument(db, doc))
+  const bytes = Buffer.from(await renderDocument(db, bookId, doc))
   db.transaction(() => {
     if (doc.docType === 'invoice') issueInvoice(db, id)
     else setDocumentStatus(db, [id], 'issued')

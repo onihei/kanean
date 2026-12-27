@@ -125,10 +125,7 @@ function guard(contents: WebContents): void {
 /** メニューから、いまの窓を操作する。 */
 export function windowActions(
   current: () => BrowserWindow | null,
-  {
-    printPreview,
-    showDataFolder,
-  }: { printPreview: (win: BrowserWindow) => void; showDataFolder: () => void },
+  { showDataFolder }: { showDataFolder: () => void },
 ): MenuActions {
   const withWindow = (work: (win: BrowserWindow) => void) => {
     const win = current()
@@ -137,20 +134,22 @@ export function windowActions(
     win.focus()
     work(win)
   }
+  const press = (key: string) =>
+    withWindow(
+      (win) =>
+        void win.webContents.executeJavaScript(
+          `(document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: '${key}', metaKey: true, bubbles: true, cancelable: true }))`,
+        ),
+    )
   return {
     open: (hash) => withWindow((win) => openScreen(win, hash)),
-    press: (key) =>
-      withWindow(
-        (win) =>
-          void win.webContents.executeJavaScript(
-            `(document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: '${key}', metaKey: true, bubbles: true, cancelable: true }))`,
-          ),
-      ),
+    press,
     print: () => {
       const win = BrowserWindow.getFocusedWindow()
       // 証憑や仕上がりの窓は、いま見えているものがそのまま刷るもの。
       if (win && win !== current()) win.webContents.print()
-      else withWindow(printPreview)
+      // 何を刷るかは画面が決める（仕訳帳は絞り込んだ全部の行、請求書は紙面）。
+      else press('p')
     },
     back: () =>
       withWindow((win) => void leaveThen(win, () => win.webContents.navigationHistory.goBack())),

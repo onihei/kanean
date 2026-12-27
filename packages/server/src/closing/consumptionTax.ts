@@ -44,20 +44,21 @@ export function consumptionAccrualState(
   fiscalYearId: number,
 ): ClosingEntriesState | null {
   const entries = plan(db, fiscalYearId)
-  return (
-    entries &&
-    closingEntriesState(
-      entries,
-      bookedClosingEntries(db, fiscalYearId, 'consumption_tax'),
-      debitTo(requireAccountIdByName(db, EXPENSE)),
-    )
-  )
+  const booked = bookedClosingEntries(db, fiscalYearId, 'consumption_tax')
+  // 計上したあとで免税や一般課税に変えたら、入っている仕訳を取り消すように知らせる。
+  if (entries === null && booked.length === 0) return null
+  return closingEntriesState(entries ?? [], booked, debitTo(requireAccountIdByName(db, EXPENSE)))
 }
 
-/** 未払計上の仕訳を入れる（accrue=false で取り消す）。 */
+/** 未払計上の仕訳を入れる（accrue=false で取り消す）。納める額が無くなっていれば、入っている仕訳を消す。 */
 export function postConsumptionAccrual(db: DataDb, fiscalYearId: number, accrue: boolean): void {
   const entries = accrue ? (plan(db, fiscalYearId) ?? []) : []
-  if (accrue && entries.length === 0) throw new Error('未払に計上する消費税がありません')
+  if (
+    accrue &&
+    entries.length === 0 &&
+    bookedClosingEntries(db, fiscalYearId, 'consumption_tax').length === 0
+  )
+    throw new Error('未払に計上する消費税がありません')
   const fiscalYear = requireFiscalYear(db, fiscalYearId)
   db.transaction((tx) => replaceClosingEntries(tx, fiscalYear, 'consumption_tax', entries))
 }

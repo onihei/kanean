@@ -206,7 +206,7 @@ export function RuleDialog({
             <Combo
               value={account && accountKey(account)}
               {...accounts[form.direction === 'in' ? 'in' : 'out']}
-              placeholder="科目を選ぶ"
+              placeholder="名前・読み・ローマ字で探せます"
               onChange={(key) => {
                 const ref =
                   key === null ? { accountId: null, subAccountId: null } : parseAccountKey(key)
@@ -223,7 +223,7 @@ export function RuleDialog({
               date={todayIso()}
               account={account}
               value={form.resultTaxCategoryId}
-              emptyLabel={usualTax ? `科目のふつうの税区分（${usualTax}）` : '科目のふつうの税区分'}
+              emptyLabel={usualTax ? `ふだんの税区分（${usualTax}）` : 'ふだんの税区分'}
               onChange={(resultTaxCategoryId) => patch({ resultTaxCategoryId })}
             />
           </Field>

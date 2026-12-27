@@ -39,9 +39,10 @@ const invoice = (documentId: number, dueDate: string | null, amount = 1000) =>
     amount,
   }) as HomeSummary['receivables'][number]
 const filing = (
-  over: { incomeFiled?: boolean; consumption?: boolean | null } = {},
+  over: { incomeFiled?: boolean; consumption?: boolean | null; closed?: boolean } = {},
 ): HomeSummary['todo']['filings'][number] => ({
   year: 2026,
+  closed: over.closed ?? false,
   incomeTax: { due: '2027-03-15', filed: over.incomeFiled ?? false, difference: null },
   consumption:
     over.consumption === null
@@ -196,6 +197,18 @@ describe('やること', () => {
     })
     expect(only(filing(), '2027-03-16')).toMatchObject({
       urgent: true,
+      route: { tab: 'filing', year: 2026 },
+    })
+  })
+
+  it('もう締めた年度の申告は、決まった額も書いて、申告の画面へ進める', () => {
+    const f = filing({ closed: true })
+    f.incomeTax.amount = 764_400 as never
+    f.consumption!.amount = -5_000 as never
+    expect(todoItems(home({ today: '2027-01-10', todo: { filings: [f] } }))[0]).toMatchObject({
+      title: '2026年分の確定申告',
+      detail:
+        '所得税 764,400円は2027年3月15日（月）まで・消費税 5,000円（戻る額）は2027年3月31日（水）まで',
       route: { tab: 'filing', year: 2026 },
     })
   })

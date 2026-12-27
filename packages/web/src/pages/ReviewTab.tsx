@@ -25,7 +25,7 @@ import { useWorkspace } from '../lib/workspace.js'
 import { formatHash, navigate } from '../nav/route.js'
 import { Icon } from '../ui/Icon.js'
 import { Combo } from '../ui/inputs.js'
-import { Empty, Loaded, Page, Pager, Seg } from '../ui/layout.js'
+import { Callout, Empty, Loaded, Page, Pager, Seg } from '../ui/layout.js'
 import { Dialog, toast } from '../ui/overlay.js'
 
 const PAGE_SIZE = 100
@@ -64,10 +64,13 @@ export function ReviewTab({ serviceId }: { serviceId?: number }) {
       title="取込と確認"
       lead="確定するまでは、帳簿や申告書の集計に入りません。"
       actions={
-        <button type="button" className="btn" onClick={() => setAdding({})}>
-          <Icon name="plus" />
-          口座・カードを追加
-        </button>
+        // まだ1つも無いうちは、真ん中の大きなボタンだけにする。
+        services.data?.length !== 0 && (
+          <button type="button" className="btn" onClick={() => setAdding({})}>
+            <Icon name="plus" />
+            口座・カードを追加
+          </button>
+        )
       }
     >
       <Loaded query={services}>
@@ -190,6 +193,16 @@ function ReviewList({
   useEffect(() => latest.current(), [serviceId])
   useUndoKey(review.undoLast)
 
+  /** 全部を確定したあとにすること。残高の載った明細があれば、帳簿と合っているかを見る。 */
+  const after = services.some((s) => s.kind === 'bank' && s.lastTxnDate) ? (
+    <a className="btn" href={formatHash({ tab: 'reconcile' })}>
+      残高を確かめる
+    </a>
+  ) : (
+    <a className="btn" href={formatHash({ tab: 'journal' })}>
+      仕訳帳を見る
+    </a>
+  )
   if (inService.length === 0) {
     const service = services.find((s) => s.subAccountId === serviceId)
     if (service && !service.lastTxnDate) {
@@ -206,15 +219,13 @@ function ReviewList({
         icon="ok"
         title={service ? `${service.name}の確認待ちはありません` : '確認待ちの仕訳はありません'}
       >
-        <a className="btn" href={formatHash({ tab: 'journal' })}>
-          仕訳帳を見る
-        </a>
+        {after}
       </Empty>
     )
   }
   return (
     <>
-      <div className="toolbar review-bar">
+      <div className={picked.length > 0 ? 'toolbar review-bar picking' : 'toolbar review-bar'}>
         {picked.length > 0 ? (
           <Selection drafts={picked} review={review} onClear={() => setChecked(new Set())} />
         ) : (
@@ -312,6 +323,11 @@ function ReviewList({
           <div className="list-foot">
             <Pager offset={start} limit={PAGE_SIZE} total={shown.length} onMove={setOffset} />
           </div>
+          {!inService.some(waiting) && (
+            <Callout kind="ok" actions={after}>
+              確認待ちは、これで全部です。
+            </Callout>
+          )}
         </>
       )}
       {ruleFrom && <RuleDialog initial={ruleFor(ruleFrom)} onClose={() => setRuleFrom(null)} />}
@@ -414,9 +430,7 @@ function Selection({
         選択を外す
       </button>
       <span className="spacer" />
-      {undecided > 0 && (
-        <span className="sub small">科目が決まっていない仕訳が{undecided}件あります</span>
-      )}
+      {undecided > 0 && <span className="sub small nowrap">科目が未定の仕訳 {undecided}件</span>}
       <button
         type="button"
         className="btn btn-primary"

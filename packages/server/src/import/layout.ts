@@ -108,7 +108,7 @@ export function locate(
 /** 見出しが見つからない。違う銀行・カードのファイルを渡されたときに起きる。 */
 export const noHeader = (names: readonly string[]): LayoutError =>
   new LayoutError(
-    `この口座の明細にあるはずの見出し（${names.join('・')}）が、この CSV にはありません。別の銀行・カードのファイルでないか確かめてください`,
+    `別の銀行・カードの明細かもしれません。この口座の明細にある列（${names.join('・')}）が見つかりません`,
   )
 
 /** セルの文字。「-」だけのセルは空とみなす。 */

@@ -8,11 +8,13 @@ import { HistoryDialog } from '../components/HistoryDialog.js'
 import { JournalTable } from '../components/JournalTable.js'
 import { MonthPicker } from '../components/MonthPicker.js'
 import { NoEntries } from '../components/NoEntries.js'
+import { useDraftNote } from '../components/report.js'
 import { TaxCategorySelect } from '../components/TaxCategorySelect.js'
 import { undoEdits } from '../components/undo.js'
 import { yenText } from '../lib/format.js'
 import {
   ALL_ENTRIES,
+  describeView,
   fixedElsewhere,
   toFilter,
   useJournalView,
@@ -45,7 +47,8 @@ const DETAIL_KEYS = [
 export function JournalTab() {
   const { year, book, readOnly } = useWorkspace()
   // 選び始めてから読むと、部門のボタンだけがあとから出てくる。
-  const { departments } = useMasters()
+  const masters = useMasters()
+  const { departments } = masters
   const [view, setView] = useJournalView()
   const [openId, setOpenId] = useState<number | null>(null)
   const [history, setHistory] = useState(false)
@@ -57,6 +60,15 @@ export function JournalTab() {
   const query = useQuery('journal', { ...filter, offset: view.offset }, () =>
     api.entries({ ...filter, offset: view.offset, limit: PAGE_SIZE }),
   )
+  /** 探しているものが、まだ確認待ちにあるとき、その件数。 */
+  const missed = narrowed && view.status === 'confirmed' && query.data?.total === 0
+  const waiting =
+    useQuery('journal/waiting', missed ? filter : null, () =>
+      missed
+        ? api.entries({ ...filter, status: 'draft', limit: 1 }).then((p) => p.total)
+        : Promise.resolve(0),
+    ).data ?? 0
+  const unconfirmed = useDraftNote()
 
   /** 条件を変えたら1ページ目に戻す。見えなくなった仕訳を、選んだままにしない。 */
   const patch = (p: Partial<JournalView>) => {
@@ -70,17 +82,22 @@ export function JournalTab() {
 
   /** 紙の仕訳帳は、日付の古い順に全件を並べる。 */
   const print = async () => {
-    const { entries } = await api.entries({ ...filter, order: 'asc' })
+    const { entries, amountTotal } = await api.entries({ ...filter, order: 'asc' })
     const notes = [
       periodLabel({ month: view.month, upTo: false }, year.year),
-      view.status !== 'confirmed' && STATUS_LABELS[view.status],
-      (active > 0 || view.q) && `条件に合う${entries.length}件`,
       '（単位: 円）',
+      view.status !== 'confirmed' && STATUS_LABELS[view.status],
+      ...describeView(view, masters),
     ]
     await printPaper(
       <>
-        <PaperHead title="仕訳帳" book={book.name} caption={notes.filter(Boolean).join('　')} />
-        <JournalTable entries={entries} showStatus={view.status === 'all'} />
+        <PaperHead
+          title="仕訳帳"
+          book={book.name}
+          caption={notes.filter(Boolean).join('　')}
+          note={view.status === 'confirmed' ? unconfirmed : null}
+        />
+        <JournalTable entries={entries} showStatus={view.status === 'all'} total={amountTotal} />
       </>,
     )
   }
@@ -96,7 +113,10 @@ export function JournalTab() {
           />
           <PrintButton onPrint={print} />
           {!readOnly && (
-            <a className="btn btn-primary" href={formatHash({ tab: 'entry' })}>
+            <a
+              className={query.data?.total === 0 && !narrowed ? 'btn' : 'btn btn-primary'}
+              href={formatHash({ tab: 'entry' })}
+            >
               <Icon name="plus" />
               仕訳を入力
             </a>
@@ -129,7 +149,7 @@ export function JournalTab() {
         >
           <Icon name="filter" />
           絞り込み
-          {active > 0 && <span className="count">{active}</span>}
+          {active > 0 && <span className="count corner">{active}</span>}
         </button>
         <span className="spacer" />
         {!readOnly && !view.selecting && (
@@ -149,7 +169,7 @@ export function JournalTab() {
           className="btn btn-ghost"
           onClick={() => patch({ order: view.order === 'asc' ? 'desc' : 'asc' })}
         >
-          <Icon name={view.order === 'asc' ? 'up' : 'down'} size={13} />
+          <Icon name={view.order === 'asc' ? 'oldest' : 'newest'} size={13} />
           {view.order === 'asc' ? '古い順' : '新しい順'}
         </button>
       </div>
@@ -170,21 +190,35 @@ export function JournalTab() {
             </div>
             {page.entries.length === 0 ? (
               narrowed ? (
-                <Empty title="条件に合う仕訳はありません">
-                  <button
-                    type="button"
-                    className="btn"
-                    onClick={() =>
-                      patch({
-                        ...ALL_ENTRIES,
-                        status: view.status,
-                        order: view.order,
-                        selecting: view.selecting,
-                      })
-                    }
-                  >
-                    条件をすべて外す
-                  </button>
+                <Empty
+                  title={waiting > 0 ? '確定した仕訳にはありません' : '条件に合う仕訳はありません'}
+                >
+                  {waiting > 0 && <p>確認待ちに{waiting.toLocaleString()}件あります。</p>}
+                  <span className="row">
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() =>
+                        patch({
+                          ...ALL_ENTRIES,
+                          status: view.status,
+                          order: view.order,
+                          selecting: view.selecting,
+                        })
+                      }
+                    >
+                      条件をすべて外す
+                    </button>
+                    {waiting > 0 && (
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        onClick={() => patch({ status: 'draft' })}
+                      >
+                        確認待ちを見る
+                      </button>
+                    )}
+                  </span>
                 </Empty>
               ) : view.status === 'draft' ? (
                 <Empty icon="ok" title="確認待ちの仕訳はありません" />
@@ -314,6 +348,14 @@ function Picked({
         type="button"
         className="btn"
         disabled={entries.length === 0}
+        onClick={() => setEditing('tax')}
+      >
+        税区分を変える
+      </button>
+      <button
+        type="button"
+        className="btn"
+        disabled={entries.length === 0}
         onClick={() => setEditing('counterparty')}
       >
         取引先を付ける
@@ -382,6 +424,8 @@ function DetailFilter({
       </Field>
       <Field label="税区分" style={{ width: 170 }}>
         <TaxCategorySelect
+          usedOnly
+          className={view.taxCategoryId === null ? 'unset' : undefined}
           emptyLabel="すべて"
           date={year.endDate}
           value={view.taxCategoryId}

@@ -29,7 +29,10 @@ import { attempt, toast } from '../ui/overlay.js'
 export function ProrationTab() {
   const query = useQuery('proration', null, api.proration)
   return (
-    <ScreenPage lead="家賃・電気代・電話代など、家事と兼ねている経費のうち、事業で使った分だけを経費に残します">
+    <ScreenPage
+      paperTitle="家事按分（事業で使う割合）"
+      lead="家賃・電気代・電話代など、家事と兼ねている経費のうち、事業で使った分だけを経費に残します。"
+    >
       <Loaded query={query}>{(setup) => <Proration setup={setup} />}</Loaded>
     </ScreenPage>
   )
@@ -133,25 +136,30 @@ function Proration({ setup: { settings, state, candidates, prior } }: { setup: P
                 <Fragment key={s.id}>
                   <tr>
                     <td title={nameOf(s)}>
-                      {hasPayees(s) ? (
-                        <button
-                          type="button"
-                          className="twist"
-                          aria-expanded={isOpen(s)}
-                          aria-label={`${nameOf(s)}の支払先`}
-                          onClick={() => toggle(s)}
+                      <span className="twist-name">
+                        {hasPayees(s) ? (
+                          <button
+                            type="button"
+                            className="twist"
+                            aria-expanded={isOpen(s)}
+                            aria-label={`${nameOf(s)}の支払先`}
+                            onClick={() => toggle(s)}
+                          >
+                            <Icon name="right" />
+                          </button>
+                        ) : (
+                          <span className="twist" />
+                        )}
+                        <a
+                          className="plain ellipsis"
+                          href={formatHash(ledgerRoute('proration', s))}
                         >
-                          <Icon name="right" />
-                        </button>
-                      ) : (
-                        <span className="twist" />
-                      )}
-                      <a className="plain" href={formatHash(ledgerRoute('proration', s))}>
-                        {nameOf(s)}
-                      </a>
-                      {hasPayees(s) && !isOpen(s) && (
-                        <span className="muted small"> 支払先{s.payees.length}件</span>
-                      )}
+                          {nameOf(s)}
+                        </a>
+                        {hasPayees(s) && !isOpen(s) && (
+                          <span className="muted small ellipsis">支払先{s.payees.length}件</span>
+                        )}
+                      </span>
                     </td>
                     <td className="num">
                       <Money v={s.expenseAmount} zero="0" />
@@ -467,7 +475,7 @@ function NoteInput({
   const { shown, edited, edit } = useDraft(value)
   return (
     <input
-      className="quiet-input"
+      className="note-input"
       aria-label={`${name}の割合の決め方`}
       placeholder={disabled ? '' : '例 仕事部屋16㎡ ÷ 自宅40㎡'}
       disabled={disabled}
@@ -533,12 +541,28 @@ function Booking({
   state: ProrationSetup['state']
 }) {
   const { readOnly, year } = useWorkspace()
-  if (upToDate)
+  const account = useMasters().accounts.find((a) => a.name === '事業主貸')
+  if (upToDate) {
     return (
-      <Callout kind="ok">
-        {year.year}年12月31日の仕訳で、家事分 {yen(amount)}を経費から除いてあります。
+      <Callout
+        kind="ok"
+        actions={
+          account && (
+            <a
+              className="btn btn-sm"
+              href={formatHash(
+                ledgerRoute('proration', { accountId: account.id, subAccountId: null }),
+              )}
+            >
+              仕訳を見る
+            </a>
+          )
+        }
+      >
+        {year.year}年12月31日の仕訳で、家事分の{yen(amount)}を経費から除いてあります。
       </Callout>
     )
+  }
   return (
     <Callout
       kind={bookedAmount === null ? 'info' : 'warn'}

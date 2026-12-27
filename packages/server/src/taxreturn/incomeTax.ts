@@ -23,6 +23,7 @@ import { getBusinessSettings } from '../masters/businessSettings.js'
 import { profitAndLoss } from '../reports/reports.js'
 import { changesFamily, familyOverlap } from './familyOverlap.js'
 import { personalPayments } from './personalPayments.js'
+import { taxProfile } from './profile.js'
 import { unmarkedWithholding, withheldTax } from './withheldTax.js'
 import { mergeCarriedLosses, parseSalaries, yearIncome } from './yearIncome.js'
 
@@ -71,6 +72,14 @@ const BOOKED_FIELDS: readonly string[] = [
 ] satisfies BookedInputKey[]
 const isBooked = (key: string): key is BookedInputKey => BOOKED_FIELDS.includes(key)
 
+/** 100円未満の付かない額と、その呼び名。端数があるのは、打ち間違いか、払ったときの手数料が混ざったとき。 */
+const HUNDREDS: Partial<Record<keyof TaxReturnInputsView, string>> = {
+  housingLoanCredit: '住宅ローン控除',
+  estimatedPrepaid: '予定納税',
+}
+const inUnit = (key: keyof TaxReturnInputsView, value: number): number =>
+  HUNDREDS[key] ? value - (value % 100) : value
+
 type InputsRow = typeof taxReturnInputs.$inferSelect
 
 function inputsRow(db: DataDb, fiscalYearId: number): InputsRow | undefined {
@@ -82,9 +91,23 @@ function inputsRow(db: DataDb, fiscalYearId: number): InputsRow | undefined {
 }
 
 function amountsOf(row: InputsRow | undefined): TaxReturnInputsView {
+  const saved = (key: (typeof AMOUNT_FIELDS)[number]) =>
+    row?.[key] == null ? (isBooked(key) ? null : 0) : inUnit(key, row[key])
   return Object.fromEntries(
-    AMOUNT_FIELDS.map((k) => [k, row?.[k] ?? (isBooked(k) ? null : 0)]),
+    AMOUNT_FIELDS.map((k) => [k, saved(k)]),
   ) as unknown as TaxReturnInputsView
+}
+
+const paidFor = (payments: IncomeTaxReturn['payments'], box: string): number =>
+  payments.reduce((sum, p) => (p.box === box ? sum + p.amount : sum), 0)
+
+/** 帳簿の予定納税に、100円未満の端数があるときの合計。決済手数料まで事業主貸に入れたときなどに起きる。 */
+export function unevenPrepaid({
+  inputs,
+  payments,
+}: Pick<IncomeTaxReturn, 'inputs' | 'payments'>): number | null {
+  const paid = paidFor(payments, 'estimatedPrepaid')
+  return inputs.estimatedPrepaid === null && inUnit('estimatedPrepaid', paid) !== paid ? paid : null
 }
 
 /** 計算に使う額。入力の無い項目には、帳簿の支払いの合計を入れる。社会保険料には、給与から引かれた分も足す。 */
@@ -96,12 +119,9 @@ export function usedAmounts({
   keyof TaxReturnInputsView,
   number
 > {
-  const paid = (box: string) =>
-    payments.reduce((sum, p) => (p.box === box ? sum + p.amount : sum), 0)
-  const amounts = Object.fromEntries(AMOUNT_FIELDS.map((k) => [k, inputs[k] ?? paid(k)])) as Record<
-    keyof TaxReturnInputsView,
-    number
-  >
+  const amounts = Object.fromEntries(
+    AMOUNT_FIELDS.map((k) => [k, inputs[k] ?? inUnit(k, paidFor(payments, k))]),
+  ) as Record<keyof TaxReturnInputsView, number>
   return { ...amounts, socialInsurance: amounts.socialInsurance + salary.socialInsurance }
 }
 
@@ -121,7 +141,12 @@ export function buildIncomeTaxReturn(db: DataDb, fiscalYearId: number): IncomeTa
     losses,
     afterLosses: incomeAfterLosses,
   } = yearIncome(db, fiscalYearId)
-  const businessRevenue = profitAndLoss(db, fiscalYearId).sales.total // 収入金額（売上）
+  // 第一表の「収入金額」。収支内訳書では、貸倒引当金の戻入も収入金額の合計④に入る。
+  const pl = profitAndLoss(db, fiscalYearId)
+  const businessRevenue = yen(
+    pl.sales.total +
+      (taxProfile(db, fiscalYearId).filingType === 'white' ? pl.otherIncome.total : 0),
+  )
 
   const row = inputsRow(db, fiscalYearId)
   const inputs = amountsOf(row)
@@ -241,6 +266,8 @@ export function upsertTaxReturnInputs(
     if (v === null && isBooked(k)) values[k] = null
     if (v == null) continue
     if (!isYen(v) || v < 0) throw new Error(`${k} は0以上の整数（円）で指定してください`)
+    if (inUnit(k, v) !== v)
+      throw new Error(`${HUNDREDS[k]}は100円単位の額です。入れた額を確かめてください`)
     values[k] = v
   }
 

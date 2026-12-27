@@ -51,6 +51,7 @@ export function importRows(router: DbRouter, bookId: string, args: ImportArgs): 
   let inserted = 0
   let skippedDup = 0
   let skippedOutOfPeriod = 0
+  const outsideYears = new Set<number>()
   const duplicates: SkippedDuplicate[] = []
   // パース失敗行を起点に、行単位の挿入失敗も同じ errors に積む（行番号で原因を辿れる）。
   const errors: ParseError[] = [...(args.parseErrors ?? [])]
@@ -59,6 +60,7 @@ export function importRows(router: DbRouter, bookId: string, args: ImportArgs): 
     // 会計期間ゲート: 範囲外（翌期等）は登録しない（ISO日付の辞書順比較で範囲判定）。
     if (row.txnDate < startDate || row.txnDate > endDate) {
       skippedOutOfPeriod++
+      outsideYears.add(Number(row.txnDate.slice(0, 4)))
       continue
     }
     try {
@@ -121,6 +123,7 @@ export function importRows(router: DbRouter, bookId: string, args: ImportArgs): 
     inserted,
     skippedDup,
     skippedOutOfPeriod,
+    outsideYears: [...outsideYears].sort((a, b) => a - b),
     duplicates,
     errorCount: errors.length,
     errors: errorSample,

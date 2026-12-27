@@ -5,6 +5,7 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { eq } from 'drizzle-orm'
 import { ulid } from 'ulid'
+import { forgetWatermarks } from '../acquisition/watermark.js'
 import { dataDir, tmpDir, bookDbPath, attachmentDir } from '../config.js'
 import { migrateBookDb, type DbRouter } from '../db/router.js'
 import { books } from '../db/control/schema.js'
@@ -66,7 +67,7 @@ export class ImportValidationError extends Error {
   }
 }
 
-const NOT_OURS = 'Kanean の「すべて書き出す」で作った zip ではありません'
+const NOT_OURS = 'Kanean の「この帳簿を書き出す」で作った zip ではありません'
 const broken = (what: string, cause?: unknown): ImportValidationError =>
   new ImportValidationError(`zip が壊れているので、取り込めません（${what}）`, cause)
 
@@ -394,6 +395,7 @@ export async function placeBook(
     register(router, targetBookId, outcome, name, now.toISOString())
 
     committed = true
+    forgetWatermarks(dataDir(), targetBookId)
     return {
       bookId: targetBookId,
       bookName: name,

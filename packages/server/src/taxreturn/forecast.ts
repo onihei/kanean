@@ -16,10 +16,13 @@ import {
   nextYearPrepayment,
   resolveDeductions,
 } from '@kanean/core'
+import { and, eq, max, notInArray } from 'drizzle-orm'
+import { journalEntries } from '../db/data/schema.js'
 import type { DataDb } from '../db/router.js'
 import { businessPeriod } from '../masters/businessSettings.js'
 import { GENERATED_SOURCES } from '../closing/entries.js'
 import { requireFiscalYear } from '../db/lookups.js'
+import { filedTaxes } from '../filing/filed.js'
 import { depreciationState } from '../fixedAssets/posting.js'
 import { prorationState } from '../proration/proration.js'
 import { profitAndLoss } from '../reports/reports.js'
@@ -44,8 +47,7 @@ import { buildConsumptionTaxReturn, collectTaxableSales } from './consumptionTax
 
 /** 予測 API 応答に含める免責（roadmap の「参考値・税理士サインオフ前」方針の吸収）。 */
 export const TAX_FORECAST_DISCLAIMER =
-  '本予測は確定済み仕訳の年換算による参考値です（住民税・個人事業税は概算）。' +
-  '実際の税額は税制改正・自治体の決定・業種等により異なります。申告・納税の判断は税理士に確認してください。'
+  '確定した仕訳から計算した、おおよその額です。税理士に確認するまでは、参考の数字です。'
 
 export interface TaxForecastOptions {
   /** what-if: 追加で使う経費（年額・非負円整数）。 */
@@ -78,6 +80,20 @@ function spanFrom(from: string, now: Date): Span {
 const annualize = (amount: Yen, { elapsed, months }: Span): Yen =>
   annualizeIncome(amount, elapsed, months)
 
+/** 確定した仕訳のある、最後の日。決算の仕訳は12月31日の日付で入るので除く。 */
+const lastEntryDate = (db: DataDb, fiscalYearId: number): string | null =>
+  db
+    .select({ date: max(journalEntries.entryDate) })
+    .from(journalEntries)
+    .where(
+      and(
+        eq(journalEntries.fiscalYearId, fiscalYearId),
+        eq(journalEntries.status, 'confirmed'),
+        notInArray(journalEntries.source, [...GENERATED_SOURCES]),
+      ),
+    )
+    .all()[0].date
+
 /** open 年度の年間税負担を予測する（＋任意の what-if）。年度が無ければ throw。 */
 export function buildTaxForecast(
   db: DataDb,
@@ -86,6 +102,8 @@ export function buildTaxForecast(
 ): TaxForecast {
   const fy = requireFiscalYear(db, fiscalYearId)
   const now = opts.now ?? new Date()
+  const last = lastEntryDate(db, fiscalYearId)
+  const filed = filedTaxes(db, fy)
   // 年の途中で開業した人は、開業した月から12月までに延ばす。消費税は、課税事業者になった月から。
   const { from: started } = businessPeriod(db, fy)
   const span = spanFrom(started, now)
@@ -234,15 +252,21 @@ export function buildTaxForecast(
     fiscalYearId,
     elapsedMonths: span.elapsed,
     months: span.months,
+    lastMonth: last === null ? null : Number(last.slice(5, 7)),
     actual: { businessIncome: actualReturn.businessIncome, sales: actualReturn.businessRevenue },
     projected,
     whatIf,
     prepaid: yen(withholding + actualReturn.estimatedPrepaid + interim),
     atFiling: {
-      incomeTax: { amount: incomeTaxDue, due: filingDeadline(actualReturn.year, 'income_tax') },
+      incomeTax: {
+        amount: incomeTaxDue,
+        due: filingDeadline(actualReturn.year, 'income_tax'),
+        filed: filed('income_tax'),
+      },
       consumption: {
         amount: consumptionDue,
         due: filingDeadline(actualReturn.year, 'consumption'),
+        filed: filed('consumption'),
       },
     },
     nextYearPrepayment: nextYearPrepayment(yen(projected.incomeTax - withholding)),
@@ -253,8 +277,8 @@ export function buildTaxForecast(
     consumptionNote: consumption.calc
       ? null
       : consumption.taxMethod === 'exempt'
-        ? '免税の設定です'
-        : '一般課税は計算できません',
+        ? '納めません（免税）'
+        : '計算できません（一般課税）',
     disclaimer: TAX_FORECAST_DISCLAIMER,
   }
 }

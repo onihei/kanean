@@ -67,7 +67,7 @@ function Items({ list, onOpen }: { list: readonly Item[]; onOpen: (item: Item) =
         unused={list.filter((i) => !i.isActive).length}
       />
       {shown.length === 0 ? (
-        <Empty icon="invoice" title="当てはまる品目はありません" />
+        <Empty icon="invoice" title="条件に合う品目はありません" />
       ) : (
         <div className="tbl-wrap sticky-head">
           <table className="tbl fixed">
@@ -120,7 +120,7 @@ function Items({ list, onOpen }: { list: readonly Item[]; onOpen: (item: Item) =
                       items={[
                         { label: '直す', icon: 'pen', onSelect: () => onOpen(i) },
                         {
-                          label: i.isActive ? 'この品目を使わない' : 'この品目を使う',
+                          label: i.isActive ? 'この品目を使わない' : 'この品目をまた使う',
                           onSelect: () =>
                             void setUsed(i.name, !i.isActive, (used) =>
                               api.setItemActive(i.id, used),
@@ -203,7 +203,7 @@ function ItemDialog({ item, onClose }: { item?: Item; onClose: () => void }) {
         <Field label="単位">
           <input
             value={form.unit ?? ''}
-            placeholder="時間・個・式"
+            placeholder="例 時間、個、式"
             onChange={(e) => patch({ unit: e.target.value })}
           />
         </Field>

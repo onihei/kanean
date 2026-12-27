@@ -12,7 +12,7 @@ import {
   statusLabel,
 } from '../../lib/documents.js'
 import { yen } from '../../lib/format.js'
-import { useMasters } from '../../lib/masters.js'
+import { findIn, useMasters } from '../../lib/masters.js'
 import { useQuery } from '../../lib/query.js'
 import { formatHash, navigate } from '../../nav/route.js'
 import { Icon, type IconName } from '../../ui/Icon.js'
@@ -235,6 +235,11 @@ function PaymentStep({
             ? `支払期限 ${slashDate(doc.dueDate)}（${dueText(doc.dueDate, today)}）`
             : '支払期限は決めていません'}
         </p>
+        {overdue > 0 && (
+          <div className="row wrap step-links">
+            <CopyMail doc={doc} overdue />
+          </div>
+        )}
       </Step>
     )
   }
@@ -321,22 +326,28 @@ function NextDocuments({ doc }: { doc: DocumentDetail }) {
   )
 }
 
-function CopyMail({ doc }: { doc: DocumentDetail }) {
-  const { counterparties } = useMasters()
+/** @param overdue 期限を過ぎた入金を確かめる文面にする。 */
+function CopyMail({ doc, overdue = false }: { doc: DocumentDetail; overdue?: boolean }) {
+  const masters = useMasters()
   const copy = () =>
     attempt(async () => {
       await navigator.clipboard.writeText(
         mailText(
           doc,
-          counterparties.find((c) => c.id === doc.counterpartyId),
+          findIn(masters, 'counterparties', doc.counterpartyId),
           await api.businessSettings(),
+          overdue,
         ),
       )
-      toast('メールの文面をコピーしました。PDF を添えて送ってください')
+      toast(
+        overdue
+          ? '入金を確かめるメールの文面をコピーしました'
+          : 'メールの文面をコピーしました。PDF を添えて送ってください',
+      )
     })
   return (
     <button type="button" className="btn-link small" onClick={() => void copy()}>
-      送るメールの文面をコピー
+      {overdue ? '入金を確かめるメールの文面をコピー' : '送るメールの文面をコピー'}
     </button>
   )
 }

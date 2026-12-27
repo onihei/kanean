@@ -228,7 +228,7 @@ function suspenseStep({ entries: { suspense } }: ClosingStatus): ClosingStep[] {
   ]
 }
 
-function balancesStep({ balances: { checked, unbalanced } }: ClosingStatus): ClosingStep {
+function balancesStep({ balances: { checked, unbalanced, short } }: ClosingStatus): ClosingStep {
   const title = '口座の残高を合わせる'
   if (unbalanced.length > 0) {
     const each = unbalanced.map((a) =>
@@ -250,11 +250,22 @@ function balancesStep({ balances: { checked, unbalanced } }: ClosingStatus): Clo
       title,
       detail: '残高の載った明細がまだ無いので、通帳の12月31日の残高と貸借対照表を見比べてください',
     }
+  if (short.length > 0) {
+    const each = short.map(
+      (a) => `${a.label}は${Number(a.lastDate.slice(5, 7))}月${Number(a.lastDate.slice(8))}日まで`,
+    )
+    return {
+      key: 'balances',
+      state: 'todo',
+      title,
+      detail: `明細が年末まで届いていません（${each.join('、')}）。年が明けてから、12月31日までの明細を取り込みます。取引の無かった口座も、もう一度取り込むと済みになります`,
+    }
+  }
   return {
     key: 'balances',
     state: 'done',
     title,
-    detail: `${checked}つの口座とも、明細の残高と帳簿の残高が同じです`,
+    detail: `${checked > 1 ? `${checked}つの口座とも、` : ''}明細の残高と帳簿の残高が同じです`,
   }
 }
 
@@ -298,6 +309,11 @@ function stockStep({ stock, checks, filing: { year } }: ClosingStatus): ClosingS
   })
   const total = (pick: 'opening' | 'closing') => stock.items.reduce((s, i) => s + (i[pick] ?? 0), 0)
   if (stock.manual) return step('done', '期首・期末の棚卸高は、仕訳入力で入っています')
+  if (stock.outdated)
+    return step(
+      'warn',
+      `期首の在庫が変わりました。入っている期首${yen(stock.outdated.bookedOpening)}を、${yen(total('opening'))}に入れ直してください（期末は${yen(total('closing'))}のまま）`,
+    )
   if (stock.items.some((i) => i.closing !== null))
     return step('done', `期首 ${yen(total('opening'))} → 期末 ${yen(total('closing'))}`)
   if (checks.includes('stock')) return step('done', '期末の在庫はありません')
@@ -348,7 +364,10 @@ function depreciationStep({ depreciation, filing: { year } }: ClosingStatus): Cl
     off: matched || 'この年度に償却する固定資産はありません',
     done: `${count}件・${yen(amount)}を経費に入れました`,
     todo: `固定資産${count}件ぶん、${yen(amount)}が${year}年の経費になります`,
-    warn: `固定資産の内容が変わりました。入っている${yen(bookedAmount ?? 0)}を、${yen(amount)}に入れ直してください`,
+    warn:
+      bookedAmount === amount
+        ? `入っている仕訳の科目が、いまの台帳の計算と違います。入れ直してください（経費の${yen(amount)}は変わりません）`
+        : `固定資産の内容が変わりました。入っている${yen(bookedAmount ?? 0)}を、${yen(amount)}に入れ直してください`,
   }[state]
   const others = outside.others.reduce((sum, e) => sum + e.amount, 0)
   const left = [
@@ -444,6 +463,11 @@ function consumptionTaxStep({ consumptionTax, filing: { year } }: ClosingStatus)
     return step(
       'option',
       `これから納める${yen(amount)}を、未払として${year}年の経費にできます。入れなければ、納めた年の経費になります`,
+    )
+  if (!upToDate && amount === 0)
+    return step(
+      'warn',
+      `これから納める消費税が無くなりました。未払に入っている${yen(bookedAmount)}を取り消してください`,
     )
   return upToDate
     ? step('done', `${yen(amount)}を未払消費税に計上しました`)

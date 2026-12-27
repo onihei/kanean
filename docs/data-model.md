@@ -55,10 +55,12 @@ data plane のファイル・証憑は残り、いつでも復帰できる。顧
 |---|---|---|
 | id | INTEGER PK | |
 | book_id | TEXT FK→books.id | |
-| last_backup_at | TEXT | |
+| last_backup_at | TEXT | 最後に控えた日時。失敗しても消さない |
 | last_status | TEXT | success / failed |
-| destination | TEXT | バックアップ先（現状はローカルスナップショットの絶対パス） |
-| detail | TEXT | |
+| destination | TEXT | 控えの置き場所（CLI のバックアップでは、スナップショットの絶対パス） |
+| detail | TEXT | 控えた内容の sha256。失敗したときは、画面に出す理由 |
+
+控えの一覧はここには持たない。置き場所にある目録（`kanean.json`）が正（[architecture.md] §11.2）。
 
 ### 1.3 `app_settings`
 | 列 | 型 | 説明 |
@@ -67,8 +69,13 @@ data plane のファイル・証憑は残り、いつでも復帰できる。顧
 | value | TEXT NOT NULL | 値（文字列。妥当性はサーバが検証し、未知・壊れた値は「未設定」として扱う） |
 | updated_at | TEXT NOT NULL | |
 
-帳簿を跨ぐアプリ全体の設定。現状は `app_mode`（`personal`＝じぶんの帳簿 / `office`＝事務所）のみ。
-帳簿ファイルは可搬（エクスポート・受け渡し）なので、アプリの都合は data plane に持ち込まない。
+帳簿を跨ぐアプリ全体の設定。帳簿ファイルは可搬（エクスポート・受け渡し）なので、アプリの都合は data plane に持ち込まない。
+
+| key | 値 |
+|---|---|
+| `app_mode` | `personal`＝じぶんの帳簿 / `office`＝事務所 |
+| `backup_folder` | 控えの置き場所の絶対パス。無ければ `$DATA_DIR/backups` |
+
 モードは起動導線と UI の露出範囲だけを決め、帳簿解決の規約は変えない（[architecture.md] §5）。
 
 > 旧 `users` / `identities` / `sessions` / `subscriptions` は廃止済み
@@ -233,6 +240,10 @@ report_type（帳票: BS/PL）
 | is_active | INTEGER | |
 | created_at / updated_at | TEXT | |
 
+> **同じ名前の取引先は2つ作れない**（㈱ と 株式会社、全角と半角、空白の違いは同じ名前とみる。`partnerKey`）。売掛金の残高と入金の照合が2つに分かれるのを防ぐ。
+> もう2つあるものは、1つに**まとめられる**（`masters/mergeCounterparties.ts`）: 仕訳・書類・補助科目・開始残高・支払先ごとの按分をまとめる先に移し、
+> もとの取引先は使わないことにする。金額は変わらないので、締めた年度の仕訳の名前も移す。
+>
 > 連絡先は1件だけ持つ。取引先の中に複数の担当を持つ必要が出たら `counterparty_departments` を足す。
 > 「繰越残高額」は取引先別の売掛/買掛繰越 → `opening_balances`（補助科目=取引先）で表現。
 
@@ -346,14 +357,15 @@ report_type（帳票: BS/PL）
 > 整合性: entry内で Σ借方 = Σ貸方。総勘定元帳の「相手勘定科目・残高」は明細からの**導出ビュー**（テーブル化しない）。
 
 #### 2.8.3 `attachments`（証憑・添付ファイル）
-仕訳の証憑のほか、提出の記録の控えと、発行した請求書の控え（PDF）も同じ表に置く。
+仕訳の証憑のほか、提出の記録の控え、発行した請求書の控え（PDF）、請求書に載せる角印・ロゴの画像も同じ表に置く。
 取り込んだ明細から来た証憑は、仕訳を消すと明細に移し、作り直した仕訳に戻す（証憑だけが消えないように）。
 
 | 列 | 型 | 説明 |
 |---|---|---|
 | id | INTEGER PK | |
-| target_type | TEXT | `journal_entry`（証憑）/`raw_transaction`（仕訳を消した明細の証憑）/`filing_record`（申告の控え）/`document`（発行した書類の控え。出し直しても前の控えを残す） |
+| target_type | TEXT | `journal_entry`（証憑）/`raw_transaction`（仕訳を消した明細の証憑）/`filing_record`（申告の控え）/`document`（発行した書類の控え。出し直しても前の控えを残す）/`seal`（書類に載せる角印・ロゴ。`target_id` は 1 だけで、差し替えると前の画像は消す） |
 | target_id | INTEGER | 対象ID（index `attachments_target_idx` on (target_type,target_id)） |
+| raw_id | INTEGER | 取り込んだ明細から来た証憑なら、その明細。2つの明細を振替の1件の仕訳にまとめても、やめたときに元の明細へ戻す |
 | file_name | TEXT | 表示名（クライアント申告。DL 時に RFC5987 エンコード） |
 | storage_path | TEXT | `DATA_DIR/books/{bookId}/attachments/` 配下の**サーバ生成リーフ名**（クライアント名は使わない＝traversal 防止）。クライアントへは返さない |
 | content_type | TEXT | MIME（PDF/JPEG/PNG/HEIC/HEIF を受理） |
@@ -455,7 +467,7 @@ report_type（帳票: BS/PL）
 | source_type | TEXT | bank_ufj / bank_shinsei / card_mufg_visa / amazon / rakuten / `format:{id}`（§2.10.3）。仕訳帳の取り込みは `journal_csv`（`raw_transactions` は作らない） |
 | account_ref | TEXT | 口座識別子（sub_accounts.linked_account_ref と対応） |
 | file_name | TEXT | |
-| imported_at | TEXT | |
+| imported_at | TEXT | 取り込んだ日時。新しい明細が無かった回も行を残す（年が明けてから取り込んだかを、決算の点検が見る。[accounting-spec.md] §9.2） |
 | row_count | INTEGER | |
 | status | TEXT | done / partial / failed |
 | made | TEXT | 仕訳帳の取り込みで作った年度・決算書の行・科目・補助科目・取引先・部門の id（JSON）。取り消すときに、ほかで使っていないものを消す |

@@ -181,4 +181,6 @@ export interface FiscalYearView {
   isProvisional: boolean
   /** この年分の決算と申告を、前の会計ソフトで済ませてある。 */
   filedElsewhere: boolean
+  /** まだ何も入れていない最初の年度で、始める年度を選び直せる。 */
+  canRestart: boolean
 }

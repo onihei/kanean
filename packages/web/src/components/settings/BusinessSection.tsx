@@ -6,6 +6,7 @@ import { attempt } from '../../ui/overlay.js'
 import { SavedField } from '../../ui/SavedField.js'
 import { RegistrationLink } from '../RegistrationLink.js'
 import { Section } from './layout.js'
+import { Seal } from './Seal.js'
 import { TaxProfilePanel } from './TaxProfilePanel.js'
 
 /** 事業者の名前・住所と、申告のしかた。申告書・請求書・消費税の計算の前提になる。 */
@@ -59,32 +60,32 @@ function Profile({ settings }: { settings: BusinessSettingsView }) {
         />
         <SavedField
           label="業種"
-          placeholder="ソフトウェア開発"
+          placeholder="例 ソフトウェア開発"
           hint="申告書の「職業」と、決算書の「業種名」に載ります"
           {...textOf(settings, 'industry')}
         />
-        <SavedField label="氏名" placeholder="青葉 太郎" {...textOf(settings, 'ownerName')} />
+        <SavedField label="氏名" placeholder="例 青葉 太郎" {...textOf(settings, 'ownerName')} />
         <SavedField
           label="フリガナ"
-          placeholder="アオバ タロウ"
+          placeholder="例 アオバ タロウ"
           {...textOf(settings, 'ownerNameKana')}
         />
         <SavedField
           label="郵便番号"
-          placeholder="100-0001"
+          placeholder="例 100-0001"
           inputMode="numeric"
           {...textOf(settings, 'postalCode')}
         />
         <SavedField
           label="電話番号"
           type="tel"
-          placeholder="03-1234-5678"
+          placeholder="例 03-1234-5678"
           {...textOf(settings, 'phone')}
         />
         <div className="wide">
           <SavedField
             label="住所"
-            placeholder="東京都千代田区…"
+            placeholder="例 東京都千代田区丸の内1-1-1"
             hint="申告する場所（納税地）の住所です"
             {...textOf(settings, 'address')}
           />
@@ -92,7 +93,7 @@ function Profile({ settings }: { settings: BusinessSettingsView }) {
         <SavedField label="メール" type="email" {...textOf(settings, 'email')} />
         <SavedField
           label="提出先の税務署"
-          placeholder="麹町"
+          placeholder="例 麹町"
           hint={
             <>
               納税地を受け持つ税務署です（
@@ -129,7 +130,7 @@ function InvoiceProfile({ settings }: { settings: BusinessSettingsView }) {
       <div className="grid-2">
         <SavedField
           label="登録番号（インボイス）"
-          placeholder="T1234567890123"
+          placeholder="例 T1234567890123"
           hint={
             settings.invoiceRegNo ? (
               <RegistrationLink regNo={settings.invoiceRegNo} />
@@ -142,9 +143,10 @@ function InvoiceProfile({ settings }: { settings: BusinessSettingsView }) {
         <SavedField
           label="振込先"
           rows={3}
-          placeholder={'○○銀行 ○○支店 普通 1234567\nアオバ タロウ'}
+          placeholder={'例 青葉銀行 本店 普通 1234567\nアオバ タロウ'}
           {...textOf(settings, 'bankAccount')}
         />
+        <Seal />
       </div>
     </Panel>
   )

@@ -3,7 +3,13 @@ export type { RolloverResult, RolloverPrecheck }
 import { and, asc, eq, gt, gte, lte, sql } from 'drizzle-orm'
 import { yen } from '@kanean/shared'
 import type { DataDb, DataTx } from '../db/router.js'
-import { fiscalYears, rawTransactions } from '../db/data/schema.js'
+import {
+  accounts,
+  fiscalYears,
+  openingBalances,
+  rawTransactions,
+  subAccounts,
+} from '../db/data/schema.js'
 import { openFiscalYears, requireFiscalYear, type FiscalYearRow } from '../db/lookups.js'
 import { copyProrationSettings } from '../proration/proration.js'
 import { balanceSheet } from '../reports/reports.js'
@@ -128,6 +134,60 @@ export function executeRollover(db: DataDb, currentFyId: number): RolloverResult
     tx.update(fiscalYears).set({ status: 'closed' }).where(eq(fiscalYears.id, currentFyId)).run()
     return { nextFiscalYearId: next.id, nextMotoire: yen(nextMotoire), generated: rows.length }
   })
+}
+
+/**
+ * 締めを取り消すと、翌年度の開始残高はこの年度の残高に合わせ直される。翌年度の開始残高のうち、
+ * 手で直してあって、そのとき元に戻る科目の名前を返す。
+ */
+export function openingEdits(db: DataDb, fyId: number): string[] {
+  const fy = requireFiscalYear(db, fyId)
+  const next = db
+    .select()
+    .from(fiscalYears)
+    .where(gt(fiscalYears.startDate, fy.startDate))
+    .orderBy(asc(fiscalYears.startDate))
+    .limit(1)
+    .get()
+  if (!next) return []
+  const amounts = (
+    rows: readonly {
+      accountId: number
+      subAccountId: number | null
+      side: string
+      amount: number
+    }[],
+  ) =>
+    new Map(
+      rows.map((r) => [
+        `${r.accountId}/${r.subAccountId ?? ''}`,
+        r.side === 'debit' ? r.amount : -r.amount,
+      ]),
+    )
+  const now = amounts(
+    db.select().from(openingBalances).where(eq(openingBalances.fiscalYearId, next.id)).all(),
+  )
+  const carried = amounts(carryForwardBalances(db, fyId).rows)
+  const accountName = new Map(
+    db
+      .select({ id: accounts.id, name: accounts.name })
+      .from(accounts)
+      .all()
+      .map((a) => [String(a.id), a.name]),
+  )
+  const subName = new Map(
+    db
+      .select({ id: subAccounts.id, name: subAccounts.name })
+      .from(subAccounts)
+      .all()
+      .map((s) => [String(s.id), s.name]),
+  )
+  return [...new Set([...now.keys(), ...carried.keys()])]
+    .filter((key) => (now.get(key) ?? 0) !== (carried.get(key) ?? 0))
+    .map((key) => {
+      const [accountId, subId] = key.split('/')
+      return [accountName.get(accountId), subName.get(subId)].filter(Boolean).join('／')
+    })
 }
 
 /**

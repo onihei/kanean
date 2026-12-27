@@ -14,8 +14,10 @@ import {
   openingBalances,
   subAccounts,
 } from '../db/data/schema.js'
+import { requireFiscalYear } from '../db/lookups.js'
 import { accountMetaById, type AccountMeta } from '../reports/base.js'
 import { TAX_PAYABLE } from './consumptionTax.js'
+import { earlierDrafts } from './earlierDrafts.js'
 
 /** 残高の側が決まらない区分と、別に点検している科目。 */
 const EITHER_SIDE = ['資本', '事業主貸']
@@ -35,8 +37,8 @@ const ONE_BY_ONE = 3
  * 売掛金や未払金のように相手ごとに残高を持つ科目は、ほかの相手の残高に隠れないように、
  * 補助科目を1つずつ（付けずに入れた分も）見る。預金は、登録した口座だけを1つずつ見る。
  *
- * 額は元帳と同じく、確定した仕訳だけで数える。確認待ちの仕訳を確定すれば直るものは知らせない
- * （確認待ちの件数を別に知らせている）。
+ * 額は元帳と同じく、確定した仕訳だけで数える。確認待ちの仕訳（締めていない前の年度の分も）を確定すれば直るものは
+ * 知らせない（確認待ちの件数を別に知らせている）。
  */
 export function oddBalances(db: DataDb, fiscalYearId: number): OddBalance[] {
   const subs = new Map(
@@ -48,6 +50,11 @@ export function oddBalances(db: DataDb, fiscalYearId: number): OddBalance[] {
   )
   const booked = movements(db, fiscalYearId, ['confirmed'])
   const planned = movements(db, fiscalYearId, ['confirmed', 'draft'])
+  for (const { accountId, subAccountId, amount } of earlierDrafts(
+    db,
+    requireFiscalYear(db, fiscalYearId),
+  ))
+    add(planned, { accountId, subAccountId, date: OPENING, change: amount })
   const handWritten = opensByHand(db, fiscalYearId)
 
   const checked = [...accountMetaById(db).values()]
@@ -269,11 +276,22 @@ function movements(db: DataDb, fiscalYearId: number, statuses: string[]): Map<nu
     )
     .all()
   const accounts = new Map<number, BySub>()
-  for (const { accountId, subAccountId, date, side, amount } of [...opening, ...lines]) {
-    const subs = accounts.get(accountId) ?? new Map<number | null, Days>()
-    const days = subs.get(subAccountId) ?? new Map<string, number>()
-    days.set(date, (days.get(date) ?? 0) + (side === 'debit' ? amount : -amount))
-    accounts.set(accountId, subs.set(subAccountId, days))
-  }
+  for (const { accountId, subAccountId, date, side, amount } of [...opening, ...lines])
+    add(accounts, { accountId, subAccountId, date, change: side === 'debit' ? amount : -amount })
   return accounts
+}
+
+function add(
+  accounts: Map<number, BySub>,
+  {
+    accountId,
+    subAccountId,
+    date,
+    change,
+  }: { accountId: number; subAccountId: number | null; date: string; change: number },
+): void {
+  const subs = accounts.get(accountId) ?? new Map<number | null, Days>()
+  const days = subs.get(subAccountId) ?? new Map<string, number>()
+  days.set(date, (days.get(date) ?? 0) + change)
+  accounts.set(accountId, subs.set(subAccountId, days))
 }
