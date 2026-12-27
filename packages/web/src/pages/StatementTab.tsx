@@ -24,7 +24,9 @@ export function StatementTab() {
   const { year } = useWorkspace()
   const query = useQuery('blueStatement', null, api.blueStatement)
   return (
-    <ScreenPage lead={`${year.year}年分の${query.data?.summary.filingType === 'white' ? '収支内訳書' : '青色申告決算書'}（一般用）　税理士に確認するまでは参考の書類です`}>
+    <ScreenPage
+      lead={`${year.year}年分の${query.data?.summary.filingType === 'white' ? '収支内訳書' : '青色申告決算書'}（一般用）　税理士に確認するまでは参考の書類です`}
+    >
       <Loaded query={query}>
         {(report) =>
           report && (
@@ -41,8 +43,16 @@ export function StatementTab() {
                   <FamilyDeduction summary={report.summary} />
                   <SpecialNotes value={report.specialNotes} />
                   <PayeeHints report={report} />
-                  <Callout kind="info" actions={<a className="btn btn-sm" href={formatHash({ tab: 'filing' })}>確定申告へ</a>}>
-                    白色申告で出すのは「収支内訳書」です。様式の PDF は作れませんが、作成コーナーに入れる値は、確定申告の画面に順に出ます。
+                  <Callout
+                    kind="info"
+                    actions={
+                      <a className="btn btn-sm" href={formatHash({ tab: 'filing' })}>
+                        確定申告へ
+                      </a>
+                    }
+                  >
+                    白色申告で出すのは「収支内訳書」です。様式の PDF
+                    は作れませんが、作成コーナーに入れる値は、確定申告の画面に順に出ます。
                   </Callout>
                 </>
               )}
@@ -55,7 +65,19 @@ export function StatementTab() {
 }
 
 /** 控除を引いて、所得金額になるまで。 */
-function Subtraction({ before, name, amount, after, children }: { before: number; name: string; amount: number; after: number; children: ReactNode }) {
+function Subtraction({
+  before,
+  name,
+  amount,
+  after,
+  children,
+}: {
+  before: number
+  name: string
+  amount: number
+  after: number
+  children: ReactNode
+}) {
   const cell = (label: string, value: number) => (
     <div>
       <dt>{label}</dt>
@@ -84,13 +106,27 @@ function BlueDeduction({ summary }: { summary: BlueReturnSummary }) {
   // 満たすと控除が増える条件を、その条件の説明に出す（案内の行を足すと、下の紙面が上下に動いてしまう）。
   const { upgrade } = summary
   const next = upgrade ? (summary.eTax ? 'qualifiedBooks' : 'eTax') : null
-  const check = (key: 'eTax' | 'qualifiedBooks', setting: 'blueDeductionETax' | 'blueQualifiedBooks', label: string, hint: string, more?: ReactNode) => (
+  const check = (
+    key: 'eTax' | 'qualifiedBooks',
+    setting: 'blueDeductionETax' | 'blueQualifiedBooks',
+    label: string,
+    hint: string,
+    more?: ReactNode,
+  ) => (
     <div>
       <label className="check option-check">
-        <SavedCheck disabled={readOnly} checked={summary[key]} onSave={(checked) => attempt(() => api.updateTaxProfile({ [setting]: checked }))} />
+        <SavedCheck
+          disabled={readOnly}
+          checked={summary[key]}
+          onSave={(checked) => attempt(() => api.updateTaxProfile({ [setting]: checked }))}
+        />
         <span>
           {label}
-          <span className={next === key ? 'ok-text small' : 'muted small'}>{next === key && upgrade ? `当てはまれば、控除の上限が${yen(upgrade.limit)}に上がります` : hint}</span>
+          <span className={next === key ? 'ok-text small' : 'muted small'}>
+            {next === key && upgrade
+              ? `当てはまれば、控除の上限が${yen(upgrade.limit)}に上がります`
+              : hint}
+          </span>
         </span>
       </label>
       {more}
@@ -98,19 +134,30 @@ function BlueDeduction({ summary }: { summary: BlueReturnSummary }) {
   )
   return (
     <Panel title="青色申告特別控除" note={summary.basis}>
-      <Subtraction before={summary.incomeBeforeDeduction} name="特別控除" amount={summary.deduction} after={summary.income}>
+      <Subtraction
+        before={summary.incomeBeforeDeduction}
+        name="特別控除"
+        amount={summary.deduction}
+        after={summary.income}
+      >
         {check(
           'eTax',
           'blueDeductionETax',
           '期限までに e-Tax で提出する',
-          summary.paperLimit < summary.deductionLimit ? `紙で出すと、控除の上限が${yen(summary.paperLimit)}に下がります` : '紙で出しても、控除は同じです',
+          summary.paperLimit < summary.deductionLimit
+            ? `紙で出すと、控除の上限が${yen(summary.paperLimit)}に下がります`
+            : '紙で出しても、控除は同じです',
         )}
         {check(
           'qualifiedBooks',
           'blueQualifiedBooks',
           '優良な電子帳簿の条件を満たし、届出を出している',
           '帳簿のつけ方と保存のしかたに条件があります',
-          <button type="button" className="btn-link small check-more" onClick={() => setExplaining(true)}>
+          <button
+            type="button"
+            className="btn-link small check-more"
+            onClick={() => setExplaining(true)}
+          >
             条件を確かめる
           </button>,
         )}
@@ -124,12 +171,25 @@ function BlueDeduction({ summary }: { summary: BlueReturnSummary }) {
 function FamilyDeduction({ summary }: { summary: BlueReturnSummary }) {
   const { readOnly } = useWorkspace()
   const { familyWorkers: workers } = summary
-  const save = (patch: Partial<FamilyWorkers>) => attempt(() => api.setTaxReturnInputs({ familyWorkers: { ...workers, ...patch } }))
+  const save = (patch: Partial<FamilyWorkers>) =>
+    attempt(() => api.setTaxReturnInputs({ familyWorkers: { ...workers, ...patch } }))
   return (
-    <Panel title="事業専従者控除" note="生計を同じくする15歳以上の家族が、6か月を超えて、ほかの仕事をせずに事業を手伝っていれば引けます">
-      <Subtraction before={summary.incomeBeforeDeduction} name="専従者控除" amount={summary.familyDeduction} after={summary.income}>
+    <Panel
+      title="事業専従者控除"
+      note="生計を同じくする15歳以上の家族が、6か月を超えて、ほかの仕事をせずに事業を手伝っていれば引けます"
+    >
+      <Subtraction
+        before={summary.incomeBeforeDeduction}
+        name="専従者控除"
+        amount={summary.familyDeduction}
+        after={summary.income}
+      >
         <label className="check option-check">
-          <SavedCheck disabled={readOnly} checked={workers.spouse} onSave={(spouse) => save({ spouse })} />
+          <SavedCheck
+            disabled={readOnly}
+            checked={workers.spouse}
+            onSave={(spouse) => save({ spouse })}
+          />
           <span>
             配偶者が手伝っている
             <span className="muted small">86万円まで</span>
@@ -141,7 +201,14 @@ function FamilyDeduction({ summary }: { summary: BlueReturnSummary }) {
             <span className="muted small">1人50万円まで</span>
           </span>
           <span className="with-suffix people">
-            <SavedMoney aria-label="手伝っている、そのほかの家族の人数" disabled={readOnly} placeholder="0" value={workers.others || null} onSave={(v) => save({ others: v ?? 0 })} />人
+            <SavedMoney
+              aria-label="手伝っている、そのほかの家族の人数"
+              disabled={readOnly}
+              placeholder="0"
+              value={workers.others || null}
+              onSave={(v) => save({ others: v ?? 0 })}
+            />
+            人
           </span>
         </div>
       </Subtraction>
@@ -160,13 +227,36 @@ function PayeeHints({ report }: { report: BlueStatementReport }) {
   return (
     <>
       {unnamedRent > 0 && rent && (
-        <Callout kind="info" actions={<button type="button" className="btn btn-sm" onClick={() => openUnnamed(accountKey({ accountId: rent.id, subAccountId: null }))}>支払先を入れる</button>}>
-          地代家賃のうち{yen(unnamedRent)}の支払先が分かりません。仕訳に取引先を付けると、決算書に名前と住所が入ります。
+        <Callout
+          kind="info"
+          actions={
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => openUnnamed(accountKey({ accountId: rent.id, subAccountId: null }))}
+            >
+              支払先を入れる
+            </button>
+          }
+        >
+          地代家賃のうち{yen(unnamedRent)}
+          の支払先が分かりません。仕訳に取引先を付けると、決算書に名前と住所が入ります。
         </Callout>
       )}
       {noAddress.length > 0 && (
-        <Callout kind="info" actions={<a className="btn btn-sm" href={formatHash({ tab: 'settings', settingsSection: 'counterparties' })}>取引先を開く</a>}>
-          {noAddress.join('、')}の住所がありません。取引先に入れておくと、決算書の支払先の住所に入ります。
+        <Callout
+          kind="info"
+          actions={
+            <a
+              className="btn btn-sm"
+              href={formatHash({ tab: 'settings', settingsSection: 'counterparties' })}
+            >
+              取引先を開く
+            </a>
+          }
+        >
+          {noAddress.join('、')}
+          の住所がありません。取引先に入れておくと、決算書の支払先の住所に入ります。
         </Callout>
       )}
     </>
@@ -180,7 +270,11 @@ function SpecialNotes({ value }: { value: string | null }) {
     <details className="panel fold" open={value !== null}>
       <summary>
         <b>本年中における特殊事情</b>
-        <span className="muted small">{value === null ? '前の年と売上や経費が大きく変わったわけなどを、税務署に伝えたいときだけ書きます' : ''}</span>
+        <span className="muted small">
+          {value === null
+            ? '前の年と売上や経費が大きく変わったわけなどを、税務署に伝えたいときだけ書きます'
+            : ''}
+        </span>
       </summary>
       <SavedField
         label="前の年と売上や経費が大きく変わったわけなど、税務署に伝えたいこと"

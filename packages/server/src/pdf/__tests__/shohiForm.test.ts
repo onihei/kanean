@@ -28,7 +28,12 @@ function setup(year = 2026): { db: DataDb; fyId: number } {
   updateBusinessSettings(db, { ownerName: '国税 太郎' })
   const fyId = db
     .insert(fiscalYears)
-    .values({ startDate: `${year}-01-01`, endDate: `${year}-12-31`, status: 'open', createdAt: 'x' })
+    .values({
+      startDate: `${year}-01-01`,
+      endDate: `${year}-12-31`,
+      status: 'open',
+      createdAt: 'x',
+    })
     .returning()
     .all()[0].id
   updateTaxProfile(db, fyId, { taxMethod: 'simplified', taxBusinessCategory: 2 })
@@ -37,12 +42,28 @@ function setup(year = 2026): { db: DataDb; fyId: number } {
       fiscalYearId: fyId,
       entryDate: `${year}-06-01`,
       lines: [
-        { side: 'debit', accountId: db.select().from(accounts).all().find((a) => a.name === '現金')!.id, amount },
+        {
+          side: 'debit',
+          accountId: db
+            .select()
+            .from(accounts)
+            .all()
+            .find((a) => a.name === '現金')!.id,
+          amount,
+        },
         {
           side: 'credit',
-          accountId: db.select().from(accounts).all().find((a) => a.name === '売上高')!.id,
+          accountId: db
+            .select()
+            .from(accounts)
+            .all()
+            .find((a) => a.name === '売上高')!.id,
           amount,
-          taxCategoryId: db.select().from(taxCategories).all().find((c) => c.code === code)!.id,
+          taxCategoryId: db
+            .select()
+            .from(taxCategories)
+            .all()
+            .find((c) => c.code === code)!.id,
         },
       ],
     })
@@ -52,28 +73,39 @@ function setup(year = 2026): { db: DataDb; fyId: number } {
   return { db, fyId }
 }
 
-const pagesOf = async (bytes: Uint8Array): Promise<number> => (await PDFDocument.load(bytes)).getPageCount()
+const pagesOf = async (bytes: Uint8Array): Promise<number> =>
+  (await PDFDocument.load(bytes)).getPageCount()
 
 describe('renderShohiForm（消費税申告書の官製様式）', () => {
-  it.each([2025, 2026])('%i年分: 簡易課税は 第一表・第二表・付表4-3・付表5-3 の5ページ', async (year) => {
-    const { db, fyId } = setup(year)
-    expect(await pagesOf(await renderShohiForm(db, fyId))).toBe(5)
-  })
+  it.each([2025, 2026])(
+    '%i年分: 簡易課税は 第一表・第二表・付表4-3・付表5-3 の5ページ',
+    async (year) => {
+      const { db, fyId } = setup(year)
+      expect(await pagesOf(await renderShohiForm(db, fyId))).toBe(5)
+    },
+  )
 
-  it.each(['simplified', 'general'] as const)('2割特例は 第一表・第二表・付表6 の3ページ（%s）', async (taxMethod) => {
-    const { db, fyId } = setup()
-    updateTaxProfile(db, fyId, { taxMethod })
-    saveConsumptionInputs(db, fyId, { specialRelief: true })
-    expect(await pagesOf(await renderShohiForm(db, fyId))).toBe(3)
-  })
+  it.each(['simplified', 'general'] as const)(
+    '2割特例は 第一表・第二表・付表6 の3ページ（%s）',
+    async (taxMethod) => {
+      const { db, fyId } = setup()
+      updateTaxProfile(db, fyId, { taxMethod })
+      saveConsumptionInputs(db, fyId, { specialRelief: true })
+      expect(await pagesOf(await renderShohiForm(db, fyId))).toBe(3)
+    },
+  )
 
   it('計算できない税方式と、様式を持たない年分は、理由を伝えて止める', async () => {
     const { db, fyId } = setup(2022)
-    await expect(renderShohiForm(db, fyId)).rejects.toThrow('令和4年分の消費税申告書の様式には対応していません')
+    await expect(renderShohiForm(db, fyId)).rejects.toThrow(
+      '令和4年分の消費税申告書の様式には対応していません',
+    )
     updateTaxProfile(db, fyId, { taxMethod: 'exempt' })
     await expect(renderShohiForm(db, fyId)).rejects.toThrow(ConsumptionFormUnavailableError)
     const next = setup(2027)
-    await expect(renderShohiForm(next.db, next.fyId)).rejects.toThrow('国税庁が様式を作り直しています')
+    await expect(renderShohiForm(next.db, next.fyId)).rejects.toThrow(
+      '国税庁が様式を作り直しています',
+    )
   })
 })
 

@@ -67,10 +67,21 @@ if (typeof window !== 'undefined') {
  * @param params 絞り込みなど。変わると読み直す。
  * @param anyYear 見ている年度に依らない値（マスタなど）。年度を替えても前の値を出し続ける。
  */
-export function useQuery<T>(name: string | null, params: unknown, load: () => Promise<T>, anyYear = false): Query<T> {
+export function useQuery<T>(
+  name: string | null,
+  params: unknown,
+  load: () => Promise<T>,
+  anyYear = false,
+): Query<T> {
   const scope = name === null ? '' : anyYear ? name : `${name}@${hashYear() ?? ''}`
   const key = `${scope} ${JSON.stringify(params ?? null)}`
-  const [state, setState] = useState<{ scope: string; key: string; data: T | undefined; error: string; loading: boolean }>(() => ({
+  const [state, setState] = useState<{
+    scope: string
+    key: string
+    data: T | undefined
+    error: string
+    loading: boolean
+  }>(() => ({
     scope,
     key,
     data: cache.get(key) as T | undefined,
@@ -93,7 +104,12 @@ export function useQuery<T>(name: string | null, params: unknown, load: () => Pr
       })
       .catch((e: unknown) => {
         if (run.current !== id) return
-        setState((s) => ({ ...s, key, error: e instanceof Error ? e.message : String(e), loading: false }))
+        setState((s) => ({
+          ...s,
+          key,
+          error: e instanceof Error ? e.message : String(e),
+          loading: false,
+        }))
       })
   }, [scope, key])
 
@@ -109,7 +125,8 @@ export function useQuery<T>(name: string | null, params: unknown, load: () => Pr
 
   // 対象そのもの（scope）が変わったら、前の対象の値は出さない。
   const current = state.scope === scope ? state : { ...state, data: undefined, error: '' }
-  const data = current.key === key ? current.data : ((cache.get(key) as T | undefined) ?? current.data)
+  const data =
+    current.key === key ? current.data : ((cache.get(key) as T | undefined) ?? current.data)
   return { data, error: current.error, loading: current.loading || current.key !== key, reload }
 }
 
@@ -127,4 +144,5 @@ export function usePaused<T>(value: T, wait = 250): T {
 }
 
 /** どの値も届いた（または失敗した）か。1つの画面に並べる値がばらばらに現れて、画面が動くのを防ぐ。 */
-export const settled = (...queries: readonly Query<unknown>[]): boolean => queries.every((q) => q.data !== undefined || q.error !== '')
+export const settled = (...queries: readonly Query<unknown>[]): boolean =>
+  queries.every((q) => q.data !== undefined || q.error !== '')

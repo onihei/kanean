@@ -1,4 +1,12 @@
-import { explainShort, grossBeforeWithholding, yen, type PaidShort, type ReceivableCollection, type SplitLine, type Yen } from '@kanean/shared'
+import {
+  explainShort,
+  grossBeforeWithholding,
+  yen,
+  type PaidShort,
+  type ReceivableCollection,
+  type SplitLine,
+  type Yen,
+} from '@kanean/shared'
 import { subAccounts } from '../db/data/schema.js'
 import { requireAccountIdByName } from '../db/lookups.js'
 import type { DataDb } from '../db/router.js'
@@ -33,25 +41,78 @@ export function matchDue(amount: Yen, due: readonly number[]): Collection | null
  * 入金を、入金待ちの売掛金 due（古い順）に当てる（純関数）。足りなければ null（まだ入れていない売上の入金とみる）。
  * どの売上とも合わなければ、入金額や前回の分け方から源泉徴収とみた内訳 withheld で消し、それも無ければ入金の額だけ消す。
  */
-export function collect(amount: Yen, due: readonly number[], withheld: Omit<Collection, 'matched'> | null): Collection | null {
+export function collect(
+  amount: Yen,
+  due: readonly number[],
+  withheld: Omit<Collection, 'matched'> | null,
+): Collection | null {
   const left = sum(due)
   const matched = matchDue(amount, due)
   if (matched) return matched
   if (withheld && left >= withheld.receivable) return { ...withheld, matched: false }
-  return left >= amount ? { receivable: amount, withholding: yen(0), fee: yen(0), matched: false } : null
+  return left >= amount
+    ? { receivable: amount, withholding: yen(0), fee: yen(0), matched: false }
+    : null
 }
 
 /** 売掛金を消す仕訳の、口座でない側の行。 */
-export function collectionLines(db: DataDb, { accountId }: OpenReceivables): (settled: Omit<Collection, 'matched'>, subAccountId: number | null, payer: Payer | null) => SplitLine[] {
-  const names = new Map(db.select({ id: subAccounts.id, name: subAccounts.name }).from(subAccounts).all().map((s) => [s.id, s.name]))
+export function collectionLines(
+  db: DataDb,
+  { accountId }: OpenReceivables,
+): (
+  settled: Omit<Collection, 'matched'>,
+  subAccountId: number | null,
+  payer: Payer | null,
+) => SplitLine[] {
+  const names = new Map(
+    db
+      .select({ id: subAccounts.id, name: subAccounts.name })
+      .from(subAccounts)
+      .all()
+      .map((s) => [s.id, s.name]),
+  )
   const withheld = findWithheldAccount(db)
   const feeId = requireAccountIdByName(db, FEE)
   return ({ receivable, withholding, fee }, subAccountId, payer) => {
-    const theirs = { counterpartyId: payer?.id ?? null, counterpartyName: payer?.name ?? null, departmentId: null, taxCategoryId: null }
+    const theirs = {
+      counterpartyId: payer?.id ?? null,
+      counterpartyName: payer?.name ?? null,
+      departmentId: null,
+      taxCategoryId: null,
+    }
     const lines: SplitLine[] = [
-      { side: 'credit', accountId: accountId!, accountName: RECEIVABLE, subAccountId, subAccountName: (subAccountId !== null && names.get(subAccountId)) || null, ...theirs, amount: receivable },
-      ...(withheld ? [{ side: 'debit' as const, ...withheld, accountName: OWNER_DRAW, subAccountName: WITHHELD, ...theirs, amount: withholding }] : []),
-      { side: 'debit', accountId: feeId, accountName: FEE, subAccountId: null, subAccountName: null, ...theirs, counterpartyId: null, counterpartyName: null, amount: fee },
+      {
+        side: 'credit',
+        accountId: accountId!,
+        accountName: RECEIVABLE,
+        subAccountId,
+        subAccountName: (subAccountId !== null && names.get(subAccountId)) || null,
+        ...theirs,
+        amount: receivable,
+      },
+      ...(withheld
+        ? [
+            {
+              side: 'debit' as const,
+              ...withheld,
+              accountName: OWNER_DRAW,
+              subAccountName: WITHHELD,
+              ...theirs,
+              amount: withholding,
+            },
+          ]
+        : []),
+      {
+        side: 'debit',
+        accountId: feeId,
+        accountName: FEE,
+        subAccountId: null,
+        subAccountName: null,
+        ...theirs,
+        counterpartyId: null,
+        counterpartyName: null,
+        amount: fee,
+      },
     ]
     return lines.filter((l) => l.amount > 0)
   }
@@ -61,11 +122,30 @@ export function collectionLines(db: DataDb, { accountId }: OpenReceivables): (se
 const UNIT = 100
 
 /** この取引先の、その日に入金を待っている売掛金と、入金がその分だとしたときの分け方。 */
-export function collectionFor(db: DataDb, { counterpartyId, date, amount }: { counterpartyId: number; date: string; amount: number | null }): ReceivableCollection {
+export function collectionFor(
+  db: DataDb,
+  { counterpartyId, date, amount }: { counterpartyId: number; date: string; amount: number | null },
+): ReceivableCollection {
   const receivables = openReceivables(db)
   const subAccountId = receivables.subOf(counterpartyId)
   const due = subAccountId === null ? [] : receivables.due(date, subAccountId)
   const withheld = amount === null ? null : grossBeforeWithholding(yen(amount), UNIT)
-  const settled = amount === null ? null : collect(yen(amount), due, withheld && { receivable: withheld.gross, withholding: withheld.withholding, fee: yen(0) })
-  return { left: yen(sum(due)), lines: settled && collectionLines(db, receivables)(settled, subAccountId, receivables.payerOf(subAccountId)) }
+  const settled =
+    amount === null
+      ? null
+      : collect(
+          yen(amount),
+          due,
+          withheld && {
+            receivable: withheld.gross,
+            withholding: withheld.withholding,
+            fee: yen(0),
+          },
+        )
+  return {
+    left: yen(sum(due)),
+    lines:
+      settled &&
+      collectionLines(db, receivables)(settled, subAccountId, receivables.payerOf(subAccountId)),
+  }
 }

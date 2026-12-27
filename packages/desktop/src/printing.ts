@@ -15,10 +15,16 @@ export class PrintPreviews {
 
   async show(win: BrowserWindow): Promise<void> {
     // 見出しから目次（しおり）を作る＝元帳を全科目刷っても、目当ての科目へ飛べる。
-    const pdf = await win.webContents.printToPDF({ preferCSSPageSize: true, generateTaggedPDF: true, generateDocumentOutline: true })
+    const pdf = await win.webContents.printToPDF({
+      preferCSSPageSize: true,
+      generateTaggedPDF: true,
+      generateDocumentOutline: true,
+    })
     const id = String(++this.count)
     this.sheets.set(id, new Uint8Array(pdf))
-    this.open(`/api/desktop/print/${id}/${encodeURIComponent(fileNameOf(win.getTitle()))}#navpanes=0`).once('closed', () => this.sheets.delete(id))
+    this.open(
+      `/api/desktop/print/${id}/${encodeURIComponent(fileNameOf(win.getTitle()))}#navpanes=0`,
+    ).once('closed', () => this.sheets.delete(id))
   }
 
   read(id: string): Uint8Array<ArrayBuffer> | null {
@@ -27,4 +33,5 @@ export class PrintPreviews {
 }
 
 /** 保存するときのファイル名。窓の名前（画面・年度・帳簿）から、ファイル名に使えない文字を除く。 */
-export const fileNameOf = (title: string): string => `${title.replace(/[\\/:*?"<>|]/g, '_').trim() || '印刷'}.pdf`
+export const fileNameOf = (title: string): string =>
+  `${title.replace(/[\\/:*?"<>|]/g, '_').trim() || '印刷'}.pdf`

@@ -1,7 +1,25 @@
-import { grossBeforeWithholding, yen, type DraftSuggestion, type DraftView, type EntryLineView, type Side, type SplitLine, type Yen } from '@kanean/shared'
+import {
+  grossBeforeWithholding,
+  yen,
+  type DraftSuggestion,
+  type DraftView,
+  type EntryLineView,
+  type Side,
+  type SplitLine,
+  type Yen,
+} from '@kanean/shared'
 import { and, desc, eq, ne } from 'drizzle-orm'
 import type { DataDb } from '../db/router.js'
-import { accounts, importBatches, journalEntries, journalLines, mappingHistory, rawTransactions, statementItems, accountCategories } from '../db/data/schema.js'
+import {
+  accounts,
+  importBatches,
+  journalEntries,
+  journalLines,
+  mappingHistory,
+  rawTransactions,
+  statementItems,
+  accountCategories,
+} from '../db/data/schema.js'
 import { findAccountIdByName, requireAccountIdByName, requireOpenYearOn } from '../db/lookups.js'
 import { SUSPENSE_ACCOUNT } from '../import/precondition.js'
 import { collect, collectionLines, FEE, matchDue, sum, type Collection } from './collection.js'
@@ -32,11 +50,23 @@ const SMALLEST_FEE = 3_000
 /** 振込手数料によくある額か（5円きざみか、税込にした11の倍数）。相手の名前で確かめられないときは、これで偶然の一致を減らす。 */
 const isUsualFee = (fee: number): boolean => fee % 5 === 0 || fee % 11 === 0
 
-const isWithheld = (l: Pick<SplitLine, 'side' | 'accountName' | 'subAccountName'>): boolean => l.side === 'debit' && l.accountName === OWNER_DRAW && l.subAccountName === WITHHELD
+const isWithheld = (l: Pick<SplitLine, 'side' | 'accountName' | 'subAccountName'>): boolean =>
+  l.side === 'debit' && l.accountName === OWNER_DRAW && l.subAccountName === WITHHELD
 
 type Split = Omit<Extract<DraftSuggestion, { kind: 'split' }>, 'kind' | 'confidence'>
 
-const toSplitLine = ({ side, accountId, accountName, subAccountId, subAccountName, counterpartyId, counterpartyName, departmentId, taxCategoryId, amount }: EntryLineView): SplitLine => ({
+const toSplitLine = ({
+  side,
+  accountId,
+  accountName,
+  subAccountId,
+  subAccountName,
+  counterpartyId,
+  counterpartyName,
+  departmentId,
+  taxCategoryId,
+  amount,
+}: EntryLineView): SplitLine => ({
   side,
   accountId,
   accountName,
@@ -61,15 +91,19 @@ export function splitLike(last: readonly EntryLineView[], amount: number): Split
   const withheld = lines.find(isWithheld)
   const reason = withheld ? 'withheld' : 'again'
   const payerKnown = !withheld || lines.some((l) => l.counterpartyId !== null)
-  if (own.amount === amount) return { reason, lines, ready: payerKnown && !lines.some((l) => l.accountName === INTEREST) }
+  if (own.amount === amount)
+    return { reason, lines, ready: payerKnown && !lines.some((l) => l.accountName === INTEREST) }
 
   const main = lines.filter((l) => l.side !== own.side)
   const fees = lines.filter((l) => l.side === own.side && l !== withheld)
   if (own.side === 'debit' && main.length === 1 && fees.every((l) => l.accountName === FEE)) {
     const beforeFee = yen(amount + fees.reduce((s, l) => s + l.amount, 0))
-    const found = withheld ? grossBeforeWithholding(beforeFee, KNOWN_UNIT) : { gross: beforeFee, withholding: yen(0) }
+    const found = withheld
+      ? grossBeforeWithholding(beforeFee, KNOWN_UNIT)
+      : { gross: beforeFee, withholding: yen(0) }
     if (found) {
-      const amountOf = (l: SplitLine) => (l === withheld ? found.withholding : l === main[0] ? found.gross : l.amount)
+      const amountOf = (l: SplitLine) =>
+        l === withheld ? found.withholding : l === main[0] ? found.gross : l.amount
       return { reason, lines: lines.map((l) => ({ ...l, amount: amountOf(l) })), ready: payerKnown }
     }
   }
@@ -81,12 +115,19 @@ export function splitLike(last: readonly EntryLineView[], amount: number): Split
  * 取引先の売掛金が残っていれば、入金はその回収とみる（前の年の売上や、もう入れた売上を、もう一度売上にしないように）。
  * uncovered は、売掛金の回収と推測したのに、消す売掛金が残っていない入金。
  */
-export function splitSuggestions(db: DataDb, drafts: readonly DraftView[], payers: ReadonlyMap<number, Payer>): { splits: Map<number, DraftSuggestion>; uncovered: Set<number> } {
-  const targets = drafts.filter((d) => d.rawId !== null && d.source !== 'transfer' && d.lines.length === 2 && !d.edited).sort((a, b) => a.entryDate.localeCompare(b.entryDate) || a.id - b.id)
+export function splitSuggestions(
+  db: DataDb,
+  drafts: readonly DraftView[],
+  payers: ReadonlyMap<number, Payer>,
+): { splits: Map<number, DraftSuggestion>; uncovered: Set<number> } {
+  const targets = drafts
+    .filter((d) => d.rawId !== null && d.source !== 'transfer' && d.lines.length === 2 && !d.edited)
+    .sort((a, b) => a.entryDate.localeCompare(b.entryDate) || a.id - b.id)
   const splits = new Map<number, DraftSuggestion>()
   const uncovered = new Set<number>()
   if (targets.length === 0) return { splits, uncovered }
-  const add = (d: DraftView, split: Split, confidence: 'high' | 'medium' = 'medium') => splits.set(d.id, { kind: 'split', ...split, confidence })
+  const add = (d: DraftView, split: Split, confidence: 'high' | 'medium' = 'medium') =>
+    splits.set(d.id, { kind: 'split', ...split, confidence })
 
   const again = splitBefore(db, targets)
   const first = withheldFinder(db)
@@ -99,13 +140,38 @@ export function splitSuggestions(db: DataDb, drafts: readonly DraftView[], payer
   const asSale = (split: Split): Split => {
     const [main, ...rest] = split.lines
     if (main.accountId !== receivables.accountId) return split
-    return split.reason === 'withheld' ? { ...split, lines: [{ ...main, accountId: saleId, accountName: SALE, subAccountId: null, subAccountName: null }, ...rest] } : { ...split, ready: false, uncovered: true }
+    return split.reason === 'withheld'
+      ? {
+          ...split,
+          lines: [
+            {
+              ...main,
+              accountId: saleId,
+              accountName: SALE,
+              subAccountId: null,
+              subAccountName: null,
+            },
+            ...rest,
+          ],
+        }
+      : { ...split, ready: false, uncovered: true }
   }
-  const settle = (d: DraftView, settled: Collection, sub: number | null, payer: Payer | null, named: boolean) => {
+  const settle = (
+    d: DraftView,
+    settled: Collection,
+    sub: number | null,
+    payer: Payer | null,
+    named: boolean,
+  ) => {
     receivables.take(d.entryDate, sub, settled.receivable)
     // 科目の推測がもう売掛金で、差し引かれたものも無ければ、分けるものは無い。
-    if (settled.withholding + settled.fee === 0 && d.lines[1].accountId === receivables.accountId) return
-    add(d, { reason: 'receivable', ready: true, lines: book(settled, sub, payer) }, named && settled.matched && sub !== null ? 'high' : 'medium')
+    if (settled.withholding + settled.fee === 0 && d.lines[1].accountId === receivables.accountId)
+      return
+    add(
+      d,
+      { reason: 'receivable', ready: true, lines: book(settled, sub, payer) },
+      named && settled.matched && sub !== null ? 'high' : 'medium',
+    )
   }
 
   const unnamed: DraftView[] = []
@@ -120,14 +186,26 @@ export function splitSuggestions(db: DataDb, drafts: readonly DraftView[], payer
     const main = split?.lines[0]
     const collects = guessed || main?.accountId === receivables.accountId
     // 売上とみた入金でも、相手の売掛金が残っていれば、もう入れた売上かもしれない。
-    if (!isDeposit || !(collects || (payer && [saleId, suspenseId].includes(main?.accountId ?? other.accountId)))) {
+    if (
+      !isDeposit ||
+      !(collects || (payer && [saleId, suspenseId].includes(main?.accountId ?? other.accountId)))
+    ) {
       if (split) add(d, split)
-      if (isDeposit && !payer && other.accountId === suspenseId && split?.reason !== 'again') unnamed.push(d)
+      if (isDeposit && !payer && other.accountId === suspenseId && split?.reason !== 'again')
+        unnamed.push(d)
       continue
     }
 
-    const sub = guessed ? other.subAccountId : payer ? receivables.subOf(payer.id) : main!.subAccountId
-    const settled = collect(yen(own.amount), receivables.due(d.entryDate, sub), split && partsOf(split, own.amount))
+    const sub = guessed
+      ? other.subAccountId
+      : payer
+        ? receivables.subOf(payer.id)
+        : main!.subAccountId
+    const settled = collect(
+      yen(own.amount),
+      receivables.due(d.entryDate, sub),
+      split && partsOf(split, own.amount),
+    )
     if (settled && (collects || !sure || settled.matched)) {
       settle(d, settled, sub, payer, true)
     } else if (guessed && sum(receivables.due(d.entryDate, sub, true)) >= own.amount) {
@@ -150,20 +228,36 @@ export function splitSuggestions(db: DataDb, drafts: readonly DraftView[], payer
 }
 
 /** 分け方のうち、消す売掛金（または売上）・源泉所得税・手数料。今回の入金と合わなければ null。 */
-function partsOf({ lines: [main, ...rest] }: Split, amount: number): Omit<Collection, 'matched'> | null {
+function partsOf(
+  { lines: [main, ...rest] }: Split,
+  amount: number,
+): Omit<Collection, 'matched'> | null {
   const withholding = sum(rest.filter(isWithheld).map((l) => l.amount))
-  const fee = sum(rest.filter((l) => l.side === 'debit' && l.accountName === FEE).map((l) => l.amount))
-  return main.amount - withholding - fee === amount ? { receivable: main.amount, withholding: yen(withholding), fee: yen(fee) } : null
+  const fee = sum(
+    rest.filter((l) => l.side === 'debit' && l.accountName === FEE).map((l) => l.amount),
+  )
+  return main.amount - withholding - fee === amount
+    ? { receivable: main.amount, withholding: yen(withholding), fee: yen(fee) }
+    : null
 }
 
 /** 前回も科目を分けた明細の、分け方。前回と同じ見つけ方をする（journal/suggest.ts）。 */
 function splitBefore(db: DataDb, drafts: readonly DraftView[]): (d: DraftView) => Split | null {
-  const sources = sourceTypesOf(db, drafts.map((d) => d.rawId!))
+  const sources = sourceTypesOf(
+    db,
+    drafts.map((d) => d.rawId!),
+  )
   // 長い摘要ほど具体的なので先に見る。
-  const history = db.select().from(mappingHistory).all().sort((a, b) => b.pattern.length - a.pattern.length || b.hitCount - a.hitCount)
+  const history = db
+    .select()
+    .from(mappingHistory)
+    .all()
+    .sort((a, b) => b.pattern.length - a.pattern.length || b.hitCount - a.hitCount)
   const lastOf = new Map<number, EntryLineView[] | null>()
   return (d) => {
-    const hit = history.find((h) => h.sourceType === sources.get(d.rawId!) && (d.description ?? '').includes(h.pattern))
+    const hit = history.find(
+      (h) => h.sourceType === sources.get(d.rawId!) && (d.description ?? '').includes(h.pattern),
+    )
     if (!hit?.isSplit) return null
     if (!lastOf.has(hit.id)) lastOf.set(hit.id, lastLines(db, hit.sourceType, hit.pattern))
     const last = lastOf.get(hit.id)
@@ -178,7 +272,13 @@ function lastLines(db: DataDb, sourceType: string, description: string): EntryLi
     .from(rawTransactions)
     .innerJoin(importBatches, eq(rawTransactions.batchId, importBatches.id))
     .innerJoin(journalEntries, eq(rawTransactions.journalEntryId, journalEntries.id))
-    .where(and(eq(importBatches.sourceType, sourceType), eq(rawTransactions.description, description), eq(journalEntries.status, 'confirmed')))
+    .where(
+      and(
+        eq(importBatches.sourceType, sourceType),
+        eq(rawTransactions.description, description),
+        eq(journalEntries.status, 'confirmed'),
+      ),
+    )
     .orderBy(desc(journalEntries.entryDate), desc(journalEntries.id))
     .limit(1)
     .get()
@@ -207,31 +307,70 @@ function withheldFinder(db: DataDb): (amount: Yen, payer: Payer | null) => Split
   return (amount, payer) => {
     const found = withheld && grossBeforeWithholding(amount, FIRST_UNIT)
     if (!found || found.gross < SMALLEST_FEE) return null
-    const theirs = { counterpartyId: payer?.id ?? null, counterpartyName: payer?.name ?? null, departmentId: null, taxCategoryId: null }
+    const theirs = {
+      counterpartyId: payer?.id ?? null,
+      counterpartyName: payer?.name ?? null,
+      departmentId: null,
+      taxCategoryId: null,
+    }
     return {
       reason: 'withheld',
       ready: payer !== null,
       lines: [
-        { side: 'credit', accountId: saleId, accountName: SALE, subAccountId: null, subAccountName: null, ...theirs, amount: found.gross },
-        { side: 'debit', ...withheld, accountName: OWNER_DRAW, subAccountName: WITHHELD, ...theirs, amount: found.withholding },
+        {
+          side: 'credit',
+          accountId: saleId,
+          accountName: SALE,
+          subAccountId: null,
+          subAccountName: null,
+          ...theirs,
+          amount: found.gross,
+        },
+        {
+          side: 'debit',
+          ...withheld,
+          accountName: OWNER_DRAW,
+          subAccountName: WITHHELD,
+          ...theirs,
+          amount: found.withholding,
+        },
       ],
     }
   }
 }
 
 /** 下書きの相手の行を、分けた科目に差し替えて確定する。取り込んだ口座の行はそのまま残す。 */
-export function confirmSplit(db: DataDb, entryId: number, lines: readonly ManualEntryLineInput[], description?: string | null): void {
+export function confirmSplit(
+  db: DataDb,
+  entryId: number,
+  lines: readonly ManualEntryLineInput[],
+  description?: string | null,
+): void {
   const entry = db.select().from(journalEntries).where(eq(journalEntries.id, entryId)).get()
   if (!entry) throw new Error('仕訳が見つかりません。削除されたかもしれません')
   if (entry.status !== 'draft') throw new Error('すでに確定している仕訳です')
-  const own = db.select().from(journalLines).where(and(eq(journalLines.entryId, entryId), eq(journalLines.lineNo, 1))).get()
+  const own = db
+    .select()
+    .from(journalLines)
+    .where(and(eq(journalLines.entryId, entryId), eq(journalLines.lineNo, 1)))
+    .get()
   if (!own) throw new Error('口座の行がない仕訳は、詳しい画面で直してください')
   const all = [{ ...own, side: own.side as Side }, ...lines]
-  const resolved = validateAndResolveLines(db, requireOpenYearOn(db, entry.entryDate, '取引日'), entry.entryDate, all)
+  const resolved = validateAndResolveLines(
+    db,
+    requireOpenYearOn(db, entry.entryDate, '取引日'),
+    entry.entryDate,
+    all,
+  )
   db.transaction((tx) => {
-    tx.delete(journalLines).where(and(eq(journalLines.entryId, entryId), ne(journalLines.id, own.id))).run()
-    tx.insert(journalLines).values(toLineValues(entryId, all, resolved).slice(1)).run()
-    if (description) tx.update(journalEntries).set({ description }).where(eq(journalEntries.id, entryId)).run()
+    tx.delete(journalLines)
+      .where(and(eq(journalLines.entryId, entryId), ne(journalLines.id, own.id)))
+      .run()
+    tx.insert(journalLines)
+      .values(toLineValues(entryId, all, resolved).slice(1))
+      .run()
+    if (description)
+      tx.update(journalEntries).set({ description }).where(eq(journalEntries.id, entryId)).run()
     confirmEntryIn(tx, entryId)
   })
 }

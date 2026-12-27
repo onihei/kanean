@@ -17,7 +17,14 @@ export function PersonalBookRepair({ books, onDone }: { books: BookInfo[]; onDon
   useEffect(() => {
     for (const { id } of books) {
       api.fiscalYears(id).then(
-        (list) => setYears((known) => ({ ...known, [id]: list.length > 0 ? `${list.map((y) => y.year).join('・')}年度` : 'まだ何も入っていません' })),
+        (list) =>
+          setYears((known) => ({
+            ...known,
+            [id]:
+              list.length > 0
+                ? `${list.map((y) => y.year).join('・')}年度`
+                : 'まだ何も入っていません',
+          })),
         () => {}, // 読めなくても、名前と日時で選べる
       )
     }
@@ -40,9 +47,18 @@ export function PersonalBookRepair({ books, onDone }: { books: BookInfo[]; onDon
     }
   }
   return (
-    <Welcome title={`帳簿が${books.length}冊あります`} lead="「じぶんの帳簿」では、帳簿を1冊だけ使います。使う帳簿を選んでください。">
+    <Welcome
+      title={`帳簿が${books.length}冊あります`}
+      lead="「じぶんの帳簿」では、帳簿を1冊だけ使います。使う帳簿を選んでください。"
+    >
       {books.map((b) => (
-        <button key={b.id} type="button" className="choice" disabled={busy} onClick={() => void keep(b)}>
+        <button
+          key={b.id}
+          type="button"
+          className="choice"
+          disabled={busy}
+          onClick={() => void keep(b)}
+        >
           <Icon name="journal" size={22} />
           <span className="grow">
             <strong>{b.name}</strong>

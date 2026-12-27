@@ -1,17 +1,39 @@
 import { and, asc, eq, gte, inArray, like, notInArray, or } from 'drizzle-orm'
-import { yen, type AssetAccountCheck, type AssetCandidate, type AssetRegister, type OpeningShift } from '@kanean/shared'
+import {
+  yen,
+  type AssetAccountCheck,
+  type AssetCandidate,
+  type AssetRegister,
+  type OpeningShift,
+} from '@kanean/shared'
 import { ASSET_THRESHOLD, PREPAID_THRESHOLD } from '@kanean/core'
 import type { DataDb } from '../db/router.js'
 import { GENERATED_SOURCES } from '../closing/entries.js'
 import { isFirstOpenYear } from '../closing/openingBalances.js'
 import { requireAccountIdByName, requireFiscalYear } from '../db/lookups.js'
-import { accounts, fiscalYears, journalEntries, journalLines, openingBalances } from '../db/data/schema.js'
+import {
+  accounts,
+  fiscalYears,
+  journalEntries,
+  journalLines,
+  openingBalances,
+} from '../db/data/schema.js'
 import { accountAggregates } from '../reports/base.js'
 import { ACCUMULATED, assetAccounts, recordMethodOf, writesOffDirectly } from './accounts.js'
 import { grossOf } from './disposal.js'
 import { accumulatedByAsset, depreciationState } from './posting.js'
 import { listFixedAssets, minorSpecialOf } from './register.js'
-import { assetYears, isGoneBy, isPrivateUse, keepsDepreciating, listAssetRows, openingOf, serviceStartOf, yearOf, type AssetRow } from './rows.js'
+import {
+  assetYears,
+  isGoneBy,
+  isPrivateUse,
+  keepsDepreciating,
+  listAssetRows,
+  openingOf,
+  serviceStartOf,
+  yearOf,
+  type AssetRow,
+} from './rows.js'
 
 /** 固定資産台帳と帳簿の突き合わせ。台帳に無い購入と、残高の食い違いを見つける。 */
 
@@ -37,22 +59,48 @@ export function assetAccountChecks(db: DataDb, fiscalYearId: number): AssetAccou
   const end = registerBalances(db, year, 'end')
   const books = new Map(accountAggregates(db, fiscalYearId).map((b) => [b.accountId, b.balance]))
   const opening = new Map<number, number>()
-  for (const o of db.select().from(openingBalances).where(eq(openingBalances.fiscalYearId, fiscalYearId)).all()) {
-    opening.set(o.accountId, (opening.get(o.accountId) ?? 0) + ((o.side === 'debit') === (o.accountId !== accumulatedId) ? o.amount : -o.amount))
+  for (const o of db
+    .select()
+    .from(openingBalances)
+    .where(eq(openingBalances.fiscalYearId, fiscalYearId))
+    .all()) {
+    opening.set(
+      o.accountId,
+      (opening.get(o.accountId) ?? 0) +
+        ((o.side === 'debit') === (o.accountId !== accumulatedId) ? o.amount : -o.amount),
+    )
   }
-  const check = (accountId: number, accountName: string, at: { end: number; start: number; bookValue: number; slack: number; startSlack: number }): AssetAccountCheck => ({
+  const check = (
+    accountId: number,
+    accountName: string,
+    at: { end: number; start: number; bookValue: number; slack: number; startSlack: number },
+  ): AssetAccountCheck => ({
     accountId,
     accountName,
     books: yen(books.get(accountId) ?? 0),
     register: yen(at.end),
     slack: at.slack,
-    opening: { books: yen(opening.get(accountId) ?? 0), register: yen(at.start), bookValue: yen(at.bookValue), slack: at.startSlack },
+    opening: {
+      books: yen(opening.get(accountId) ?? 0),
+      register: yen(at.start),
+      bookValue: yen(at.bookValue),
+      slack: at.startSlack,
+    },
   })
-  const accumulated = (register: Map<number, RegisterBalance>, of: (r: RegisterBalance) => number) => [...register.values()].reduce((sum, r) => sum + of(r), 0)
+  const accumulated = (
+    register: Map<number, RegisterBalance>,
+    of: (r: RegisterBalance) => number,
+  ) => [...register.values()].reduce((sum, r) => sum + of(r), 0)
   return [
     ...[...assetAccounts(db).values()].map(({ id, name }) => {
       const [from, to] = [start.get(id) ?? NOTHING, end.get(id) ?? NOTHING]
-      return check(id, name, { end: to.amount, start: from.amount, bookValue: from.amount - from.accumulated, slack: to.slack, startSlack: from.slack + from.accumulatedSlack })
+      return check(id, name, {
+        end: to.amount,
+        start: from.amount,
+        bookValue: from.amount - from.accumulated,
+        slack: to.slack,
+        startSlack: from.slack + from.accumulatedSlack,
+      })
     }),
     check(accumulatedId, ACCUMULATED, {
       end: accumulated(end, (r) => r.accumulated),
@@ -78,22 +126,33 @@ interface RegisterBalance {
 const NOTHING: RegisterBalance = { amount: 0, accumulated: 0, slack: 0, accumulatedSlack: 0 }
 
 /** 年のはじめ（start）か終わり（end）の、台帳から計算した残高。 */
-function registerBalances(db: DataDb, year: number, at: 'start' | 'end'): Map<number, RegisterBalance> {
+function registerBalances(
+  db: DataDb,
+  year: number,
+  at: 'start' | 'end',
+): Map<number, RegisterBalance> {
   const last = at === 'start' ? year - 1 : year
   const recordMethod = recordMethodOf(db)
   const assets = assetAccounts(db)
-  const posted = recordMethod === 'indirect' ? accumulatedByAsset(db, `${last + 1}-01-01`) : new Map<number, number>()
+  const posted =
+    recordMethod === 'indirect'
+      ? accumulatedByAsset(db, `${last + 1}-01-01`)
+      : new Map<number, number>()
 
   const register = new Map<number, RegisterBalance>()
   for (const asset of listAssetRows(db)) {
     // 家で使っていた物は、事業に使い始めた年から帳簿に載る。
-    const enteredOn = isPrivateUse(asset) ? serviceStartOf(asset) : (asset.acquiredDate ?? serviceStartOf(asset))
+    const enteredOn = isPrivateUse(asset)
+      ? serviceStartOf(asset)
+      : (asset.acquiredDate ?? serviceStartOf(asset))
     if (asset.accountId === null || yearOf(enteredOn ?? '0000') > last) continue
     if (isGoneBy(asset, last) && !keepsDepreciating(asset)) continue
     const years = assetYears(db, asset)?.years ?? []
     const current = years.find((y) => y.year === year)
     // 今年の償却は、仕訳を入れるまで帳簿に出てこない。
-    const bookValue = openingOf(asset, years, year) - (at === 'end' && current?.booked ? current.depreciationAmount : 0)
+    const bookValue =
+      openingOf(asset, years, year) -
+      (at === 'end' && current?.booked ? current.depreciationAmount : 0)
     const direct = writesOffDirectly(asset, assets, recordMethod)
     const accumulated = direct ? (posted.get(asset.id) ?? 0) : grossOf(asset) - bookValue
     const slack = years.filter((y) => y.year <= last && !y.booked).length
@@ -137,7 +196,8 @@ function openingShifts(checks: readonly AssetAccountCheck[]): OpeningShift[] {
   const books = accumulated?.opening.books ?? 0
   if (books !== 0 && !near(books, entered, accumulated!.opening.slack)) return []
   const delta = missing + (books === 0 ? entered : 0)
-  if (delta !== 0) shifts.push({ accountId: accumulated!.accountId, subAccountId: null, delta: -delta })
+  if (delta !== 0)
+    shifts.push({ accountId: accumulated!.accountId, subAccountId: null, delta: -delta })
   return shifts
 }
 
@@ -175,7 +235,11 @@ export function purchaseCandidates(db: DataDb, fiscalYearId: number): AssetCandi
         or(
           inArray(accounts.id, depreciable),
           and(inArray(accounts.name, EXPENSES), gte(journalLines.amount, ASSET_THRESHOLD)),
-          and(eq(accounts.name, '地代家賃'), gte(journalLines.amount, PREPAID_THRESHOLD), or(...KEY_MONEY.map((word) => like(journalEntries.description, `%${word}%`)))),
+          and(
+            eq(accounts.name, '地代家賃'),
+            gte(journalLines.amount, PREPAID_THRESHOLD),
+            or(...KEY_MONEY.map((word) => like(journalEntries.description, `%${word}%`))),
+          ),
         ),
       ),
     )
@@ -185,7 +249,8 @@ export function purchaseCandidates(db: DataDb, fiscalYearId: number): AssetCandi
   const linked = new Map<number, number>()
   const loose: AssetRow[] = []
   for (const asset of listAssetRows(db)) {
-    if (asset.purchaseEntryId !== null) linked.set(asset.purchaseEntryId, (linked.get(asset.purchaseEntryId) ?? 0) + grossOf(asset))
+    if (asset.purchaseEntryId !== null)
+      linked.set(asset.purchaseEntryId, (linked.get(asset.purchaseEntryId) ?? 0) + grossOf(asset))
     else if (yearOf(asset.acquiredDate ?? '0000') === year) loose.push(asset)
   }
   const takeLoose = (match: (asset: AssetRow) => boolean) => {
@@ -196,14 +261,22 @@ export function purchaseCandidates(db: DataDb, fiscalYearId: number): AssetCandi
   const candidates: AssetCandidate[] = []
   for (const line of lines) {
     if (!depreciable.includes(line.accountId)) {
-      if (!linked.has(line.entryId)) candidates.push({ ...line, amount: yen(line.amount), kind: 'expense', registered: null })
+      if (!linked.has(line.entryId))
+        candidates.push({ ...line, amount: yen(line.amount), kind: 'expense', registered: null })
       continue
     }
     // 1件の仕訳でいくつかの資産を買っていることがあるので、台帳に入れた残りを見る。
     const used = Math.min(linked.get(line.entryId) ?? 0, line.amount)
     if (used > 0) linked.set(line.entryId, (linked.get(line.entryId) ?? 0) - used)
     const rest = line.amount - used
-    if (rest <= 0 || takeLoose((a) => (a.accountId === null || a.accountId === line.accountId) && a.acquisitionCost === rest)) continue
+    if (
+      rest <= 0 ||
+      takeLoose(
+        (a) =>
+          (a.accountId === null || a.accountId === line.accountId) && a.acquisitionCost === rest,
+      )
+    )
+      continue
     candidates.push({ ...line, amount: yen(rest), kind: 'asset', registered: null })
   }
   // 台帳にある資産と同じ額が経費にも入っていれば、償却と合わせて二重に経費になっている。
@@ -216,7 +289,12 @@ export function purchaseCandidates(db: DataDb, fiscalYearId: number): AssetCandi
 }
 
 /** 固定資産ではないと確かめた購入を、候補から外す（戻す）。 */
-export function setNotAsset(db: DataDb, fiscalYearId: number, entryId: number, notAsset: boolean): void {
+export function setNotAsset(
+  db: DataDb,
+  fiscalYearId: number,
+  entryId: number,
+  notAsset: boolean,
+): void {
   const others = requireFiscalYear(db, fiscalYearId).notAssets.filter((id) => id !== entryId)
   db.update(fiscalYears)
     .set({ notAssets: notAsset ? [...others, entryId] : others })

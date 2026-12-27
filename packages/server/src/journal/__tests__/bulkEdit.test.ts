@@ -24,15 +24,30 @@ afterEach(() => fs.rmSync(tmp, { recursive: true, force: true }))
 function setup(): { db: DataDb; fyId: number } {
   const db = new DbRouter().bookDb('bulk')
   seedDataPlane(db)
-  const fyId = db.insert(fiscalYears).values({ startDate: '2026-01-01', endDate: '2026-12-31', status: 'open', createdAt: 'x' }).returning().get().id
+  const fyId = db
+    .insert(fiscalYears)
+    .values({ startDate: '2026-01-01', endDate: '2026-12-31', status: 'open', createdAt: 'x' })
+    .returning()
+    .get().id
   return { db, fyId }
 }
-const accountId = (db: DataDb, name: string): number => db.select().from(accounts).where(eq(accounts.name, name)).get()!.id
+const accountId = (db: DataDb, name: string): number =>
+  db.select().from(accounts).where(eq(accounts.name, name)).get()!.id
 const pick = (db: DataDb, name: string, sub?: string) => {
   const id = accountId(db, name)
-  return { accountId: id, subAccountId: sub ? db.select().from(subAccounts).where(and(eq(subAccounts.accountId, id), eq(subAccounts.name, sub))).get()!.id : null }
+  return {
+    accountId: id,
+    subAccountId: sub
+      ? db
+          .select()
+          .from(subAccounts)
+          .where(and(eq(subAccounts.accountId, id), eq(subAccounts.name, sub)))
+          .get()!.id
+      : null,
+  }
 }
-const taxId = (db: DataDb, code: string): number => db.select().from(taxCategories).where(eq(taxCategories.code, code)).get()!.id
+const taxId = (db: DataDb, code: string): number =>
+  db.select().from(taxCategories).where(eq(taxCategories.code, code)).get()!.id
 const spend = (db: DataDb, name: string, amount: number, taxCategoryId?: number): number =>
   createManualEntry(db, {
     entryDate: '2026-05-10',
@@ -50,12 +65,24 @@ describe('仕訳をまとめて直す', () => {
     const usual = spend(db, '消耗品費', 11_000)
     const chosen = spend(db, '消耗品費', 1_080, taxId(db, 'PUR_8'))
     const other = spend(db, '会議費', 550)
-    const { logIds, skipped } = bulkEdit(db, { ids: [usual, chosen, other], account: { from: pick(db, '消耗品費'), to: pick(db, '租税公課') }, note: '科目の誤り' })
+    const { logIds, skipped } = bulkEdit(db, {
+      ids: [usual, chosen, other],
+      account: { from: pick(db, '消耗品費'), to: pick(db, '租税公課') },
+      note: '科目の誤り',
+    })
 
     expect(skipped).toEqual([])
     expect(logIds).toHaveLength(2)
-    expect(debit(db, usual)).toMatchObject({ accountName: '租税公課', taxCategoryLabel: '対象外', taxAmount: null })
-    expect(debit(db, chosen)).toMatchObject({ accountName: '租税公課', taxCategoryId: taxId(db, 'PUR_8'), taxAmount: 80 })
+    expect(debit(db, usual)).toMatchObject({
+      accountName: '租税公課',
+      taxCategoryLabel: '対象外',
+      taxAmount: null,
+    })
+    expect(debit(db, chosen)).toMatchObject({
+      accountName: '租税公課',
+      taxCategoryId: taxId(db, 'PUR_8'),
+      taxAmount: 80,
+    })
     expect(debit(db, other).accountName).toBe('会議費')
     expect(listAuditLogs(db, usual)).toMatchObject([{ action: 'update', note: '科目の誤り' }])
   })
@@ -86,9 +113,14 @@ describe('仕訳をまとめて直す', () => {
     const { db, fyId } = setup()
     const goods = accountId(db, '商品')
     postStock(db, fyId, [{ accountId: goods, amount: 50_000 }])
-    const stock = db.query.journalEntries.findFirst({ where: (e, { eq: is }) => is(e.source, 'stock') }).sync()!.id
+    const stock = db.query.journalEntries
+      .findFirst({ where: (e, { eq: is }) => is(e.source, 'stock') })
+      .sync()!.id
     const id = spend(db, '消耗品費', 11_000)
-    const { logIds, skipped } = bulkEdit(db, { ids: [stock, id], account: { from: pick(db, '消耗品費'), to: pick(db, '会議費') } })
+    const { logIds, skipped } = bulkEdit(db, {
+      ids: [stock, id],
+      account: { from: pick(db, '消耗品費'), to: pick(db, '会議費') },
+    })
     expect(logIds).toHaveLength(1)
     expect(skipped).toEqual([{ entryId: stock, reason: expect.stringContaining('決算整理の画面') }])
     expect(() => bulkEdit(db, { ids: [id] })).toThrow('変える内容を選んでください')
@@ -97,7 +129,10 @@ describe('仕訳をまとめて直す', () => {
   it('元に戻せる。そのあとでまた直した仕訳は、戻さない', () => {
     const { db } = setup()
     const [a, b] = [spend(db, '消耗品費', 11_000), spend(db, '消耗品費', 22_000)]
-    const { logIds } = bulkEdit(db, { ids: [a, b], account: { from: pick(db, '消耗品費'), to: pick(db, '会議費') } })
+    const { logIds } = bulkEdit(db, {
+      ids: [a, b],
+      account: { from: pick(db, '消耗品費'), to: pick(db, '会議費') },
+    })
     updateEntry(db, b, { entryDate: '2026-05-11', lines: getEntry(db, b).lines })
 
     const back = revertBulkEdit(db, logIds)

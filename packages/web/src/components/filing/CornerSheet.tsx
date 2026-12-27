@@ -1,7 +1,25 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { FILING_PART_LABELS } from '@kanean/shared'
-import { api, type FilingInstructionSheet, type FilingSheetGroup, type FilingSheetItem } from '../../api.js'
-import { aiGuide, entryKey, groupProgress, isBlank, markEntered, sameText, sheetBlocks, sheetParts, unmarkEntered, type Entered, type GroupProgress, type SheetBlock } from '../../lib/filing.js'
+import {
+  api,
+  type FilingInstructionSheet,
+  type FilingSheetGroup,
+  type FilingSheetItem,
+} from '../../api.js'
+import {
+  aiGuide,
+  entryKey,
+  groupProgress,
+  isBlank,
+  markEntered,
+  sameText,
+  sheetBlocks,
+  sheetParts,
+  unmarkEntered,
+  type Entered,
+  type GroupProgress,
+  type SheetBlock,
+} from '../../lib/filing.js'
 import { useQuery } from '../../lib/query.js'
 import { useStored } from '../../lib/stored.js'
 import { useWorkspace } from '../../lib/workspace.js'
@@ -19,11 +37,18 @@ const SEEN = 400
  * 作成コーナーに入れる値を、コーナーの画面の順に出す。押すと写せて、どこまで入れたかを覚えておく。
  * 入れた後に帳簿が変わったら、入れ直す欄を知らせる。
  */
-export function CornerSheet({ sheet, onDone }: { sheet: FilingInstructionSheet; onDone: () => void }) {
+export function CornerSheet({
+  sheet,
+  onDone,
+}: {
+  sheet: FilingInstructionSheet
+  onDone: () => void
+}) {
   const { book } = useWorkspace()
   const [entered, setEntered] = useStored<Entered>(`filing/${book.id}/${sheet.year}`, {})
   const progress = new Map(sheet.groups.map((g) => [g.id, groupProgress(entered, g)]))
-  const nextOf = (from: number) => sheet.groups.slice(from).find((g) => !progress.get(g.id)!.done)?.id ?? null
+  const nextOf = (from: number) =>
+    sheet.groups.slice(from).find((g) => !progress.get(g.id)!.done)?.id ?? null
   const [open, setOpen] = useState<string | null>(() => nextOf(0))
   const list = useRef<HTMLDivElement>(null)
 
@@ -52,7 +77,8 @@ export function CornerSheet({ sheet, onDone }: { sheet: FilingInstructionSheet; 
     setFinished(null)
   }
   const show = (id: string | null) => {
-    settle.current = (el) => void el.querySelector('[aria-expanded="true"]')?.scrollIntoView({ block: 'start' })
+    settle.current = (el) =>
+      void el.querySelector('[aria-expanded="true"]')?.scrollIntoView({ block: 'start' })
     setOpen(id)
   }
   /** 済んだら次の画面へ。送信まで進んだところでは、次を開かずに記録の案内を見せる。 */
@@ -63,7 +89,8 @@ export function CornerSheet({ sheet, onDone }: { sheet: FilingInstructionSheet; 
     const move = () => {
       setFinished(null)
       if (group.part !== 'statement' && !others.some((g) => g.part === group.part)) {
-        settle.current = (el) => void el.querySelector(`[data-sent="${group.part}"]`)?.scrollIntoView({ block: 'center' })
+        settle.current = (el) =>
+          void el.querySelector(`[data-sent="${group.part}"]`)?.scrollIntoView({ block: 'center' })
         setOpen(null)
         return
       }
@@ -86,7 +113,12 @@ export function CornerSheet({ sheet, onDone }: { sheet: FilingInstructionSheet; 
     const isOpen = open === group.id
     return (
       <li key={group.id}>
-        <GroupHead title={title} progress={p} open={isOpen} onToggle={(head) => toggle(group.id, head)} />
+        <GroupHead
+          title={title}
+          progress={p}
+          open={isOpen}
+          onToggle={(head) => toggle(group.id, head)}
+        />
         {isOpen && (
           <div className="corner-body">
             {group.guide && <p className="corner-how">{group.guide}</p>}
@@ -99,12 +131,20 @@ export function CornerSheet({ sheet, onDone }: { sheet: FilingInstructionSheet; 
               </div>
             ) : (
               <div className="corner-foot">
-                <button type="button" className={p.done ? 'btn' : 'btn btn-primary'} onClick={() => finish(group)}>
+                <button
+                  type="button"
+                  className={p.done ? 'btn' : 'btn btn-primary'}
+                  onClick={() => finish(group)}
+                >
                   <Icon name="check" />
                   {p.changed.length > 0 ? '入れ直した' : 'この画面は済んだ'}
                 </button>
                 {Object.keys(entered).some((key) => key.startsWith(`${group.id}/`)) && (
-                  <button type="button" className="btn-link quiet muted small" onClick={() => setEntered(unmarkEntered(entered, group))}>
+                  <button
+                    type="button"
+                    className="btn-link quiet muted small"
+                    onClick={() => setEntered(unmarkEntered(entered, group))}
+                  >
                     まだの状態に戻す
                   </button>
                 )}
@@ -129,7 +169,8 @@ export function CornerSheet({ sheet, onDone }: { sheet: FilingInstructionSheet; 
             </button>
           }
         >
-          入れた後に帳簿が変わりました。{stale.length}つの画面で、コーナーに入れた値が古くなっています。
+          入れた後に帳簿が変わりました。{stale.length}
+          つの画面で、コーナーに入れた値が古くなっています。
         </Callout>
       )}
       <ul className="corner-legend">
@@ -153,7 +194,11 @@ export function CornerSheet({ sheet, onDone }: { sheet: FilingInstructionSheet; 
             <section key={part}>
               <h2>
                 {FILING_PART_LABELS[part]}
-                <span className="muted small">{done === groups.length ? 'すべて済み' : `${groups.length}画面${done > 0 ? `のうち${done}つ済み` : ''}`}</span>
+                <span className="muted small">
+                  {done === groups.length
+                    ? 'すべて済み'
+                    : `${groups.length}画面${done > 0 ? `のうち${done}つ済み` : ''}`}
+                </span>
               </h2>
               <ol className="corner-list">
                 {screens.map(({ name, groups: same }) =>
@@ -177,7 +222,8 @@ export function CornerSheet({ sheet, onDone }: { sheet: FilingInstructionSheet; 
                       </button>
                     }
                   >
-                    {FILING_PART_LABELS[part]}の画面をすべて入れ終えました。送信したら、受付番号を記録しておきましょう。
+                    {FILING_PART_LABELS[part]}
+                    の画面をすべて入れ終えました。送信したら、受付番号を記録しておきましょう。
                   </Callout>
                 </div>
               )}
@@ -222,14 +268,25 @@ function OwnAnswers({ sheet }: { sheet: FilingInstructionSheet }) {
   const parts = sheetParts(sheet.groups)
     .map(({ part, groups }) => ({
       part,
-      items: groups.flatMap((g) => g.items.filter((i) => i.kind === 'ask').map((item, at) => ({ key: entryKey(g, item), item, screen: at === 0 ? g.screen : null }))),
+      items: groups.flatMap((g) =>
+        g.items
+          .filter((i) => i.kind === 'ask')
+          .map((item, at) => ({
+            key: entryKey(g, item),
+            item,
+            screen: at === 0 ? g.screen : null,
+          })),
+      ),
     }))
     .filter((p) => p.items.length > 0)
   const count = parts.reduce((sum, p) => sum + p.items.length, 0)
   if (count === 0) return null
   return (
     <details>
-      <summary>帳簿に無く、自分で答える欄が{count}あります。始める前に見ておくと、途中で書類を探さずに済みます</summary>
+      <summary>
+        帳簿に無く、自分で答える欄が{count}
+        あります。始める前に見ておくと、途中で書類を探さずに済みます
+      </summary>
       {parts.map(({ part, items }) => (
         <div key={part}>
           <h4>{FILING_PART_LABELS[part]}</h4>
@@ -248,14 +305,37 @@ function OwnAnswers({ sheet }: { sheet: FilingInstructionSheet }) {
   )
 }
 
-function GroupHead({ title, progress: { done, copied, total, changed }, open, onToggle }: { title: string; progress: GroupProgress; open: boolean; onToggle: (head: HTMLElement) => void }) {
+function GroupHead({
+  title,
+  progress: { done, copied, total, changed },
+  open,
+  onToggle,
+}: {
+  title: string
+  progress: GroupProgress
+  open: boolean
+  onToggle: (head: HTMLElement) => void
+}) {
   return (
-    <button type="button" className="corner-head" aria-expanded={open} onClick={(e) => onToggle(e.currentTarget)}>
+    <button
+      type="button"
+      className="corner-head"
+      aria-expanded={open}
+      onClick={(e) => onToggle(e.currentTarget)}
+    >
       <span className={changed.length > 0 ? 'warn-text' : done ? 'ok-text' : 'muted'}>
         <Icon name={changed.length > 0 ? 'warn' : done ? 'ok' : 'circle'} size={18} />
       </span>
       <span className="grow">{title}</span>
-      <span className="muted small">{changed.length > 0 ? `入れた後に${changed.length}か所変わりました` : done ? '済み' : copied > 0 ? `${copied} / ${total}` : ''}</span>
+      <span className="muted small">
+        {changed.length > 0
+          ? `入れた後に${changed.length}か所変わりました`
+          : done
+            ? '済み'
+            : copied > 0
+              ? `${copied} / ${total}`
+              : ''}
+      </span>
       <Icon name={open ? 'up' : 'down'} />
     </button>
   )
@@ -270,7 +350,10 @@ function Changes({ progress: { changed } }: { progress: GroupProgress }) {
       <ul className="corner-changes">
         {changed.map((c) => (
           <li key={c.field}>
-            {c.field}　{plain(c.before)} → {c.now === null ? '空欄に戻す' : c.now === '' ? '自分で入力' : plain(c.now)}
+            {c.field}
+            {'　'}
+            {plain(c.before)} →{' '}
+            {c.now === null ? '空欄に戻す' : c.now === '' ? '自分で入力' : plain(c.now)}
           </li>
         ))}
       </ul>
@@ -279,17 +362,42 @@ function Changes({ progress: { changed } }: { progress: GroupProgress }) {
 }
 
 /** 数字だけの値は、桁を区切って見せる（写すのは区切りのない値）。 */
-const plain = (value: string): string => (/^-?\d+$/.test(value) && value.length < 12 ? Number(value).toLocaleString() : value)
-const shown = (item: FilingSheetItem): string => (item.amount === null ? item.value : item.amount.toLocaleString())
+const plain = (value: string): string =>
+  /^-?\d+$/.test(value) && value.length < 12 ? Number(value).toLocaleString() : value
+const shown = (item: FilingSheetItem): string =>
+  item.amount === null ? item.value : item.amount.toLocaleString()
 
-function Blocks({ group, entered, onCopy }: { group: FilingSheetGroup; entered: Entered; onCopy: (item: FilingSheetItem) => void }) {
-  const cell = (item: FilingSheetItem) => <Value item={item} done={entered[entryKey(group, item)] === item.value} onCopy={() => onCopy(item)} />
+function Blocks({
+  group,
+  entered,
+  onCopy,
+}: {
+  group: FilingSheetGroup
+  entered: Entered
+  onCopy: (item: FilingSheetItem) => void
+}) {
+  const cell = (item: FilingSheetItem) => (
+    <Value
+      item={item}
+      done={entered[entryKey(group, item)] === item.value}
+      onCopy={() => onCopy(item)}
+    />
+  )
   const blocks = sheetBlocks(group.items)
-  if (blocks.length === 0) return <p className="muted">入れる金額はありません。どの欄も空欄のまま進みます。</p>
+  if (blocks.length === 0)
+    return <p className="muted">入れる金額はありません。どの欄も空欄のまま進みます。</p>
   return (
     <>
-      {blocks.map((b) => (b.kind === 'table' ? <SheetTable key={b.name} block={b} cell={cell} /> : <SheetFields key={b.items[0].field} items={b.items} cell={cell} />))}
-      {group.items.some(isBlank) && <p className="muted small">0円の欄は、空欄のままで構いません。</p>}
+      {blocks.map((b) =>
+        b.kind === 'table' ? (
+          <SheetTable key={b.name} block={b} cell={cell} />
+        ) : (
+          <SheetFields key={b.items[0].field} items={b.items} cell={cell} />
+        ),
+      )}
+      {group.items.some(isBlank) && (
+        <p className="muted small">0円の欄は、空欄のままで構いません。</p>
+      )}
     </>
   )
 }
@@ -314,9 +422,17 @@ function SheetFields({ items, cell }: { items: FilingSheetItem[]; cell: CellOf }
   )
 }
 
-function SheetTable({ block: { name, columns, rows }, cell }: { block: Extract<SheetBlock, { kind: 'table' }>; cell: CellOf }) {
+function SheetTable({
+  block: { name, columns, rows },
+  cell,
+}: {
+  block: Extract<SheetBlock, { kind: 'table' }>
+  cell: CellOf
+}) {
   // 行の名前そのものを入れる列（売上先名など）があれば、行の見出しを重ねて出さない。
-  const named = columns.some((_, i) => rows.every((r) => r.cells[i] && sameText(r.cells[i].value, r.name)))
+  const named = columns.some((_, i) =>
+    rows.every((r) => r.cells[i] && sameText(r.cells[i].value, r.name)),
+  )
   const numeric = (i: number) => rows.some((r) => r.cells[i] != null && r.cells[i].amount !== null)
   const notes = [...new Set(rows.flatMap((r) => r.cells.flatMap((c) => c?.note ?? [])))]
   return (
@@ -362,13 +478,26 @@ const Pick = ({ children }: { children: React.ReactNode }) => (
 )
 
 /** 1つの欄の値。入れる値は押すと写せる。 */
-function Value({ item, done, onCopy }: { item: FilingSheetItem; done: boolean; onCopy: () => void }) {
+function Value({
+  item,
+  done,
+  onCopy,
+}: {
+  item: FilingSheetItem
+  done: boolean
+  onCopy: () => void
+}) {
   if (isBlank(item)) return <span className="muted">−</span>
   if (item.kind === 'ask') return <span className="muted">自分で入力</span>
   if (item.kind === 'select') return <Pick>{item.value}</Pick>
   if (item.kind === 'verify') return <span className="corner-value auto">{shown(item)}</span>
   return (
-    <button type="button" className={done ? 'corner-value done' : 'corner-value'} title={`${item.field} を写す`} onClick={onCopy}>
+    <button
+      type="button"
+      className={done ? 'corner-value done' : 'corner-value'}
+      title={`${item.field} を写す`}
+      onClick={onCopy}
+    >
       {shown(item)}
       {done && <Icon name="check" size={9} />}
     </button>

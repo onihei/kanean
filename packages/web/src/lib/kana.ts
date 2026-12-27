@@ -2,7 +2,17 @@ import { foldText } from '@kanean/shared'
 
 /** 候補の検索。漢字・かな・カナ・ローマ字のどれで打っても、名前か読みに当たるようにする。 */
 
-const SYLLABLES = new Map([['shi', 'し'], ['chi', 'ち'], ['tsu', 'つ'], ['thi', 'てぃ'], ['dhi', 'でぃ'], ['wi', 'うぃ'], ['we', 'うぇ'], ['nn', 'ん'], ['-', 'ー']])
+const SYLLABLES = new Map([
+  ['shi', 'し'],
+  ['chi', 'ち'],
+  ['tsu', 'つ'],
+  ['thi', 'てぃ'],
+  ['dhi', 'でぃ'],
+  ['wi', 'うぃ'],
+  ['we', 'うぇ'],
+  ['nn', 'ん'],
+  ['-', 'ー'],
+])
 const addRow = (consonant: string, kana: string): void => {
   ;[...'aiueo'].forEach((v, i) => {
     const k = kana.split(' ')[i]
@@ -26,7 +36,22 @@ addRow('b', 'ば び ぶ べ ぼ')
 addRow('p', 'ぱ ぴ ぷ ぺ ぽ')
 addRow('f', 'ふぁ ふぃ ふ ふぇ ふぉ')
 addRow('j', 'じゃ じ じゅ じぇ じょ')
-for (const [c, k] of [['ky', 'き'], ['sy', 'し'], ['sh', 'し'], ['ty', 'ち'], ['ch', 'ち'], ['ny', 'に'], ['hy', 'ひ'], ['my', 'み'], ['ry', 'り'], ['gy', 'ぎ'], ['zy', 'じ'], ['jy', 'じ'], ['by', 'び'], ['py', 'ぴ']]) {
+for (const [c, k] of [
+  ['ky', 'き'],
+  ['sy', 'し'],
+  ['sh', 'し'],
+  ['ty', 'ち'],
+  ['ch', 'ち'],
+  ['ny', 'に'],
+  ['hy', 'ひ'],
+  ['my', 'み'],
+  ['ry', 'り'],
+  ['gy', 'ぎ'],
+  ['zy', 'じ'],
+  ['jy', 'じ'],
+  ['by', 'び'],
+  ['py', 'ぴ'],
+]) {
   addRow(c, `${k}ゃ - ${k}ゅ ${k}ぇ ${k}ょ`)
 }
 
@@ -46,7 +71,9 @@ export function readRomaji(text: string): { kana: string; next: string } | null 
   let rest = text
   while (rest) {
     // 「konna」の nn は、ん と な行
-    const roman = [3, 2, 1].map((n) => rest.slice(0, n)).find((s) => SYLLABLES.has(s) && !(s === 'nn' && /^nn[aiueoy]/.test(rest)))
+    const roman = [3, 2, 1]
+      .map((n) => rest.slice(0, n))
+      .find((s) => SYLLABLES.has(s) && !(s === 'nn' && /^nn[aiueoy]/.test(rest)))
     if (roman) kana += SYLLABLES.get(roman)
     else if (NEXT.has(rest)) return { kana, next: NEXT.get(rest)! }
     else if (rest[0] === 'n') kana += 'ん'
@@ -78,7 +105,9 @@ const unvoiced = (text: string): string => text.normalize('NFD').replace(/[\u309
 /** ローマ字で打たれた語が指すかなの形。「kaigi」は「かいぎょう」には当てない（その先を打つなら「kaigyo」になる）。 */
 function romajiPattern(term: string): string | null {
   const read = readRomaji(term)
-  return read && foldLongVowels(read.kana) + (read.next ? `[${read.next}]` : '(?![ゃゅょぁぃぅぇぉ])')
+  return (
+    read && foldLongVowels(read.kana) + (read.next ? `[${read.next}]` : '(?![ゃゅょぁぃぅぇぉ])')
+  )
 }
 
 /**

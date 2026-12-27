@@ -3,7 +3,22 @@ import type { Account, SubAccount, TaxCategory } from '../../api.js'
 import { findOptions } from '../../ui/inputs.js'
 import { accountOptions, usualTaxCategories, type Masters } from '../masters.js'
 
-const tax = (id: number, code: string, direction: string, over: Partial<TaxCategory> = {}): TaxCategory => ({ id, code, label: code, taxability: 'taxable', direction, rate: 10, adjustment: 'none', simplifiedCategory: null, ...over })
+const tax = (
+  id: number,
+  code: string,
+  direction: string,
+  over: Partial<TaxCategory> = {},
+): TaxCategory => ({
+  id,
+  code,
+  label: code,
+  taxability: 'taxable',
+  direction,
+  rate: 10,
+  adjustment: 'none',
+  simplifiedCategory: null,
+  ...over,
+})
 const taxCategories = [
   tax(1, 'PUR_10', 'purchase'),
   tax(2, 'PUR_8', 'purchase', { rate: 8 }),
@@ -14,15 +29,25 @@ const taxCategories = [
   tax(7, 'OUT', 'none', { rate: null, taxability: 'out_of_scope' }),
   tax(8, 'OUT_PUR', 'purchase', { rate: null, taxability: 'out_of_scope' }),
 ]
-const account = (id: number, section: string, defaultTaxCategoryId: number | null) => ({ id, name: `科目${id}`, section, defaultTaxCategoryId }) as Account
+const account = (id: number, section: string, defaultTaxCategoryId: number | null) =>
+  ({ id, name: `科目${id}`, section, defaultTaxCategoryId }) as Account
 const masters: Masters = {
-  accounts: [account(1, '経費', 1), account(2, '売上原価', 7), account(3, '売上', 4), account(4, '売上', 5), account(5, '流動資産', 7), account(6, '固定資産', 1), account(7, '経費', 8)],
+  accounts: [
+    account(1, '経費', 1),
+    account(2, '売上原価', 7),
+    account(3, '売上', 4),
+    account(4, '売上', 5),
+    account(5, '流動資産', 7),
+    account(6, '固定資産', 1),
+    account(7, '経費', 8),
+  ],
   subAccounts: [],
   taxCategories,
   counterparties: [],
   departments: [],
 }
-const codes = (accountId: number) => usualTaxCategories(masters, { accountId, subAccountId: null }, '2026-05-01').map((t) => t.code)
+const codes = (accountId: number) =>
+  usualTaxCategories(masters, { accountId, subAccountId: null }, '2026-05-01').map((t) => t.code)
 
 describe('科目ごとの税区分の候補', () => {
   it('経費は仕入の側だけ。既定が対象外の科目でも同じ', () => {
@@ -62,13 +87,36 @@ describe('科目を、ふだんの言葉で探す', () => {
   ]
   const chart = (used: Record<string, number> = {}): Masters => ({
     ...masters,
-    accounts: names.map(([name, searchKey], i) => ({ id: i + 1, name, searchKey, category: '', reportType: i < 10 ? 'BS' : 'PL', usedCount: used[name] ?? 0 }) as Account),
-    subAccounts: names.flatMap(([, , ...subs], i) => subs.map((name, n) => ({ id: (i + 1) * 100 + n, accountId: i + 1, name }) as SubAccount)),
+    accounts: names.map(
+      ([name, searchKey], i) =>
+        ({
+          id: i + 1,
+          name,
+          searchKey,
+          category: '',
+          reportType: i < 10 ? 'BS' : 'PL',
+          usedCount: used[name] ?? 0,
+        }) as Account,
+    ),
+    subAccounts: names.flatMap(([, , ...subs], i) =>
+      subs.map((name, n) => ({ id: (i + 1) * 100 + n, accountId: i + 1, name }) as SubAccount),
+    ),
   })
-  const find = (text: string, flow?: 'in' | 'out', used?: Record<string, number>) => findOptions(accountOptions(chart(used), undefined, flow), text).map((o) => o.label)
+  const find = (text: string, flow?: 'in' | 'out', used?: Record<string, number>) =>
+    findOptions(accountOptions(chart(used), undefined, flow), text).map((o) => o.label)
 
   it('自分の税金や保険料は、従業員の分の預り金より先に事業主貸を出す', () => {
-    for (const word of ['住民税', '所得税', 'じゅうみんぜい', '国保', '生活費', '引き出し', '医療費', '予定納税']) expect(find(word, 'out')[0], word).toBe('事業主貸')
+    for (const word of [
+      '住民税',
+      '所得税',
+      'じゅうみんぜい',
+      '国保',
+      '生活費',
+      '引き出し',
+      '医療費',
+      '予定納税',
+    ])
+      expect(find(word, 'out')[0], word).toBe('事業主貸')
     expect(find('住民税', 'out')).toEqual(['事業主貸', '預り金 ／ 住民税'])
     expect(find('住民税', 'out', { 預り金: 3 })[0]).toBe('預り金 ／ 住民税')
   })
@@ -84,7 +132,8 @@ describe('科目を、ふだんの言葉で探す', () => {
   })
 
   it('口座は、銀行の名前のつづりでも読みでも見つかる', () => {
-    for (const text of ['ufj', 'UFJ', 'みつびし', 'mitsub']) expect(find(text), text).toEqual(['普通預金 ／ 三菱UFJ銀行'])
+    for (const text of ['ufj', 'UFJ', 'みつびし', 'mitsub'])
+      expect(find(text), text).toEqual(['普通預金 ／ 三菱UFJ銀行'])
     expect(find('らくてん じぎょう')).toEqual(['普通預金 ／ 楽天銀行 事業用'])
   })
 

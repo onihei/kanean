@@ -108,12 +108,24 @@ export async function snapshotDb(srcFile: string, destFile: string): Promise<voi
 }
 
 /** backup_status に帳簿ごとの最新結果を記録する（bookId ごとに1行＝洗い替え）。失敗しても本処理は止めない。 */
-function recordStatus(control: ControlDb, bookId: string, outcome: BackupOutcome, dir: string, at: string): void {
+function recordStatus(
+  control: ControlDb,
+  bookId: string,
+  outcome: BackupOutcome,
+  dir: string,
+  at: string,
+): void {
   try {
     control.delete(backupStatus).where(eq(backupStatus.bookId, bookId)).run()
     control
       .insert(backupStatus)
-      .values({ bookId, lastBackupAt: at, lastStatus: outcome.ok ? 'success' : 'failed', destination: dir, detail: outcome.error ?? null })
+      .values({
+        bookId,
+        lastBackupAt: at,
+        lastStatus: outcome.ok ? 'success' : 'failed',
+        destination: dir,
+        detail: outcome.error ?? null,
+      })
       .run()
   } catch (e) {
     // 状態記録の失敗（例: control.books に該当行が無い孤立DB）はバックアップ自体の成否に影響させないが、可視化する。
@@ -130,7 +142,9 @@ function pruneOldBackups(root: string, retention: number, kind: BackupKind): str
   const isDeploy = kind === 'deploy'
   const dirs = fs
     .readdirSync(root, { withFileTypes: true })
-    .filter((d) => d.isDirectory() && STAMP_RE.test(d.name) && d.name.endsWith('-deploy') === isDeploy)
+    .filter(
+      (d) => d.isDirectory() && STAMP_RE.test(d.name) && d.name.endsWith('-deploy') === isDeploy,
+    )
     .map((d) => d.name)
     .sort()
   const toPrune = dirs.slice(0, Math.max(0, dirs.length - retention))
@@ -188,10 +202,13 @@ export async function backupAllDatabases(
         }
       } catch (e) {
         outcome.ok = false
-        outcome.error = dbSnapshotOk ? `証憑コピー失敗: ${(e as Error).message}` : (e as Error).message
+        outcome.error = dbSnapshotOk
+          ? `証憑コピー失敗: ${(e as Error).message}`
+          : (e as Error).message
         // DB スナップショットは検証済みなら**残す**（証憑コピーの失敗で健全な DB 復元点まで
         // 失わない。この不変条件は証憑同梱以前から維持）。中途半端な証憑ディレクトリだけ破棄する。
-        if (!dbSnapshotOk) fs.rmSync(path.join(backupDir, 'books', `${bookId}.sqlite`), { force: true })
+        if (!dbSnapshotOk)
+          fs.rmSync(path.join(backupDir, 'books', `${bookId}.sqlite`), { force: true })
         fs.rmSync(path.join(backupDir, 'books', bookId), { recursive: true, force: true })
       }
       recordStatus(controlDb, bookId, outcome, backupDir, at)

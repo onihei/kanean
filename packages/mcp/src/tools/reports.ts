@@ -25,9 +25,7 @@ const dateArgs = {
 }
 
 /** 承認待ちの件数を添える。集計そのものには入っていないことを明示するため。 */
-async function pendingDraftCount(
-  call: <T>(urlPath: string) => Promise<T>,
-): Promise<number> {
+async function pendingDraftCount(call: <T>(urlPath: string) => Promise<T>): Promise<number> {
   const { entries } = await call<{ entries: unknown[] }>('/api/entries?status=draft')
   return entries.length
 }
@@ -55,10 +53,16 @@ export function registerReportTools(server: McpServer, deps: ToolDeps): void {
     },
     async (args, call) => {
       const [{ report }, pending] = await Promise.all([
-        call<{ report: TrialBalance }>(`/api/reports/trial-balance${query({ from: args.from, to: args.to })}`),
+        call<{ report: TrialBalance }>(
+          `/api/reports/trial-balance${query({ from: args.from, to: args.to })}`,
+        ),
         pendingDraftCount(call),
       ])
-      return ok({ data: report, counts: { pendingDrafts: pending }, nextActions: draftNote(pending) })
+      return ok({
+        data: report,
+        counts: { pendingDrafts: pending },
+        nextActions: draftNote(pending),
+      })
     },
   )
 
@@ -76,7 +80,11 @@ export function registerReportTools(server: McpServer, deps: ToolDeps): void {
         call<{ report: ProfitAndLoss }>('/api/reports/pl'),
         pendingDraftCount(call),
       ])
-      return ok({ data: report, counts: { pendingDrafts: pending }, nextActions: draftNote(pending) })
+      return ok({
+        data: report,
+        counts: { pendingDrafts: pending },
+        nextActions: draftNote(pending),
+      })
     },
   )
 
@@ -94,7 +102,11 @@ export function registerReportTools(server: McpServer, deps: ToolDeps): void {
         call<{ report: BalanceSheet }>('/api/reports/bs'),
         pendingDraftCount(call),
       ])
-      return ok({ data: report, counts: { pendingDrafts: pending }, nextActions: draftNote(pending) })
+      return ok({
+        data: report,
+        counts: { pendingDrafts: pending },
+        nextActions: draftNote(pending),
+      })
     },
   )
 
@@ -128,8 +140,14 @@ export function registerReportTools(server: McpServer, deps: ToolDeps): void {
           ],
         })
       }
-      const path = subAccountId ? `/api/reports/sub-ledger/${subAccountId}` : `/api/reports/ledger/${accountId}`
-      const narrowed = query({ sub: subAccountId === NO_SUB_ID ? 'none' : undefined, from: args.from, to: args.to })
+      const path = subAccountId
+        ? `/api/reports/sub-ledger/${subAccountId}`
+        : `/api/reports/ledger/${accountId}`
+      const narrowed = query({
+        sub: subAccountId === NO_SUB_ID ? 'none' : undefined,
+        from: args.from,
+        to: args.to,
+      })
       const [report, pending] = await Promise.all([
         call<{ report: GeneralLedger | SubLedger }>(path + narrowed),
         pendingDraftCount(call),
@@ -186,7 +204,11 @@ export function registerReportTools(server: McpServer, deps: ToolDeps): void {
             // normal_balance 方向の残高（正＝通常側）。`to` のみ指定で期末時点の累計になる。
             balance: row.balance,
             normalBalance: row.normalBalance,
-            subs: row.subs.map(({ subAccountId, name, balance }) => ({ subAccountId, name, balance })),
+            subs: row.subs.map(({ subAccountId, name, balance }) => ({
+              subAccountId,
+              name,
+              balance,
+            })),
           })),
         },
         counts: { pendingDrafts: pending, matchedAccounts: matched.length },

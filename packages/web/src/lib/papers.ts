@@ -7,4 +7,5 @@ export const PAPERS = {
 
 export type PaperKey = keyof typeof PAPERS
 
-export const paperFilename = (paper: PaperKey, year: number): string => `${PAPERS[paper].name}_${year}年分.pdf`
+export const paperFilename = (paper: PaperKey, year: number): string =>
+  `${PAPERS[paper].name}_${year}年分.pdf`

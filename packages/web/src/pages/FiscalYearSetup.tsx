@@ -42,10 +42,25 @@ export function FiscalYearSetup({
   }
 
   return (
-    <Welcome title="どの年の帳簿から始めますか？" lead="個人事業の会計年度は、1月1日から12月31日までです。次の年度は、いつでも続けて始められます。">
+    <Welcome
+      title="どの年の帳簿から始めますか？"
+      lead="個人事業の会計年度は、1月1日から12月31日までです。次の年度は、いつでも続けて始められます。"
+    >
       <section className="stack">
-        <Field label="最初の会計年度" hint={year == null ? undefined : `${year}年分の確定申告（${year + 1}年の2〜3月に提出）に使う帳簿です`} style={{ maxWidth: 380 }}>
-          <select value={year ?? ''} disabled={suggested == null} onChange={(e) => setYear(Number(e.target.value))}>
+        <Field
+          label="最初の会計年度"
+          hint={
+            year == null
+              ? undefined
+              : `${year}年分の確定申告（${year + 1}年の2〜3月に提出）に使う帳簿です`
+          }
+          style={{ maxWidth: 380 }}
+        >
+          <select
+            value={year ?? ''}
+            disabled={suggested == null}
+            onChange={(e) => setYear(Number(e.target.value))}
+          >
             {suggested != null &&
               [1, 0, -1, -2, -3].map((d) => (
                 <option key={d} value={suggested + d}>
@@ -54,18 +69,29 @@ export function FiscalYearSetup({
               ))}
           </select>
         </Field>
-        <button type="button" className="btn btn-primary" style={{ alignSelf: 'flex-start' }} disabled={year == null || busy} onClick={start}>
+        <button
+          type="button"
+          className="btn btn-primary"
+          style={{ alignSelf: 'flex-start' }}
+          disabled={year == null || busy}
+          onClick={start}
+        >
           この年度で始める
         </button>
       </section>
       <section className="stack from-other">
         <h2>ほかの会計ソフトから移るとき</h2>
-        <p className="sub">前のソフトで書き出した仕訳帳（CSV）を取り込むと、その年の帳簿ができます。何年分でも、まとめて取り込めます。</p>
+        <p className="sub">
+          前のソフトで書き出した仕訳帳（CSV）を取り込むと、その年の帳簿ができます。何年分でも、まとめて取り込めます。
+        </p>
         <JournalDrop onImported={() => void onDone()} />
       </section>
       <section className="stack from-other">
         <h2>別のパソコンの Kanean から移るとき</h2>
-        <p className="sub">前のパソコンで、設定の「データの保管」にある「すべて書き出す」を押すと、zip ができます。取り込むと、仕訳も証憑もそのまま、続きから使えます。</p>
+        <p className="sub">
+          前のパソコンで、設定の「データの保管」にある「すべて書き出す」を押すと、zip
+          ができます。取り込むと、仕訳も証憑もそのまま、続きから使えます。
+        </p>
         <BookDrop mode={mode} onImported={(r) => onMovedIn(r.bookId)} />
       </section>
       <button type="button" className="back" onClick={back.go}>

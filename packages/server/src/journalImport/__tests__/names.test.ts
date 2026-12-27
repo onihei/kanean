@@ -50,13 +50,24 @@ describe('taxCodeOf', () => {
     ['課税仕入 1%', 'PUR_1'],
   ])('%s → %s', (name, code) => expect(taxCodeOf(name)).toBe(code))
 
-  it.each(['', '不明', '課税売上 5%', '課税売上-貸倒回収 10%', '輸入仕入-本体 10%', '課対輸本7.8%', '地消貨割2.2%', '特定課税仕入 10%'])('「%s」は読み替えない', (name) =>
-    expect(taxCodeOf(name)).toBeUndefined(),
-  )
+  it.each([
+    '',
+    '不明',
+    '課税売上 5%',
+    '課税売上-貸倒回収 10%',
+    '輸入仕入-本体 10%',
+    '課対輸本7.8%',
+    '地消貨割2.2%',
+    '特定課税仕入 10%',
+  ])('「%s」は読み替えない', (name) => expect(taxCodeOf(name)).toBeUndefined())
 })
 
 describe('usualName', () => {
-  const own = new Set(ACCOUNTS_CHART_CSV.split('\n').slice(1).map((l) => l.split(',')[3]))
+  const own = new Set(
+    ACCOUNTS_CHART_CSV.split('\n')
+      .slice(1)
+      .map((l) => l.split(',')[3]),
+  )
 
   it.each([
     ['外注費', '外注工賃'],
@@ -76,7 +87,17 @@ describe('usualName', () => {
   })
 
   it('読み替えた先は、どれも標準の科目にある', () => {
-    for (const name of ['外注費', '支払利息', '貸倒損失', '仕入値引高', '売上返品', '敷金・保証金', '預り保証金', '青色専従者給与', '不明']) {
+    for (const name of [
+      '外注費',
+      '支払利息',
+      '貸倒損失',
+      '仕入値引高',
+      '売上返品',
+      '敷金・保証金',
+      '預り保証金',
+      '青色専従者給与',
+      '不明',
+    ]) {
       expect(own, name).toContain(usualName(name))
     }
   })

@@ -1,5 +1,10 @@
 import { phoneNumber, type Counterparty, type CounterpartyInput } from '@kanean/shared'
-import { definedEntries, getByIdOrThrow, setActiveById, trimToNull as t } from '../db/crudHelpers.js'
+import {
+  definedEntries,
+  getByIdOrThrow,
+  setActiveById,
+  trimToNull as t,
+} from '../db/crudHelpers.js'
 import { asc, eq } from 'drizzle-orm'
 import type { DataDb } from '../db/router.js'
 import { counterparties } from '../db/data/schema.js'
@@ -15,9 +20,15 @@ import { normalizeInvoiceRegNo, normalizePostalCode } from './normalize.js'
 export type CounterpartyRow = typeof counterparties.$inferSelect
 
 /** 支払条件の月（0=当月・1=翌月…）と日（31=月末）。どちらも整数の文字列で持つ。 */
-function paymentTerm(value: string | null | undefined, label: string, min: number, max: number): string | null {
+function paymentTerm(
+  value: string | null | undefined,
+  label: string,
+  min: number,
+  max: number,
+): string | null {
   const v = t(value)
-  if (v !== null && !(/^\d+$/.test(v) && Number(v) >= min && Number(v) <= max)) throw new Error(`支払条件の${label}が正しくありません`)
+  if (v !== null && !(/^\d+$/.test(v) && Number(v) >= min && Number(v) <= max))
+    throw new Error(`支払条件の${label}が正しくありません`)
   return v
 }
 
@@ -71,7 +82,11 @@ export function getCounterparty(db: DataDb, id: number): CounterpartyRow {
 export function counterpartyAddress(
   c: Pick<CounterpartyRow, 'prefecture' | 'address1' | 'address2'> | undefined,
 ): string | null {
-  return [[c?.prefecture, c?.address1].filter(Boolean).join(''), c?.address2].filter(Boolean).join(' ') || null
+  return (
+    [[c?.prefecture, c?.address1].filter(Boolean).join(''), c?.address2]
+      .filter(Boolean)
+      .join(' ') || null
+  )
 }
 
 export function createCounterparty(db: DataDb, input: CounterpartyInput): number {

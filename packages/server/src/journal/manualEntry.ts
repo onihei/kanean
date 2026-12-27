@@ -65,30 +65,49 @@ export function validateAndResolveLines(
   for (const [i, l] of ls.entries()) {
     const at = `明細${i + 1}`
     if (l.side !== 'debit' && l.side !== 'credit') throw new Error(`${at}: side は debit/credit`)
-    if (!isYen(l.amount) || l.amount <= 0) throw new Error(`${at}: 金額は1円以上、12桁までの整数で入れてください`)
+    if (!isYen(l.amount) || l.amount <= 0)
+      throw new Error(`${at}: 金額は1円以上、12桁までの整数で入れてください`)
 
-    const acc = db.select({ id: accounts.id }).from(accounts).where(eq(accounts.id, l.accountId)).all()[0]
+    const acc = db
+      .select({ id: accounts.id })
+      .from(accounts)
+      .where(eq(accounts.id, l.accountId))
+      .all()[0]
     if (!acc) throw new Error(`${at}: 勘定科目 ${l.accountId} が見つかりません`)
 
     if (l.subAccountId != null) {
       const sub = db.select().from(subAccounts).where(eq(subAccounts.id, l.subAccountId)).all()[0]
       if (!sub) throw new Error(`${at}: 補助科目 ${l.subAccountId} が見つかりません`)
-      if (sub.accountId !== l.accountId) throw new Error(`${at}: 補助科目 ${l.subAccountId} は勘定科目 ${l.accountId} に属しません`)
+      if (sub.accountId !== l.accountId)
+        throw new Error(`${at}: 補助科目 ${l.subAccountId} は勘定科目 ${l.accountId} に属しません`)
     }
     if (l.counterpartyId != null) {
-      const cp = db.select({ id: counterparties.id }).from(counterparties).where(eq(counterparties.id, l.counterpartyId)).all()[0]
+      const cp = db
+        .select({ id: counterparties.id })
+        .from(counterparties)
+        .where(eq(counterparties.id, l.counterpartyId))
+        .all()[0]
       if (!cp) throw new Error(`${at}: 取引先 ${l.counterpartyId} が見つかりません`)
     }
     if (l.departmentId != null) {
-      const dep = db.select({ id: departments.id }).from(departments).where(eq(departments.id, l.departmentId)).all()[0]
+      const dep = db
+        .select({ id: departments.id })
+        .from(departments)
+        .where(eq(departments.id, l.departmentId))
+        .all()[0]
       if (!dep) throw new Error(`${at}: 部門 ${l.departmentId} が見つかりません`)
     }
     if (l.taxCategoryId != null) {
-      const tc = db.select({ id: taxCategories.id }).from(taxCategories).where(eq(taxCategories.id, l.taxCategoryId)).all()[0]
+      const tc = db
+        .select({ id: taxCategories.id })
+        .from(taxCategories)
+        .where(eq(taxCategories.id, l.taxCategoryId))
+        .all()[0]
       if (!tc) throw new Error(`${at}: 税区分 ${l.taxCategoryId} が見つかりません`)
     }
     if (l.taxAmount != null) {
-      if (!isYen(l.taxAmount) || l.taxAmount < 0) throw new Error(`${at}: 税額は0円以上の整数で入れてください`)
+      if (!isYen(l.taxAmount) || l.taxAmount < 0)
+        throw new Error(`${at}: 税額は0円以上の整数で入れてください`)
       if (l.taxAmount > l.amount) throw new Error(`${at}: 税額が金額を超えています`)
     }
   }
@@ -97,12 +116,22 @@ export function validateAndResolveLines(
 
   // 各行の税区分・税額を解決（明示 > 補助/科目の既定、税込なら内税逆算）。明示 taxAmount は尊重。
   return ls.map((l) =>
-    resolveLineTax(db, { accountId: l.accountId, subAccountId: l.subAccountId ?? null, taxCategoryId: l.taxCategoryId ?? null, amount: l.amount, date: entryDate }),
+    resolveLineTax(db, {
+      accountId: l.accountId,
+      subAccountId: l.subAccountId ?? null,
+      taxCategoryId: l.taxCategoryId ?? null,
+      amount: l.amount,
+      date: entryDate,
+    }),
   )
 }
 
 /** 検証済み明細を journal_lines の insert 値へ整形する（起票・編集で共有）。 */
-export function toLineValues(entryId: number, lines: ManualEntryLineInput[], resolved: ResolvedLineTax[]) {
+export function toLineValues(
+  entryId: number,
+  lines: ManualEntryLineInput[],
+  resolved: ResolvedLineTax[],
+) {
   return lines.map((l, i) => ({
     entryId,
     lineNo: i + 1,
@@ -121,11 +150,15 @@ export function toLineValues(entryId: number, lines: ManualEntryLineInput[], res
 }
 
 /** 起票先の年度。指定が無ければ取引日で決める（画面で選んでいる年度には依らない）。 */
-function resolveEntryYear(db: DataDb, input: Pick<CreateManualEntryInput, 'fiscalYearId' | 'entryDate'>): FiscalYearRow {
+function resolveEntryYear(
+  db: DataDb,
+  input: Pick<CreateManualEntryInput, 'fiscalYearId' | 'entryDate'>,
+): FiscalYearRow {
   if (input.fiscalYearId == null) return requireOpenYearOn(db, input.entryDate ?? '', '取引日')
   const fy = db.select().from(fiscalYears).where(eq(fiscalYears.id, input.fiscalYearId)).all()[0]
   if (!fy) throw new Error(`会計年度 ${input.fiscalYearId} が見つかりません`)
-  if (fy.status !== 'open') throw new Error(`会計年度 ${fy.id} は ${fy.status} のため起票できません`)
+  if (fy.status !== 'open')
+    throw new Error(`会計年度 ${fy.id} は ${fy.status} のため起票できません`)
   return fy
 }
 
@@ -135,7 +168,8 @@ export function createManualEntry(db: DataDb, input: CreateManualEntryInput): nu
 
   // 型上は enum だが HTTP 境界は無検証キャストのため、実行時にも検証する（不正値が DB へ素通りしない）。
   const status = input.status ?? 'confirmed'
-  if (status !== 'draft' && status !== 'confirmed') throw new Error(`status は draft / confirmed（got ${String(status)}）`)
+  if (status !== 'draft' && status !== 'confirmed')
+    throw new Error(`status は draft / confirmed（got ${String(status)}）`)
   const source = input.source ?? 'manual'
   if ((GENERATED_SOURCES as readonly string[]).includes(source)) {
     throw new Error(`source "${source}" はシステム予約（期末処理が洗い替え）のため指定できません`)

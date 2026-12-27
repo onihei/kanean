@@ -1,6 +1,13 @@
 import { useMemo } from 'react'
 import { categoryOnDate } from '@kanean/shared'
-import { api, type Account, type Counterparty, type Department, type SubAccount, type TaxCategory } from '../api.js'
+import {
+  api,
+  type Account,
+  type Counterparty,
+  type Department,
+  type SubAccount,
+  type TaxCategory,
+} from '../api.js'
 import { isRare, subReading, wordsOf } from './accountWords.js'
 import type { NamesOf } from './history.js'
 import { searchTarget } from './kana.js'
@@ -17,19 +24,32 @@ export interface Masters {
   departments: readonly Department[]
 }
 
-const EMPTY: Masters = { accounts: [], subAccounts: [], taxCategories: [], counterparties: [], departments: [] }
+const EMPTY: Masters = {
+  accounts: [],
+  subAccounts: [],
+  taxCategories: [],
+  counterparties: [],
+  departments: [],
+}
 
 export function useMasters(): Masters {
-  const { data } = useQuery('masters', null, async () => {
-    const [accounts, subAccounts, taxCategories, counterparties, departments] = await Promise.all([
-      api.accounts(),
-      api.subAccounts(),
-      api.taxCategories(),
-      api.counterparties(),
-      api.departments(),
-    ])
-    return { accounts, subAccounts, taxCategories, counterparties, departments }
-  }, true)
+  const { data } = useQuery(
+    'masters',
+    null,
+    async () => {
+      const [accounts, subAccounts, taxCategories, counterparties, departments] = await Promise.all(
+        [
+          api.accounts(),
+          api.subAccounts(),
+          api.taxCategories(),
+          api.counterparties(),
+          api.departments(),
+        ],
+      )
+      return { accounts, subAccounts, taxCategories, counterparties, departments }
+    },
+    true,
+  )
   return data ?? EMPTY
 }
 
@@ -43,7 +63,8 @@ export function useNames(): NamesOf {
       return sub ? `${account} ／ ${sub}` : account
     },
     counterparty: (id) => counterparties.find((c) => c.id === id)?.name ?? '（使っていない取引先）',
-    taxCategory: (id) => shortTaxLabel(taxCategories.find((t) => t.id === id)?.label ?? '（使っていない税区分）'),
+    taxCategory: (id) =>
+      shortTaxLabel(taxCategories.find((t) => t.id === id)?.label ?? '（使っていない税区分）'),
   }
 }
 
@@ -52,31 +73,48 @@ export interface AccountRef {
   accountId: number
   subAccountId: number | null
 }
-export const accountKey = (ref: AccountRef): string => (ref.subAccountId == null ? `${ref.accountId}` : `${ref.accountId}/${ref.subAccountId}`)
+export const accountKey = (ref: AccountRef): string =>
+  ref.subAccountId == null ? `${ref.accountId}` : `${ref.accountId}/${ref.subAccountId}`
 export function parseAccountKey(key: string): AccountRef {
   const [accountId, subAccountId] = key.split('/').map(Number)
   return { accountId, subAccountId: subAccountId ?? null }
 }
 
 /** 売上に入る科目か、経費（売上原価を含む）に入る科目か。どちらでもなければ null。 */
-export const tradeOf = ({ section }: Pick<Account, 'section'>): 'sale' | 'purchase' | null => (section === '売上' ? 'sale' : section === '売上原価' || section === '経費' ? 'purchase' : null)
+export const tradeOf = ({ section }: Pick<Account, 'section'>): 'sale' | 'purchase' | null =>
+  section === '売上' ? 'sale' : section === '売上原価' || section === '経費' ? 'purchase' : null
 
 /** 決算や、年度のはじめにだけ使う科目。支払いや入金の相手にはならない。 */
 const CLOSING_ONLY = /商品棚卸高$|^減価償却|^貸倒引当金|^繰延資産償却$|^固定資産除却損$|^元入金$/
 export const isPaidFor = ({ name }: Pick<Account, 'name'>): boolean => !CLOSING_ONLY.test(name)
 
 /** 決まっている税区分を、その日の税率のものにする（飲食料品は 2027年4月から2年間だけ 1%）。 */
-export function taxCategoryOn(masters: Masters, taxCategoryId: number | null, accountId: number, date: string): number | null {
+export function taxCategoryOn(
+  masters: Masters,
+  taxCategoryId: number | null,
+  accountId: number,
+  date: string,
+): number | null {
   const category = masters.taxCategories.find((t) => t.id === taxCategoryId)
   const account = masters.accounts.find((a) => a.id === accountId)
-  return category ? categoryOnDate(masters.taxCategories, category, date, account?.name ?? '').id : taxCategoryId
+  return category
+    ? categoryOnDate(masters.taxCategories, category, date, account?.name ?? '').id
+    : taxCategoryId
 }
 
 /** 科目を選んだときに入る税区分。補助科目の既定が科目の既定に勝つ。 */
-export function defaultTaxCategory(masters: Masters, { accountId, subAccountId }: AccountRef, date: string): number | null {
+export function defaultTaxCategory(
+  masters: Masters,
+  { accountId, subAccountId }: AccountRef,
+  date: string,
+): number | null {
   const sub = masters.subAccounts.find((s) => s.id === subAccountId)
   const account = masters.accounts.find((a) => a.id === accountId)
-  const id = sub?.defaultTaxCategoryId ?? account?.defaultTaxCategoryId ?? masters.taxCategories.find((t) => t.code === 'OUT')?.id ?? null
+  const id =
+    sub?.defaultTaxCategoryId ??
+    account?.defaultTaxCategoryId ??
+    masters.taxCategories.find((t) => t.code === 'OUT')?.id ??
+    null
   return taxCategoryOn(masters, id, accountId, date)
 }
 
@@ -86,13 +124,20 @@ export function defaultTaxCategory(masters: Masters, { accountId, subAccountId }
  */
 export function usualTaxCategories(masters: Masters, ref: AccountRef, date: string): TaxCategory[] {
   const account = masters.accounts.find((a) => a.id === ref.accountId)
-  const standard = masters.taxCategories.find((t) => t.id === defaultTaxCategory(masters, ref, date))
-  const side = standard && standard.direction !== 'none' ? standard.direction : ((account && tradeOf(account)) ?? 'none')
+  const standard = masters.taxCategories.find(
+    (t) => t.id === defaultTaxCategory(masters, ref, date),
+  )
+  const side =
+    standard && standard.direction !== 'none'
+      ? standard.direction
+      : ((account && tradeOf(account)) ?? 'none')
   return masters.taxCategories.filter((t) =>
     // 対象外は、科目の側（売上・仕入）で分けた税区分が2つある。どちらでも税額は同じなので、既定のほうだけを出す。
     t.taxability === 'out_of_scope'
       ? t.code === (standard?.taxability === 'out_of_scope' ? standard.code : 'OUT')
-      : t.direction === side && t.adjustment === 'none' && (t.simplifiedCategory === null || t.simplifiedCategory === standard?.simplifiedCategory),
+      : t.direction === side &&
+        t.adjustment === 'none' &&
+        (t.simplifiedCategory === null || t.simplifiedCategory === standard?.simplifiedCategory),
   )
 }
 
@@ -100,14 +145,26 @@ export function usualTaxCategories(masters: Masters, ref: AccountRef, date: stri
  * 科目の候補。補助科目は「科目 ／ 補助」の形で科目のすぐ後ろに並べ、補助の名前でも探せるようにする。
  * flow は、お金が出ていくのか入ってくるのか。分かっていれば、個人のお金を指す言葉（生活費など）で合うほうの科目を出す。
  */
-export function accountOptions({ accounts, subAccounts }: Masters, filter: (account: Account) => boolean = () => true, flow?: 'in' | 'out'): ComboOption[] {
+export function accountOptions(
+  { accounts, subAccounts }: Masters,
+  filter: (account: Account) => boolean = () => true,
+  flow?: 'in' | 'out',
+): ComboOption[] {
   const subsOf = Map.groupBy(subAccounts, (s) => s.accountId)
   return accounts.filter(filter).flatMap((a) => {
     // よく使う科目を先に、使った回数が同じなら経費や売上を先に出す。
     const weight = a.usedCount + (a.reportType === 'PL' ? 0.5 : 0)
     const rare = isRare(a)
     return [
-      { key: accountKey({ accountId: a.id, subAccountId: null }), label: a.name, hint: a.category === a.name ? '' : a.category, search: searchTarget(a.name, a.searchKey), words: wordsOf(a.name, flow), weight, rare },
+      {
+        key: accountKey({ accountId: a.id, subAccountId: null }),
+        label: a.name,
+        hint: a.category === a.name ? '' : a.category,
+        search: searchTarget(a.name, a.searchKey),
+        words: wordsOf(a.name, flow),
+        weight,
+        rare,
+      },
       ...(subsOf.get(a.id) ?? []).map((s) => ({
         key: accountKey({ accountId: a.id, subAccountId: s.id }),
         label: `${a.name} ／ ${s.name}`,
@@ -126,5 +183,13 @@ export function useAccountOptions(): ComboOption[] {
 
 export function useCounterpartyOptions(): ComboOption[] {
   const { counterparties } = useMasters()
-  return useMemo(() => counterparties.map((c) => ({ key: String(c.id), label: c.name, search: searchTarget(c.name, c.nameKana, c.customerCode) })), [counterparties])
+  return useMemo(
+    () =>
+      counterparties.map((c) => ({
+        key: String(c.id),
+        label: c.name,
+        search: searchTarget(c.name, c.nameKana, c.customerCode),
+      })),
+    [counterparties],
+  )
 }

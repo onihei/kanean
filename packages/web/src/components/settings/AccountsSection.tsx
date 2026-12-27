@@ -1,5 +1,11 @@
 import { Fragment, useMemo, useState } from 'react'
-import { api, type Account, type StatementItemView, type SubAccount, type TaxCategory } from '../../api.js'
+import {
+  api,
+  type Account,
+  type StatementItemView,
+  type SubAccount,
+  type TaxCategory,
+} from '../../api.js'
 import { todayIso } from '../../lib/date.js'
 import { matcher, searchTarget } from '../../lib/kana.js'
 import { shortTaxLabel } from '../../lib/labels.js'
@@ -22,11 +28,17 @@ interface Chart {
 }
 
 const load = async (): Promise<Chart> => {
-  const [accounts, subAccounts, statementItems, taxCategories] = await Promise.all([api.accounts(true), api.subAccounts(undefined, true), api.statementItems(), api.taxCategories()])
+  const [accounts, subAccounts, statementItems, taxCategories] = await Promise.all([
+    api.accounts(true),
+    api.subAccounts(undefined, true),
+    api.statementItems(),
+    api.taxCategories(),
+  ])
   return { accounts, subAccounts, statementItems, taxCategories }
 }
 
-const taxIdOf = (chart: Chart, code: 'OUT' | 'PUR_10'): number | null => chart.taxCategories.find((t) => t.code === code)?.id ?? null
+const taxIdOf = (chart: Chart, code: 'OUT' | 'PUR_10'): number | null =>
+  chart.taxCategories.find((t) => t.code === code)?.id ?? null
 
 type Kind = 'all' | 'assets' | 'funding' | 'income' | 'expense'
 const KINDS: readonly { value: Kind; label: string }[] = [
@@ -38,7 +50,13 @@ const KINDS: readonly { value: Kind; label: string }[] = [
 ]
 /** 帳票のどの区分に載るかで分ける（値引や期末の在庫のように、区分から差し引く科目もある）。 */
 const kindOf = ({ reportType, section }: Account): Kind =>
-  reportType === 'PL' ? (section === '売上' || section === 'その他' ? 'income' : 'expense') : /負債|資本/.test(section) ? 'funding' : 'assets'
+  reportType === 'PL'
+    ? section === '売上' || section === 'その他'
+      ? 'income'
+      : 'expense'
+    : /負債|資本/.test(section)
+      ? 'funding'
+      : 'assets'
 
 /** 勘定科目と、その下の補助科目。 */
 export function AccountsSection() {
@@ -72,15 +90,40 @@ function Accounts({ chart }: { chart: Chart }) {
   const [all, setAll] = useKept('settings/accounts/all', false)
   const [kind, setKind] = useKept<Kind>('settings/accounts/kind', 'all')
   const [openId, setOpenId] = useState<number | null>(null)
-  const subsOf = useMemo(() => Map.groupBy(chart.subAccounts, (s) => s.accountId), [chart.subAccounts])
-  const taxLabels = useMemo(() => new Map(chart.taxCategories.map((t) => [t.id, shortTaxLabel(t.label)])), [chart.taxCategories])
+  const subsOf = useMemo(
+    () => Map.groupBy(chart.subAccounts, (s) => s.accountId),
+    [chart.subAccounts],
+  )
+  const taxLabels = useMemo(
+    () => new Map(chart.taxCategories.map((t) => [t.id, shortTaxLabel(t.label)])),
+    [chart.taxCategories],
+  )
   const outside = taxIdOf(chart, 'OUT')
   const hit = matcher(q)
-  const shown = chart.accounts.filter((a) => (kind === 'all' || kindOf(a) === kind) && (all || a.isActive) && hit(searchTarget(a.name, a.searchKey, a.statementItem, ...(subsOf.get(a.id) ?? []).map((s) => s.name))))
+  const shown = chart.accounts.filter(
+    (a) =>
+      (kind === 'all' || kindOf(a) === kind) &&
+      (all || a.isActive) &&
+      hit(
+        searchTarget(
+          a.name,
+          a.searchKey,
+          a.statementItem,
+          ...(subsOf.get(a.id) ?? []).map((s) => s.name),
+        ),
+      ),
+  )
   const opened = chart.accounts.find((a) => a.id === openId)
   return (
     <div>
-      <ListBar q={q} onSearch={setQ} placeholder="科目・補助科目の名前" all={all} onAll={setAll} unused={chart.accounts.filter((a) => !a.isActive).length}>
+      <ListBar
+        q={q}
+        onSearch={setQ}
+        placeholder="科目・補助科目の名前"
+        all={all}
+        onAll={setAll}
+        unused={chart.accounts.filter((a) => !a.isActive).length}
+      >
         <Seg label="科目の種類" value={kind} options={KINDS} onChange={setKind} />
       </ListBar>
       {shown.length === 0 ? (
@@ -111,17 +154,31 @@ function Accounts({ chart }: { chart: Chart }) {
                   {accounts.map((a) => {
                     const subs = (subsOf.get(a.id) ?? []).filter((s) => s.isActive)
                     return (
-                      <tr key={a.id} className={a.isActive ? 'clickable' : 'clickable inactive'} onClick={() => setOpenId(a.id)}>
+                      <tr
+                        key={a.id}
+                        className={a.isActive ? 'clickable' : 'clickable inactive'}
+                        onClick={() => setOpenId(a.id)}
+                      >
                         <td title={a.name}>
                           <button type="button" className="plain">
                             {a.name}
                           </button>
                         </td>
-                        <td>{a.defaultTaxCategoryId !== null && a.defaultTaxCategoryId !== outside ? taxLabels.get(a.defaultTaxCategoryId) : a.reportType === 'PL' && <span className="muted">対象外</span>}</td>
+                        <td>
+                          {a.defaultTaxCategoryId !== null && a.defaultTaxCategoryId !== outside
+                            ? taxLabels.get(a.defaultTaxCategoryId)
+                            : a.reportType === 'PL' && <span className="muted">対象外</span>}
+                        </td>
                         <td className="sub" title={subs.map((s) => s.name).join('、')}>
                           {subs.map((s) => s.name).join('、')}
                         </td>
-                        <td className="num">{a.usedCount > 0 ? a.usedCount.toLocaleString() : <span className="muted">—</span>}</td>
+                        <td className="num">
+                          {a.usedCount > 0 ? (
+                            a.usedCount.toLocaleString()
+                          ) : (
+                            <span className="muted">—</span>
+                          )}
+                        </td>
                       </tr>
                     )
                   })}
@@ -131,15 +188,38 @@ function Accounts({ chart }: { chart: Chart }) {
           </table>
         </div>
       )}
-      {opened && <AccountDrawer key={opened.id} chart={chart} account={opened} subAccounts={subsOf.get(opened.id) ?? []} onClose={() => setOpenId(null)} />}
+      {opened && (
+        <AccountDrawer
+          key={opened.id}
+          chart={chart}
+          account={opened}
+          subAccounts={subsOf.get(opened.id) ?? []}
+          onClose={() => setOpenId(null)}
+        />
+      )}
     </div>
   )
 }
 
-function AccountDrawer({ chart, account: a, subAccounts, onClose }: { chart: Chart; account: Account; subAccounts: readonly SubAccount[]; onClose: () => void }) {
+function AccountDrawer({
+  chart,
+  account: a,
+  subAccounts,
+  onClose,
+}: {
+  chart: Chart
+  account: Account
+  subAccounts: readonly SubAccount[]
+  onClose: () => void
+}) {
   const today = todayIso()
   /** 1か所だけ直す。ほかの値は、いまの値のまま送る。 */
-  const patch = (p: { name?: string; searchKey?: string; statementItemId?: number; defaultTaxCategoryId?: number | null }) => api.updateAccount(a.id, { name: a.name, ...p })
+  const patch = (p: {
+    name?: string
+    searchKey?: string
+    statementItemId?: number
+    defaultTaxCategoryId?: number | null
+  }) => api.updateAccount(a.id, { name: a.name, ...p })
   return (
     <Dialog
       variant="drawer"
@@ -150,7 +230,13 @@ function AccountDrawer({ chart, account: a, subAccounts, onClose }: { chart: Cha
           <a className="btn" href={formatHash({ tab: 'ledger', ledgerAccountId: a.id })}>
             元帳を見る
           </a>
-          <button type="button" className="btn" onClick={() => void setUsed(a.name, !a.isActive, (active) => api.setAccountActive(a.id, active))}>
+          <button
+            type="button"
+            className="btn"
+            onClick={() =>
+              void setUsed(a.name, !a.isActive, (active) => api.setAccountActive(a.id, active))
+            }
+          >
             {a.isActive ? 'この科目を使わない' : 'この科目を使う'}
           </button>
         </>
@@ -178,31 +264,63 @@ function AccountDrawer({ chart, account: a, subAccounts, onClose }: { chart: Cha
             }}
           />
           <Field label="既定の税区分" hint="仕訳でこの科目を選ぶと、最初にこれが入ります">
-            <TaxCategorySelect date={today} account={{ accountId: a.id, subAccountId: null }} value={a.defaultTaxCategoryId ?? taxIdOf(chart, 'OUT')} onChange={(defaultTaxCategoryId) => void attempt(() => patch({ defaultTaxCategoryId }))} />
+            <TaxCategorySelect
+              date={today}
+              account={{ accountId: a.id, subAccountId: null }}
+              value={a.defaultTaxCategoryId ?? taxIdOf(chart, 'OUT')}
+              onChange={(defaultTaxCategoryId) =>
+                void attempt(() => patch({ defaultTaxCategoryId }))
+              }
+            />
           </Field>
           {a.isSystem || a.closedYear !== null ? (
-            <Field label="決算書の科目" hint={a.isSystem ? undefined : `締めた${a.closedYear}年度の決算書が変わってしまうので、もう変えられません。別の科目を作って使ってください`}>
+            <Field
+              label="決算書の科目"
+              hint={
+                a.isSystem
+                  ? undefined
+                  : `締めた${a.closedYear}年度の決算書が変わってしまうので、もう変えられません。別の科目を作って使ってください`
+              }
+            >
               <span className="control fixed-value">{a.statementItem}</span>
             </Field>
           ) : (
             <Field label="決算書の科目">
-              <StatementItemSelect items={chart.statementItems} value={a.statementItemId} onChange={(statementItemId) => void attempt(() => patch({ statementItemId: statementItemId! }))} />
+              <StatementItemSelect
+                items={chart.statementItems}
+                value={a.statementItemId}
+                onChange={(statementItemId) =>
+                  void attempt(() => patch({ statementItemId: statementItemId! }))
+                }
+              />
             </Field>
           )}
         </div>
-        {!a.isActive && <p className="small muted">いまは仕訳の候補に出ません。これまでの仕訳と集計はそのままです。</p>}
+        {!a.isActive && (
+          <p className="small muted">
+            いまは仕訳の候補に出ません。これまでの仕訳と集計はそのままです。
+          </p>
+        )}
         <SubAccounts accountId={a.id} subAccounts={subAccounts} />
       </div>
     </Dialog>
   )
 }
 
-function SubAccounts({ accountId, subAccounts }: { accountId: number; subAccounts: readonly SubAccount[] }) {
+function SubAccounts({
+  accountId,
+  subAccounts,
+}: {
+  accountId: number
+  subAccounts: readonly SubAccount[]
+}) {
   const today = todayIso()
   return (
     <section>
       <h3>補助科目</h3>
-      <p className="small muted">口座・取引先・店など、この科目の内訳を分けて見たいときに作ります。</p>
+      <p className="small muted">
+        口座・取引先・店など、この科目の内訳を分けて見たいときに作ります。
+      </p>
       {subAccounts.length > 0 && (
         <table className="plain-table sub-accounts">
           <thead>
@@ -216,7 +334,11 @@ function SubAccounts({ accountId, subAccounts }: { accountId: number; subAccount
             {subAccounts.map((s) => (
               <tr key={s.id} className={s.isActive ? undefined : 'muted'}>
                 <td>
-                  <SavedName value={s.name} label={`${s.name}の名前`} onSave={(to) => api.updateSubAccount(s.id, { name: to })} />
+                  <SavedName
+                    value={s.name}
+                    label={`${s.name}の名前`}
+                    onSave={(to) => api.updateSubAccount(s.id, { name: to })}
+                  />
                   {s.linkedAccountRef && <span className="small muted">取込の口座</span>}
                 </td>
                 <td>
@@ -227,7 +349,9 @@ function SubAccounts({ accountId, subAccounts }: { accountId: number; subAccount
                     account={{ accountId, subAccountId: s.id }}
                     emptyLabel="科目と同じ"
                     value={s.defaultTaxCategoryId}
-                    onChange={(defaultTaxCategoryId) => void attempt(() => api.updateSubAccount(s.id, { defaultTaxCategoryId }))}
+                    onChange={(defaultTaxCategoryId) =>
+                      void attempt(() => api.updateSubAccount(s.id, { defaultTaxCategoryId }))
+                    }
                   />
                 </td>
                 <td className="num">
@@ -237,8 +361,23 @@ function SubAccounts({ accountId, subAccounts }: { accountId: number; subAccount
                     label={`${s.name}の操作`}
                     align="right"
                     items={[
-                      { label: '補助元帳を見る', icon: 'ledger', onSelect: () => navigate({ tab: 'ledger', ledgerAccountId: accountId, ledgerSubId: s.id }) },
-                      { label: s.isActive ? 'この補助科目を使わない' : 'この補助科目を使う', onSelect: () => void setUsed(s.name, !s.isActive, (active) => api.setSubAccountActive(s.id, active)) },
+                      {
+                        label: '補助元帳を見る',
+                        icon: 'ledger',
+                        onSelect: () =>
+                          navigate({
+                            tab: 'ledger',
+                            ledgerAccountId: accountId,
+                            ledgerSubId: s.id,
+                          }),
+                      },
+                      {
+                        label: s.isActive ? 'この補助科目を使わない' : 'この補助科目を使う',
+                        onSelect: () =>
+                          void setUsed(s.name, !s.isActive, (active) =>
+                            api.setSubAccountActive(s.id, active),
+                          ),
+                      },
                     ]}
                   />
                 </td>
@@ -260,13 +399,23 @@ function AddAccount({ chart, onClose }: { chart: Chart; onClose: () => void }) {
   const [busy, setBusy] = useState(false)
   // 選ぶまでは、同じところに載る標準の科目に合わせる。
   const sibling = chart.accounts.find((a) => a.statementItemId === itemId && a.isSystem)
-  const taxId = chosenTaxId ?? (itemId !== null ? (sibling?.defaultTaxCategoryId ?? taxIdOf(chart, 'OUT')) : taxIdOf(chart, 'PUR_10'))
+  const taxId =
+    chosenTaxId ??
+    (itemId !== null
+      ? (sibling?.defaultTaxCategoryId ?? taxIdOf(chart, 'OUT'))
+      : taxIdOf(chart, 'PUR_10'))
   const problems = useProblems({ name: !name.trim() && '名前を入れてください' })
   const save = async () => {
     if (problems.stop()) return
     setBusy(true)
     const ok = await attempt(
-      () => api.createAccount({ name, searchKey, statementItemId: itemId, defaultTaxCategoryId: taxId }),
+      () =>
+        api.createAccount({
+          name,
+          searchKey,
+          statementItemId: itemId,
+          defaultTaxCategoryId: taxId,
+        }),
       `「${name.trim()}」を追加しました`,
     )
     setBusy(false)
@@ -297,13 +446,34 @@ function AddAccount({ chart, onClose }: { chart: Chart; onClose: () => void }) {
         }}
       >
         <Field label="名前" error={problems.of('name')}>
-          <input data-autofocus value={name} placeholder="例 新聞図書費" onChange={(e) => setName(e.target.value)} />
+          <input
+            data-autofocus
+            value={name}
+            placeholder="例 新聞図書費"
+            onChange={(e) => setName(e.target.value)}
+          />
         </Field>
         <Field label="読み" hint="科目を探すときに使います">
-          <input value={searchKey} placeholder="しんぶんとしょひ" onChange={(e) => setSearchKey(e.target.value)} />
+          <input
+            value={searchKey}
+            placeholder="しんぶんとしょひ"
+            onChange={(e) => setSearchKey(e.target.value)}
+          />
         </Field>
-        <Field label="決算書のどこに載せるか" hint={itemId !== null ? '選んだ科目に合算して載ります' : '決算書の経費には空欄の行が6つあります。7つ目からは「雑費」に合算して載ります'}>
-          <StatementItemSelect items={chart.statementItems} orBlank value={itemId} onChange={setItemId} />
+        <Field
+          label="決算書のどこに載せるか"
+          hint={
+            itemId !== null
+              ? '選んだ科目に合算して載ります'
+              : '決算書の経費には空欄の行が6つあります。7つ目からは「雑費」に合算して載ります'
+          }
+        >
+          <StatementItemSelect
+            items={chart.statementItems}
+            orBlank
+            value={itemId}
+            onChange={setItemId}
+          />
         </Field>
         <Field label="既定の税区分">
           <TaxCategorySelect date={todayIso()} value={taxId} onChange={setTaxId} />

@@ -45,7 +45,8 @@ export async function leaveScreen(): Promise<boolean> {
 }
 
 /** いちばん手前に開いているダイアログ。 */
-export const topDialog = (): HTMLDialogElement | undefined => [...document.querySelectorAll<HTMLDialogElement>('dialog[open]')].at(-1)
+export const topDialog = (): HTMLDialogElement | undefined =>
+  [...document.querySelectorAll<HTMLDialogElement>('dialog[open]')].at(-1)
 
 declare global {
   interface Window {

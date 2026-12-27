@@ -41,8 +41,7 @@ export class AppResponseError extends Error {
 }
 
 export type Target =
-  | { kind: 'socket'; socketPath: string }
-  | { kind: 'tcp'; host: string; port: number }
+  { kind: 'socket'; socketPath: string } | { kind: 'tcp'; host: string; port: number }
 
 /** デスクトップ版の既定の `DATA_DIR`（実体は @kanean/shared/node・issue #167）。 */
 export { defaultDataDir } from '@kanean/shared/node'

@@ -32,11 +32,17 @@ export function isInFiscalPeriod(fy: FiscalPeriod, date: string): boolean {
 
 /** 「取引日（2027/4/10）」。`label` は何の日付か。日付が無い・実在しないときは投げる。 */
 export function namedDate(date: string, label = '取引日'): string {
-  if (!isDate(date)) throw new OutOfFiscalPeriodError(date ? `${label}（${date}）は、日付として読めません` : `${label}を入れてください`)
+  if (!isDate(date))
+    throw new OutOfFiscalPeriodError(
+      date ? `${label}（${date}）は、日付として読めません` : `${label}を入れてください`,
+    )
   return `${label}（${date.replace(/-0?/g, '/')}）`
 }
 
 /** 会計期間に含まれなければ投げる。 */
 export function assertInFiscalPeriod(fy: FiscalPeriod, date: string, label?: string): void {
-  if (!isInFiscalPeriod(fy, date)) throw new OutOfFiscalPeriodError(`${namedDate(date, label)}は、${fy.startDate.slice(0, 4)}年度の日付ではありません`)
+  if (!isInFiscalPeriod(fy, date))
+    throw new OutOfFiscalPeriodError(
+      `${namedDate(date, label)}は、${fy.startDate.slice(0, 4)}年度の日付ではありません`,
+    )
 }

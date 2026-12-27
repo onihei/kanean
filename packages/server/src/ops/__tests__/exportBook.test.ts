@@ -25,7 +25,11 @@ afterEach(() => fs.rmSync(tmp, { recursive: true, force: true }))
 
 /** control.books へ登録し、data plane（migrate＋seed）を作る。 */
 function provisionUser(router: DbRouter, id: string): void {
-  router.controlDb().insert(books).values({ id, name: 'テスト帳簿', createdAt: 'x', updatedAt: 'x' }).run()
+  router
+    .controlDb()
+    .insert(books)
+    .values({ id, name: 'テスト帳簿', createdAt: 'x', updatedAt: 'x' })
+    .run()
   router.bookDb(id)
 }
 
@@ -80,7 +84,11 @@ describe('exportBookData（フルデータエクスポート）', () => {
     expect(manifest.bookId).toBe(UID)
     expect(new Date(manifest.exportedAt).toISOString()).toBe(manifest.exportedAt)
     expect(manifest.fileCount).toBe(4)
-    expect(manifest.attachments).toEqual({ count: 2, totalBytes: receipt.length + nested.length, skipped: 0 })
+    expect(manifest.attachments).toEqual({
+      count: 2,
+      totalBytes: receipt.length + nested.length,
+      skipped: 0,
+    })
 
     // DB スナップショット: sha256 が manifest と一致し、better-sqlite3 で開けて整合している。
     const dbBytes = entries.find((e) => e.name === `books/${UID}.sqlite`)!.data

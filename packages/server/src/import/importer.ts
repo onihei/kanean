@@ -85,20 +85,34 @@ export function importRows(router: DbRouter, bookId: string, args: ImportArgs): 
       if (res.changes === 0) {
         skippedDup++
         if (duplicates.length < SAMPLE_LIMIT) {
-          duplicates.push({ txnDate: row.txnDate, amount: row.amount, direction: row.direction, description: row.description })
+          duplicates.push({
+            txnDate: row.txnDate,
+            amount: row.amount,
+            direction: row.direction,
+            description: row.description,
+          })
         }
       } else inserted++
     } catch (err) {
       // 想定外の挿入失敗（行単位）。正常行は止めず退避する。
-      errors.push({ rowNo: 0, raw: `${row.txnDate} ${row.description} ${row.amount}`, message: (err as Error).message })
+      errors.push({
+        rowNo: 0,
+        raw: `${row.txnDate} ${row.description} ${row.amount}`,
+        message: (err as Error).message,
+      })
     }
   }
 
   // 失敗ありで取込0 = failed、失敗ありで取込あり = partial、失敗なし = done。
-  const status: ImportStatus = errors.length === 0 ? 'done' : inserted > 0 || skippedDup > 0 ? 'partial' : 'failed'
+  const status: ImportStatus =
+    errors.length === 0 ? 'done' : inserted > 0 || skippedDup > 0 ? 'partial' : 'failed'
   const errorSample = errors.slice(0, SAMPLE_LIMIT)
   db.update(importBatches)
-    .set({ status, errorCount: errors.length, errorSample: errors.length > 0 ? JSON.stringify(errorSample) : null })
+    .set({
+      status,
+      errorCount: errors.length,
+      errorSample: errors.length > 0 ? JSON.stringify(errorSample) : null,
+    })
     .where(eq(importBatches.id, batch.id))
     .run()
 

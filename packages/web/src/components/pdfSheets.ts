@@ -17,7 +17,11 @@ function loadPdfjs() {
 }
 
 /** 全ページを描いた canvas。描き終わる前に要らなくなったら null。 */
-async function drawPages(bytes: Uint8Array, pixelsPerPoint: number, cancelled: () => boolean): Promise<HTMLCanvasElement[] | null> {
+async function drawPages(
+  bytes: Uint8Array,
+  pixelsPerPoint: number,
+  cancelled: () => boolean,
+): Promise<HTMLCanvasElement[] | null> {
   const pdfjs = await loadPdfjs()
   // cMap/wasm は様式の CID フォント・CCITT/JBIG2 画像の描画に必要（無いと文字や画像が抜ける）。
   const task = pdfjs.getDocument({
@@ -58,7 +62,8 @@ function copyOf(sheet: HTMLCanvasElement): HTMLCanvasElement {
 /** 最後に描いた紙面。 */
 let latest: { slot: string; sheets: readonly HTMLCanvasElement[] } | null = null
 
-const sameBytes = (a: Uint8Array | null, b: Uint8Array): boolean => a !== null && a.length === b.length && a.every((v, i) => v === b[i])
+const sameBytes = (a: Uint8Array | null, b: Uint8Array): boolean =>
+  a !== null && a.length === b.length && a.every((v, i) => v === b[i])
 
 /**
  * holder の中に、PDF の全ページを canvas で並べる。
@@ -76,7 +81,8 @@ export function usePdfSheets(
   const [count, setCount] = useState(0)
   const [failed, setFailed] = useState('')
   useLayoutEffect(() => {
-    if (slot !== undefined && latest?.slot === slot && !drawn.current) holder.current?.replaceChildren(...latest.sheets.map(copyOf))
+    if (slot !== undefined && latest?.slot === slot && !drawn.current)
+      holder.current?.replaceChildren(...latest.sheets.map(copyOf))
   }, [slot])
   useEffect(() => {
     if (!bytes || sameBytes(drawn.current, bytes)) return
@@ -87,7 +93,8 @@ export function usePdfSheets(
         drawn.current = bytes
         if (slot !== undefined) latest = { slot, sheets }
         holder.current.replaceChildren(...sheets)
-        for (const [i, sheet] of sheets.entries()) sheet.setAttribute('aria-label', labels?.[i] ?? `${i + 1}ページ`)
+        for (const [i, sheet] of sheets.entries())
+          sheet.setAttribute('aria-label', labels?.[i] ?? `${i + 1}ページ`)
         setCount(sheets.length)
         setFailed('')
       })

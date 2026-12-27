@@ -44,7 +44,19 @@ export function ServiceCards({
   )
 }
 
-function ServiceCard({ service, job, active, onSelect, onImport }: { service: LinkedService; job?: AcquisitionJob; active: boolean; onSelect: () => void; onImport: (file?: File) => void }) {
+function ServiceCard({
+  service,
+  job,
+  active,
+  onSelect,
+  onImport,
+}: {
+  service: LinkedService
+  job?: AcquisitionJob
+  active: boolean
+  onSelect: () => void
+  onImport: (file?: File) => void
+}) {
   const { year } = useWorkspace()
   const [over, setOver] = useState(false)
   const running = isRunning(job)
@@ -64,12 +76,27 @@ function ServiceCard({ service, job, active, onSelect, onImport }: { service: Li
   }
   return (
     <li className={`service${active ? ' active' : ''}${over ? ' over' : ''}`} {...drop}>
-      <button type="button" className="service-main" aria-pressed={active} title={service.name} onClick={onSelect}>
+      <button
+        type="button"
+        className="service-main"
+        aria-pressed={active}
+        title={service.name}
+        onClick={onSelect}
+      >
         <b className="ellipsis">{service.name}</b>
         {service.draftCount > 0 && <span className="count">{service.draftCount}</span>}
       </button>
-      <span className={`ellipsis small ${job?.state === 'failed' ? 'error-text' : running ? 'sub working' : 'muted'}`}>{over ? 'ここに置くと取り込みます' : status}</span>
-      <button type="button" className="btn-link small" aria-label={running ? `${service.name}の進み具合` : `${service.name}を取り込む`} onClick={() => onImport()}>
+      <span
+        className={`ellipsis small ${job?.state === 'failed' ? 'error-text' : running ? 'sub working' : 'muted'}`}
+      >
+        {over ? 'ここに置くと取り込みます' : status}
+      </span>
+      <button
+        type="button"
+        className="btn-link small"
+        aria-label={running ? `${service.name}の進み具合` : `${service.name}を取り込む`}
+        onClick={() => onImport()}
+      >
         {running ? '進み具合' : '取り込む'}
       </button>
     </li>

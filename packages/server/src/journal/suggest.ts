@@ -47,7 +47,11 @@ export interface Suggestion {
 }
 
 /** 見比べる形にそろえた摘要。明細1件につき1度だけ作る。 */
-const textForms = (description: string) => ({ plain: description, wide: description.normalize('NFKC'), folded: foldBankText(description) })
+const textForms = (description: string) => ({
+  plain: description,
+  wide: description.normalize('NFKC'),
+  folded: foldBankText(description),
+})
 type TextForms = ReturnType<typeof textForms>
 
 function textMatcher({ matchOp, matchValue }: RuleCondition): (text: TextForms) => boolean {
@@ -79,7 +83,9 @@ export function ruleMatcher(rule: RuleCondition): (raw: RawLike) => boolean {
 }
 
 /** 当てはめる順に並んだルールを、明細に最初に合うものを引く関数にする。 */
-export function firstRule<R extends RuleCondition>(rules: readonly R[]): (raw: RawLike) => R | undefined {
+export function firstRule<R extends RuleCondition>(
+  rules: readonly R[],
+): (raw: RawLike) => R | undefined {
   const compiled = rules.map((rule) => ({ rule, matches: compile(rule) }))
   return (raw) => {
     const text = textForms(raw.description)
@@ -88,7 +94,14 @@ export function firstRule<R extends RuleCondition>(rules: readonly R[]): (raw: R
 }
 
 /** ルール → 履歴の順でサジェストを決める。該当なしは null。 */
-export function suggest(raw: RawLike, ctx: { ruleFor: (raw: RawLike) => RuleLike | undefined; history: readonly HistoryLike[]; sourceType: string }): Suggestion | null {
+export function suggest(
+  raw: RawLike,
+  ctx: {
+    ruleFor: (raw: RawLike) => RuleLike | undefined
+    history: readonly HistoryLike[]
+    sourceType: string
+  },
+): Suggestion | null {
   const rule = ctx.ruleFor(raw)
   if (rule) {
     return {

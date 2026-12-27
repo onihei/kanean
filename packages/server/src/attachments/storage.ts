@@ -87,7 +87,10 @@ export function writeAttachmentFile(bookId: string, bytes: Buffer): StoredFile {
 export function readAttachmentFile(bookId: string, storedName: string): Buffer {
   const dest = safeDest(bookId, storedName)
   assertNotSymlink(dest)
-  if (!fs.existsSync(dest)) throw new Error('保管したファイルが見つかりません。データフォルダの外で消されたか、移された可能性があります')
+  if (!fs.existsSync(dest))
+    throw new Error(
+      '保管したファイルが見つかりません。データフォルダの外で消されたか、移された可能性があります',
+    )
   return fs.readFileSync(dest)
 }
 

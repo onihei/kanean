@@ -37,7 +37,9 @@ export function HistoryDialog({ onClose }: { onClose: () => void }) {
           ) : (
             <>
               <div className="row between list-summary">
-                <span className="muted">直した日時と、変える前の内容が自動で残ります。ここでは変えられません。</span>
+                <span className="muted">
+                  直した日時と、変える前の内容が自動で残ります。ここでは変えられません。
+                </span>
                 <Pager offset={offset} limit={PAGE_SIZE} total={total} onMove={setOffset} />
               </div>
               <table className="tbl changes">

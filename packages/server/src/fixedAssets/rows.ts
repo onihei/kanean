@@ -1,6 +1,14 @@
 import { and, eq, lt } from 'drizzle-orm'
 import { isDate, yen, type AssetYearView, type Yen } from '@kanean/shared'
-import { assetSchedule, depreciationMonthsInYear, minorAssetAnnualCap, monthsInBusiness, openingBookValueOf, type AssetTerms, type AssetYear } from '@kanean/core'
+import {
+  assetSchedule,
+  depreciationMonthsInYear,
+  minorAssetAnnualCap,
+  monthsInBusiness,
+  openingBookValueOf,
+  type AssetTerms,
+  type AssetYear,
+} from '@kanean/core'
 import { GENERATED_SOURCES } from '../closing/entries.js'
 import type { DataDb } from '../db/router.js'
 import { depreciationEntries, fiscalYears, fixedAssets, journalEntries } from '../db/data/schema.js'
@@ -21,10 +29,16 @@ export function requireDate(value: string | null | undefined, label: string): st
 }
 
 /** 管理番号順。番号の無い資産は、そのあとに登録順。一覧も決算書の並びもこれ。 */
-export const byManagementNo = (a: Pick<AssetRow, 'id' | 'managementNo'>, b: Pick<AssetRow, 'id' | 'managementNo'>): number =>
-  Number(a.managementNo === null) - Number(b.managementNo === null) || (a.managementNo ?? '').localeCompare(b.managementNo ?? '', 'ja', { numeric: true }) || a.id - b.id
+export const byManagementNo = (
+  a: Pick<AssetRow, 'id' | 'managementNo'>,
+  b: Pick<AssetRow, 'id' | 'managementNo'>,
+): number =>
+  Number(a.managementNo === null) - Number(b.managementNo === null) ||
+  (a.managementNo ?? '').localeCompare(b.managementNo ?? '', 'ja', { numeric: true }) ||
+  a.id - b.id
 
-export const listAssetRows = (db: DataDb): AssetRow[] => db.select().from(fixedAssets).all().sort(byManagementNo)
+export const listAssetRows = (db: DataDb): AssetRow[] =>
+  db.select().from(fixedAssets).all().sort(byManagementNo)
 
 export function requireAssetRow(db: DataDb, id: number): AssetRow {
   const row = db.select().from(fixedAssets).where(eq(fixedAssets.id, id)).all()[0]
@@ -34,10 +48,23 @@ export function requireAssetRow(db: DataDb, id: number): AssetRow {
 
 export type TermColumns = Pick<
   AssetRow,
-  'accountId' | 'acquisitionCost' | 'acquiredDate' | 'businessStartDate' | 'depreciationMethod' | 'usefulLife' | 'depreciationRate' | 'businessUseRatio' | 'openingYear' | 'openingBookValue' | 'chosenAmounts' | 'retiredDate'
+  | 'accountId'
+  | 'acquisitionCost'
+  | 'acquiredDate'
+  | 'businessStartDate'
+  | 'depreciationMethod'
+  | 'usefulLife'
+  | 'depreciationRate'
+  | 'businessUseRatio'
+  | 'openingYear'
+  | 'openingBookValue'
+  | 'chosenAmounts'
+  | 'retiredDate'
 >
 
-export const serviceStartOf = (asset: Pick<AssetRow, 'acquiredDate' | 'businessStartDate'>): string | null => asset.businessStartDate ?? asset.acquiredDate
+export const serviceStartOf = (
+  asset: Pick<AssetRow, 'acquiredDate' | 'businessStartDate'>,
+): string | null => asset.businessStartDate ?? asset.acquiredDate
 
 /** 償却の計算の条件。使い始めた日が分からなければ計算できない。 */
 export function termsOf(asset: TermColumns): AssetTerms | null {
@@ -50,7 +77,10 @@ export function termsOf(asset: TermColumns): AssetTerms | null {
     usefulLife: asset.usefulLife,
     rate: asset.depreciationRate,
     businessUseRatio: asset.businessUseRatio,
-    opening: asset.openingYear == null || asset.openingBookValue == null ? null : { year: asset.openingYear, bookValue: yen(asset.openingBookValue) },
+    opening:
+      asset.openingYear == null || asset.openingBookValue == null
+        ? null
+        : { year: asset.openingYear, bookValue: yen(asset.openingBookValue) },
     disposedDate: asset.retiredDate,
     chosen: asset.chosenAmounts,
   }
@@ -67,20 +97,35 @@ export interface AssetYears {
  * 続きの年はその残高から計算する。計算できない資産は null。
  * planned の年は、外から入れた仕訳があっても、台帳の条件から計算する。
  */
-export function assetYears(db: DataDb, asset: TermColumns & { id?: number }, { planned }: { planned?: number } = {}): AssetYears | null {
+export function assetYears(
+  db: DataDb,
+  asset: TermColumns & { id?: number },
+  { planned }: { planned?: number } = {},
+): AssetYears | null {
   const booked = asset.id == null ? [] : bookedYears(db, asset.id, asset)
   const facts = booked.filter((b) => b.closed || (b.outside && b.view.year !== planned))
   const closed = booked.some((b) => b.closed)
   const conditions = termsOf(asset)
-  const intangible = asset.accountId !== null && assetAccounts(db).get(asset.accountId)?.kind === 'intangible'
+  const intangible =
+    asset.accountId !== null && assetAccounts(db).get(asset.accountId)?.kind === 'intangible'
   const terms = conditions && { ...conditions, intangible, lumpSumBefore: lumpSumBefore(db, asset) }
-  if (!terms || !assetSchedule(terms)) return facts.length > 0 ? { years: facts.map((f) => f.view), closed } : null
+  if (!terms || !assetSchedule(terms))
+    return facts.length > 0 ? { years: facts.map((f) => f.view), closed } : null
 
-  const view = (y: AssetYear): AssetYearView => ({ ...y, businessUseRatio: asset.businessUseRatio, booked: booked.some((b) => b.view.year === y.year && b.view.booked) })
+  const view = (y: AssetYear): AssetYearView => ({
+    ...y,
+    businessUseRatio: asset.businessUseRatio,
+    booked: booked.some((b) => b.view.year === y.year && b.view.booked),
+  })
   const years: AssetYearView[] = []
   let { opening } = terms
   for (const { view: fact } of facts) {
-    years.push(...(assetSchedule({ ...terms, opening }) ?? []).filter((y) => y.year < fact.year && y.year > (years.at(-1)?.year ?? 0)).map(view), fact)
+    years.push(
+      ...(assetSchedule({ ...terms, opening }) ?? [])
+        .filter((y) => y.year < fact.year && y.year > (years.at(-1)?.year ?? 0))
+        .map(view),
+      fact,
+    )
     opening = { year: fact.year + 1, bookValue: fact.closingBookValue }
   }
   years.push(...(assetSchedule({ ...terms, opening }) ?? []).map(view))
@@ -94,7 +139,12 @@ function lumpSumBefore(db: DataDb, asset: TermColumns & { id?: number }): Yen {
   const earlier = db
     .select()
     .from(fixedAssets)
-    .where(and(eq(fixedAssets.depreciationMethod, 'lump_sum'), asset.id == null ? undefined : lt(fixedAssets.id, asset.id)))
+    .where(
+      and(
+        eq(fixedAssets.depreciationMethod, 'lump_sum'),
+        asset.id == null ? undefined : lt(fixedAssets.id, asset.id),
+      ),
+    )
     .all()
     .filter((a) => serviceStartOf(a)?.slice(0, 4) === start.slice(0, 4))
   return yen(earlier.reduce((sum, a) => sum + a.acquisitionCost, 0))
@@ -103,7 +153,11 @@ function lumpSumBefore(db: DataDb, asset: TermColumns & { id?: number }): Yen {
 const GENERATED: readonly string[] = GENERATED_SOURCES
 
 /** 帳簿に入れてある償却。outside は、台帳から作ったのではない仕訳のもの。 */
-function bookedYears(db: DataDb, assetId: number, asset: TermColumns): { closed: boolean; outside: boolean; view: AssetYearView }[] {
+function bookedYears(
+  db: DataDb,
+  assetId: number,
+  asset: TermColumns,
+): { closed: boolean; outside: boolean; view: AssetYearView }[] {
   return db
     .select({ entry: depreciationEntries, year: fiscalYears, source: journalEntries.source })
     .from(depreciationEntries)
@@ -118,7 +172,11 @@ function bookedYears(db: DataDb, assetId: number, asset: TermColumns): { closed:
         outside: source !== null && !GENERATED.includes(source),
         view: {
           year,
-          months: depreciationMonthsInYear(serviceStartOf(asset), asset.depreciationMethod === 'lump_sum' ? null : asset.retiredDate, year),
+          months: depreciationMonthsInYear(
+            serviceStartOf(asset),
+            asset.depreciationMethod === 'lump_sum' ? null : asset.retiredDate,
+            year,
+          ),
           openingBookValue: yen(entry.openingBookValue),
           depreciationAmount: yen(entry.depreciationAmount),
           businessAmount: yen(entry.businessAmount),
@@ -133,7 +191,11 @@ function bookedYears(db: DataDb, assetId: number, asset: TermColumns): { closed:
 }
 
 /** 選んだ年のはじめの未償却残高。 */
-export function openingOf(asset: TermColumns, years: readonly AssetYearView[], year: number): number {
+export function openingOf(
+  asset: TermColumns,
+  years: readonly AssetYearView[],
+  year: number,
+): number {
   const terms = termsOf(asset)
   return terms ? openingBookValueOf(terms, years, year) : asset.acquisitionCost
 }
@@ -151,10 +213,13 @@ export function isPrivateUse(asset: AssetRow): boolean {
 }
 
 /** 少額特例の、その年の枠。開業した年は、開業した月から12月までの月割りになる。 */
-export const minorSpecialCap = (db: DataDb, year: number): Yen => minorAssetAnnualCap(monthsInBusiness(getBusinessSettings(db).openedOn, year))
+export const minorSpecialCap = (db: DataDb, year: number): Yen =>
+  minorAssetAnnualCap(monthsInBusiness(getBusinessSettings(db).openedOn, year))
 
 /** その年の終わりまでに手放している。 */
-export const isGoneBy = (asset: Pick<AssetRow, 'retiredDate'>, year: number): boolean => asset.retiredDate !== null && yearOf(asset.retiredDate) <= year
+export const isGoneBy = (asset: Pick<AssetRow, 'retiredDate'>, year: number): boolean =>
+  asset.retiredDate !== null && yearOf(asset.retiredDate) <= year
 
 /** 手放しても償却だけが続く資産。 */
-export const keepsDepreciating = (asset: Pick<AssetRow, 'depreciationMethod'>): boolean => asset.depreciationMethod === 'lump_sum'
+export const keepsDepreciating = (asset: Pick<AssetRow, 'depreciationMethod'>): boolean =>
+  asset.depreciationMethod === 'lump_sum'

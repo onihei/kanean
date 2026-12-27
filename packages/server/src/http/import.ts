@@ -40,13 +40,21 @@ export function importRoutes(router: DbRouter): Hono {
     const rawMode = c.req.query('mode') ?? 'auto'
     if (!MODES.includes(rawMode as ImportMode)) {
       return c.json(
-        { error: { code: 'validation_error', message: 'mode は auto / new / replace のいずれかです' } },
+        {
+          error: {
+            code: 'validation_error',
+            message: 'mode は auto / new / replace のいずれかです',
+          },
+        },
         400,
       )
     }
     const body = c.req.raw.body
     if (!body) {
-      return c.json({ error: { code: 'validation_error', message: 'zip ファイルを選んでください' } }, 400)
+      return c.json(
+        { error: { code: 'validation_error', message: 'zip ファイルを選んでください' } },
+        400,
+      )
     }
 
     // 受信は $DATA_DIR/tmp/（export と同じ。同一FS なので配置が rename で済み、権限も一貫する）。
@@ -73,7 +81,15 @@ export function importRoutes(router: DbRouter): Hono {
         return c.json({ error: { code: 'invalid_export', message: e.message } }, 400)
       }
       console.error('[import] 取り込みに失敗', e)
-      return c.json({ error: { code: 'import_failed', message: '取り込めませんでした。いまの帳簿は変わっていません' } }, 500)
+      return c.json(
+        {
+          error: {
+            code: 'import_failed',
+            message: '取り込めませんでした。いまの帳簿は変わっていません',
+          },
+        },
+        500,
+      )
     } finally {
       fs.rmSync(tmpZip, { force: true })
     }

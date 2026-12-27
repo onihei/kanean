@@ -5,7 +5,13 @@ import path from 'node:path'
 import { eq } from 'drizzle-orm'
 import { DbRouter, type DataDb } from '../../db/router.js'
 import { seedDataPlane } from '../../db/data/seed.js'
-import { accounts, fiscalYears, journalLines, rawTransactions, subAccounts } from '../../db/data/schema.js'
+import {
+  accounts,
+  fiscalYears,
+  journalLines,
+  rawTransactions,
+  subAccounts,
+} from '../../db/data/schema.js'
 import { bankImport } from '../../import/bankImport.js'
 import { SUSPENSE_ACCOUNT } from '../../import/bank.js'
 import { applyClassification, itemId } from '../classify.js'
@@ -45,7 +51,12 @@ function setup(): { db: DataDb; router: DbRouter; fyId: number } {
   seedDataPlane(db)
   const fy = db
     .insert(fiscalYears)
-    .values({ startDate: '2026-01-01', endDate: '2026-12-31', status: 'open', createdAt: '2026-01-01T00:00:00Z' })
+    .values({
+      startDate: '2026-01-01',
+      endDate: '2026-12-31',
+      status: 'open',
+      createdAt: '2026-01-01T00:00:00Z',
+    })
     .returning()
     .all()[0]
   db.insert(subAccounts)
@@ -70,14 +81,32 @@ describe('applyClassification の原子性', () => {
     bankImport(router, BOOK, {
       accountRef: REF,
       transactions: [
-        { txnDate: '2026-05-10', amount: 3000, direction: 'out', description: 'マルヤマシヨウテン' },
-        { txnDate: '2026-05-11', amount: 2000, direction: 'out', description: 'マルヤマシヨウテン' },
+        {
+          txnDate: '2026-05-10',
+          amount: 3000,
+          direction: 'out',
+          description: 'マルヤマシヨウテン',
+        },
+        {
+          txnDate: '2026-05-11',
+          amount: 2000,
+          direction: 'out',
+          description: 'マルヤマシヨウテン',
+        },
       ],
     })
     const suspenseId = accId(db, SUSPENSE_ACCOUNT)
-    const before = db.select().from(journalLines).where(eq(journalLines.accountId, suspenseId)).all()
+    const before = db
+      .select()
+      .from(journalLines)
+      .where(eq(journalLines.accountId, suspenseId))
+      .all()
     expect(before).toHaveLength(2)
-    const rawPayloadsBefore = db.select().from(rawTransactions).all().map((r) => r.rawPayload)
+    const rawPayloadsBefore = db
+      .select()
+      .from(rawTransactions)
+      .all()
+      .map((r) => r.rawPayload)
 
     // 2回目の適用で並行確定と同種の失敗を模擬（1回目は実物を通す＝1件は本当に UPDATE される）
     const real = vi.mocked(updateLineAccount).getMockImplementation()!
@@ -89,16 +118,29 @@ describe('applyClassification の原子性', () => {
     })
 
     expect(() =>
-      applyClassification(db, [fyId], [
-        { id: itemId('マルヤマシヨウテン'), proposedAccount: '水道光熱費', reason: '電気代', confidence: 'high' },
-      ]),
+      applyClassification(
+        db,
+        [fyId],
+        [
+          {
+            id: itemId('マルヤマシヨウテン'),
+            proposedAccount: '水道光熱費',
+            reason: '電気代',
+            confidence: 'high',
+          },
+        ],
+      ),
     ).toThrow(/確定済み仕訳の明細は変更できません/)
 
     // 1件目に当たった科目も巻き戻っている（全明細が未確定勘定のまま）
     const after = db.select().from(journalLines).where(eq(journalLines.accountId, suspenseId)).all()
     expect(after).toHaveLength(2)
     // 根拠の書き戻し（raw_payload の更新）も残っていない＝取込直後と同一
-    const rawPayloadsAfter = db.select().from(rawTransactions).all().map((r) => r.rawPayload)
+    const rawPayloadsAfter = db
+      .select()
+      .from(rawTransactions)
+      .all()
+      .map((r) => r.rawPayload)
     expect(rawPayloadsAfter).toEqual(rawPayloadsBefore)
     expect(rawPayloadsAfter.some((p) => (p ?? '').includes('水道光熱費'))).toBe(false)
   })
@@ -108,15 +150,36 @@ describe('applyClassification の原子性', () => {
     bankImport(router, BOOK, {
       accountRef: REF,
       transactions: [
-        { txnDate: '2026-05-10', amount: 3000, direction: 'out', description: 'マルヤマシヨウテン' },
-        { txnDate: '2026-05-11', amount: 2000, direction: 'out', description: 'マルヤマシヨウテン' },
+        {
+          txnDate: '2026-05-10',
+          amount: 3000,
+          direction: 'out',
+          description: 'マルヤマシヨウテン',
+        },
+        {
+          txnDate: '2026-05-11',
+          amount: 2000,
+          direction: 'out',
+          description: 'マルヤマシヨウテン',
+        },
       ],
     })
-    const r = applyClassification(db, [fyId], [
-      { id: itemId('マルヤマシヨウテン'), proposedAccount: '水道光熱費', reason: '電気代', confidence: 'high' },
-    ])
+    const r = applyClassification(
+      db,
+      [fyId],
+      [
+        {
+          id: itemId('マルヤマシヨウテン'),
+          proposedAccount: '水道光熱費',
+          reason: '電気代',
+          confidence: 'high',
+        },
+      ],
+    )
     expect(r).toMatchObject({ applied: 2, unmatched: 0, remaining: 0 })
     const suspenseId = accId(db, SUSPENSE_ACCOUNT)
-    expect(db.select().from(journalLines).where(eq(journalLines.accountId, suspenseId)).all()).toHaveLength(0)
+    expect(
+      db.select().from(journalLines).where(eq(journalLines.accountId, suspenseId)).all(),
+    ).toHaveLength(0)
   })
 })

@@ -10,7 +10,11 @@ import { checkLayout } from '../import/layout.js'
  */
 
 export function listImportFormats(db: DataDb): ImportFormat[] {
-  return db.select({ id: importFormats.id, name: importFormats.name }).from(importFormats).orderBy(asc(importFormats.id)).all()
+  return db
+    .select({ id: importFormats.id, name: importFormats.name })
+    .from(importFormats)
+    .orderBy(asc(importFormats.id))
+    .all()
 }
 
 /** 登録した読み方。保存した内容が壊れていれば LayoutError（読み間違えるより、取り込まないほうがよい）。 */
@@ -36,13 +40,22 @@ export function createImportFormat(db: DataDb | DataTx, input: ImportFormatInput
   const now = new Date().toISOString()
   return db
     .insert(importFormats)
-    .values({ name: nameOf(input.name), layout: JSON.stringify(checkLayout(input.layout)), createdAt: now, updatedAt: now })
+    .values({
+      name: nameOf(input.name),
+      layout: JSON.stringify(checkLayout(input.layout)),
+      createdAt: now,
+      updatedAt: now,
+    })
     .returning()
     .all()[0].id
 }
 
 /** 渡した項目だけを変える。 */
-export function updateImportFormat(db: DataDb, id: number, { name, layout }: Partial<ImportFormatInput>): void {
+export function updateImportFormat(
+  db: DataDb,
+  id: number,
+  { name, layout }: Partial<ImportFormatInput>,
+): void {
   const changed = db
     .update(importFormats)
     .set({

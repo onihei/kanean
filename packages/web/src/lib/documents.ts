@@ -34,8 +34,13 @@ export const DATE_NAMES: Readonly<Record<DocumentType, { date: string; due: stri
 export const TERM_MONTHS = ['当月', '翌月', '翌々月', '3か月後'] as const
 
 /** 取引先の支払条件の読み方（「翌月末」「翌々月10日」）。決めていなければ null。 */
-export const termLabel = ({ paymentTermMonth: month, paymentTermDay: day }: Pick<Counterparty, 'paymentTermMonth' | 'paymentTermDay'>): string | null =>
-  month === null || day === null ? null : `${TERM_MONTHS[Number(month)] ?? `${month}か月後`}${day === '31' ? '末' : `${day}日`}`
+export const termLabel = ({
+  paymentTermMonth: month,
+  paymentTermDay: day,
+}: Pick<Counterparty, 'paymentTermMonth' | 'paymentTermDay'>): string | null =>
+  month === null || day === null
+    ? null
+    : `${TERM_MONTHS[Number(month)] ?? `${month}か月後`}${day === '31' ? '末' : `${day}日`}`
 
 // --- 編集中の書類 ---------------------------------------------------------------
 
@@ -47,11 +52,34 @@ export interface DocumentDraft extends Omit<DocumentInput, 'lines'> {
 }
 
 let nextKey = 1
-export const newLine = (line: Partial<DocumentLineInput> = {}): DraftLine => ({ key: nextKey++, itemId: null, description: null, quantity: 1, unit: null, unitPrice: null, taxRate: 10, withholding: false, ...line })
+export const newLine = (line: Partial<DocumentLineInput> = {}): DraftLine => ({
+  key: nextKey++,
+  itemId: null,
+  description: null,
+  quantity: 1,
+  unit: null,
+  unitPrice: null,
+  taxRate: 10,
+  withholding: false,
+  ...line,
+})
 
 /** 書類を編集できる形にする。金額だけの明細（以前の書類）は、数量1の単価にする。 */
 export function toDraft(doc: DocumentInput): DocumentDraft {
-  const { docType, docNo, counterpartyId, honorific, subject, issueDate, dueDate, revenueRecognitionDate, paymentInfo, remarks, memo, convertedFromId } = doc
+  const {
+    docType,
+    docNo,
+    counterpartyId,
+    honorific,
+    subject,
+    issueDate,
+    dueDate,
+    revenueRecognitionDate,
+    paymentInfo,
+    remarks,
+    memo,
+    convertedFromId,
+  } = doc
   return {
     docType,
     docNo,
@@ -65,23 +93,61 @@ export function toDraft(doc: DocumentInput): DocumentDraft {
     remarks,
     memo,
     convertedFromId,
-    lines: doc.lines.map(({ itemId, description, deliveryDate, unitPrice, quantity, unit, amount, taxRate, withholding, deliveryDocNo }) =>
-      newLine({ itemId, description, deliveryDate, unitPrice: unitPrice ?? (amount || null), quantity: quantity ?? 1, unit, taxRate, withholding, deliveryDocNo }),
+    lines: doc.lines.map(
+      ({
+        itemId,
+        description,
+        deliveryDate,
+        unitPrice,
+        quantity,
+        unit,
+        amount,
+        taxRate,
+        withholding,
+        deliveryDocNo,
+      }) =>
+        newLine({
+          itemId,
+          description,
+          deliveryDate,
+          unitPrice: unitPrice ?? (amount || null),
+          quantity: quantity ?? 1,
+          unit,
+          taxRate,
+          withholding,
+          deliveryDocNo,
+        }),
     ),
   }
 }
 
-export const toInput = ({ lines, ...doc }: DocumentDraft): DocumentInput => ({ ...doc, lines: lines.map(({ key: _, ...line }) => line) })
+export const toInput = ({ lines, ...doc }: DocumentDraft): DocumentInput => ({
+  ...doc,
+  lines: lines.map(({ key: _, ...line }) => line),
+})
 
-export const lineAmount = ({ unitPrice, quantity }: DocumentLineInput): number | null => (unitPrice == null || quantity == null ? null : documentLineAmount(unitPrice, quantity))
+export const lineAmount = ({ unitPrice, quantity }: DocumentLineInput): number | null =>
+  unitPrice == null || quantity == null ? null : documentLineAmount(unitPrice, quantity)
 
 /** まだ何も書いていない書類か。 */
-export const isBlank = (d: DocumentDraft): boolean => !d.subject && d.lines.every((l) => !l.description && l.unitPrice == null)
+export const isBlank = (d: DocumentDraft): boolean =>
+  !d.subject && d.lines.every((l) => !l.description && l.unitPrice == null)
 
 /** 日付を直す。期限は同じ約束（翌月末など）のまま動かし、軽減税率の行はその日の税率にする。 */
 export function withIssueDate(d: DocumentDraft, issueDate: string | null): DocumentDraft {
-  if (!issueDate || !d.issueDate) return { ...d, issueDate, revenueRecognitionDate: d.revenueRecognitionDate && (d.revenueRecognitionDate === d.issueDate ? issueDate : d.revenueRecognitionDate) }
-  const moved = { ...d, issueDate, dueDate: d.dueDate && dueOn(issueDate, termBetween(d.issueDate, d.dueDate)) }
+  if (!issueDate || !d.issueDate)
+    return {
+      ...d,
+      issueDate,
+      revenueRecognitionDate:
+        d.revenueRecognitionDate &&
+        (d.revenueRecognitionDate === d.issueDate ? issueDate : d.revenueRecognitionDate),
+    }
+  const moved = {
+    ...d,
+    issueDate,
+    dueDate: d.dueDate && dueOn(issueDate, termBetween(d.issueDate, d.dueDate)),
+  }
   return d.revenueRecognitionDate === d.issueDate ? withSaleDate(moved, issueDate) : moved
 }
 
@@ -92,13 +158,31 @@ export function withSaleDate(d: DocumentDraft, date: string | null): DocumentDra
   return {
     ...d,
     revenueRecognitionDate: date,
-    lines: crossed ? d.lines.map((l) => (isReducedRate(l.taxRate) && l.taxRate === foodTaxRate(from) ? { ...l, taxRate: foodTaxRate(date) } : l)) : d.lines,
+    lines: crossed
+      ? d.lines.map((l) =>
+          isReducedRate(l.taxRate) && l.taxRate === foodTaxRate(from)
+            ? { ...l, taxRate: foodTaxRate(date) }
+            : l,
+        )
+      : d.lines,
   }
 }
 
 /** 候補を選んだ明細。数量は書いてあるものを残す。 */
-export function withSuggestion(line: DraftLine, { itemId, description, unitPrice, unit, taxRate, withholding }: DocumentLineSuggestion, date: string | null | undefined): DraftLine {
-  return { ...line, itemId, description, unitPrice: unitPrice ?? line.unitPrice, unit: unit ?? line.unit, taxRate: date && isReducedRate(taxRate) ? foodTaxRate(date) : taxRate, withholding }
+export function withSuggestion(
+  line: DraftLine,
+  { itemId, description, unitPrice, unit, taxRate, withholding }: DocumentLineSuggestion,
+  date: string | null | undefined,
+): DraftLine {
+  return {
+    ...line,
+    itemId,
+    description,
+    unitPrice: unitPrice ?? line.unitPrice,
+    unit: unit ?? line.unit,
+    taxRate: date && isReducedRate(taxRate) ? foodTaxRate(date) : taxRate,
+    withholding,
+  }
 }
 
 /** 1行を from の位置から step だけ動かす。 */
@@ -111,10 +195,15 @@ export function moveLine(lines: readonly DraftLine[], from: number, step: number
 // --- 一覧 ------------------------------------------------------------------------
 
 /** 書類に大きく書いた金額。請求書と領収書は、源泉徴収税額を引いた額。 */
-export const headline = (d: DocumentView): number => (d.total ?? 0) - (d.docType === 'invoice' || d.docType === 'receipt' ? (d.withholdingTotal ?? 0) : 0)
+export const headline = (d: DocumentView): number =>
+  (d.total ?? 0) -
+  (d.docType === 'invoice' || d.docType === 'receipt' ? (d.withholdingTotal ?? 0) : 0)
 
 /** 入金待ちの請求書の、支払期限を過ぎた日数。過ぎていなければ 0。 */
-export const daysOverdue = (d: DocumentView, today: string): number => (d.docType === 'invoice' && d.status === 'issued' && d.dueDate && d.dueDate < today ? daysBetween(d.dueDate, today) : 0)
+export const daysOverdue = (d: DocumentView, today: string): number =>
+  d.docType === 'invoice' && d.status === 'issued' && d.dueDate && d.dueDate < today
+    ? daysBetween(d.dueDate, today)
+    : 0
 
 export interface StatusLabel {
   text: string
@@ -133,10 +222,15 @@ export function statusLabel(d: DocumentView, today: string): StatusLabel {
  * 見ている年度の一覧に出す書類。前の年度の下書きと入金待ちの請求書は、片付くまで持ち越して出す。
  * まだ始めていない翌年の日付のものは、いちばん新しい年度に出す。
  */
-export function documentsInYear(docs: readonly DocumentView[], year: { startDate: string; endDate: string }, years: readonly { startDate: string }[]): DocumentView[] {
+export function documentsInYear(
+  docs: readonly DocumentView[],
+  year: { startDate: string; endDate: string },
+  years: readonly { startDate: string }[],
+): DocumentView[] {
   const isLatest = years.every((y) => y.startDate <= year.startDate)
   return docs.filter((d) => {
-    if (d.issueDate && d.issueDate < year.startDate) return d.status === 'draft' || (d.docType === 'invoice' && d.status === 'issued')
+    if (d.issueDate && d.issueDate < year.startDate)
+      return d.status === 'draft' || (d.docType === 'invoice' && d.status === 'issued')
     return isLatest || (d.issueDate !== null && d.issueDate <= year.endDate)
   })
 }
@@ -145,23 +239,44 @@ export function documentsInYear(docs: readonly DocumentView[], year: { startDate
 export function nextDraft(docs: readonly DocumentView[], id: number): DocumentView | undefined {
   const order = (d: DocumentView): string => d.docNo ?? ''
   const at = docs.find((d) => d.id === id)
-  const drafts = docs.filter((d) => d.status === 'draft' && d.id !== id).sort((a, b) => order(a).localeCompare(order(b), 'ja', { numeric: true }) || a.id - b.id)
-  return drafts.find((d) => at && order(d).localeCompare(order(at), 'ja', { numeric: true }) > 0) ?? drafts[0]
+  const drafts = docs
+    .filter((d) => d.status === 'draft' && d.id !== id)
+    .sort((a, b) => order(a).localeCompare(order(b), 'ja', { numeric: true }) || a.id - b.id)
+  return (
+    drafts.find((d) => at && order(d).localeCompare(order(at), 'ja', { numeric: true }) > 0) ??
+    drafts[0]
+  )
 }
 
 // --- 送るときの文面 ------------------------------------------------------------------
 
-
 /** 書類を添えて送るメールの文面。 */
-export function mailText(doc: DocumentView, customer: Counterparty | undefined, issuer: BusinessSettingsView): string {
+export function mailText(
+  doc: DocumentView,
+  customer: Counterparty | undefined,
+  issuer: BusinessSettingsView,
+): string {
   const name = DOCUMENT_LABELS[doc.docType]
-  const contact = [customer?.contactTitle, customer?.contactName && `${customer.contactName} 様`].filter(Boolean).join(' ')
+  const contact = [customer?.contactTitle, customer?.contactName && `${customer.contactName} 様`]
+    .filter(Boolean)
+    .join(' ')
   const facts: [string, string | null][] = [
-    [doc.docType === 'quote' ? 'お見積金額' : doc.docType === 'receipt' ? '領収金額' : doc.docType === 'delivery' ? '合計金額' : 'ご請求金額', yen(headline(doc))],
+    [
+      doc.docType === 'quote'
+        ? 'お見積金額'
+        : doc.docType === 'receipt'
+          ? '領収金額'
+          : doc.docType === 'delivery'
+            ? '合計金額'
+            : 'ご請求金額',
+      yen(headline(doc)),
+    ],
     [doc.docType === 'quote' ? '有効期限' : 'お支払期限', doc.dueDate && dateText(doc.dueDate)],
   ]
   return [
-    ...(contact ? [customer?.name, contact] : [`${customer?.name ?? ''} ${doc.honorific ?? ''}`.trim()]),
+    ...(contact
+      ? [customer?.name, contact]
+      : [`${customer?.name ?? ''} ${doc.honorific ?? ''}`.trim()]),
     '',
     'いつもお世話になっております。',
     `${[issuer.businessName, issuer.ownerName].filter(Boolean).join(' ')}です。`,
@@ -171,14 +286,24 @@ export function mailText(doc: DocumentView, customer: Counterparty | undefined, 
     '',
     ...facts.filter(([, v]) => v).map(([label, v]) => `${label}　${v}`),
     '',
-    ...[issuer.businessName, issuer.ownerName, issuer.phone && `TEL ${issuer.phone}`, issuer.email].filter(Boolean),
+    ...[
+      issuer.businessName,
+      issuer.ownerName,
+      issuer.phone && `TEL ${issuer.phone}`,
+      issuer.email,
+    ].filter(Boolean),
   ].join('\n')
 }
 
 /** 入った額の読み方。 */
 export function receiptText({ amount, withholding, fee, invoices }: DocumentReceipt): string {
   const others = invoices > 1 ? `ほか${invoices - 1}枚の請求書と合わせて` : ''
-  const cuts = [withholding > 0 && `源泉徴収${yen(withholding)}`, fee > 0 && `振込手数料${yen(fee)}`].filter(Boolean).join('と')
+  const cuts = [
+    withholding > 0 && `源泉徴収${yen(withholding)}`,
+    fee > 0 && `振込手数料${yen(fee)}`,
+  ]
+    .filter(Boolean)
+    .join('と')
   return `${others}${yen(amount)}が入りました${cuts && `（${cuts}を引かれた額）`}`
 }
 

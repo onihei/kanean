@@ -22,19 +22,47 @@ export const JOURNAL_COLUMNS: readonly JournalColumn[] = [
 ]
 
 /** 行の役目を表す番号。1行で完結するもの、複数行の最初・途中・最後。 */
-export const FLAGS = { single: ['2000', '2111'], first: ['2110'], middle: ['2100'], last: ['2101'] } as const
-const isFlag = (text: string | undefined): boolean => Object.values(FLAGS).some((codes) => (codes as readonly string[]).includes((text ?? '').trim()))
+export const FLAGS = {
+  single: ['2000', '2111'],
+  first: ['2110'],
+  middle: ['2100'],
+  last: ['2101'],
+} as const
+const isFlag = (text: string | undefined): boolean =>
+  Object.values(FLAGS).some((codes) => (codes as readonly string[]).includes((text ?? '').trim()))
 /** 番号で始まる形の列の並び。 */
 const FLAGGED: Roles = [
   ...(['flag', 'slip', null, 'date'] as const),
-  ...(['debit.account', 'debit.sub', 'debit.department', 'debit.tax', 'debit.amount', null] as const),
-  ...(['credit.account', 'credit.sub', 'credit.department', 'credit.tax', 'credit.amount', null] as const),
+  ...([
+    'debit.account',
+    'debit.sub',
+    'debit.department',
+    'debit.tax',
+    'debit.amount',
+    null,
+  ] as const),
+  ...([
+    'credit.account',
+    'credit.sub',
+    'credit.department',
+    'credit.tax',
+    'credit.amount',
+    null,
+  ] as const),
   ...(['text', null, null, null, null, 'memo'] as const),
 ]
 
 /** 見出しの言葉。no に当たるものは、似ているが別の列。 */
-const WORDS: readonly { role: 'date' | 'slip' | 'text' | 'memo' | 'side' | 'item'; yes: RegExp; no?: RegExp }[] = [
-  { role: 'date', yes: /取引日|仕訳日|伝票日付|計上日|発生日|年月日|^日付$|^date$/, no: /作成|更新|登録|期日|決済/ },
+const WORDS: readonly {
+  role: 'date' | 'slip' | 'text' | 'memo' | 'side' | 'item'
+  yes: RegExp
+  no?: RegExp
+}[] = [
+  {
+    role: 'date',
+    yes: /取引日|仕訳日|伝票日付|計上日|発生日|年月日|^日付$|^date$/,
+    no: /作成|更新|登録|期日|決済/,
+  },
   { role: 'slip', yes: /(取引|伝票|仕訳|証憑|整理|管理)(no\.?|番号|id)|^no\.?$|^番号$/, no: /行/ },
   { role: 'side', yes: /^(借.?貸|貸.?借)(区分)?$/ },
   { role: 'memo', yes: /メモ$|^memo$/, no: /タグ/ },
@@ -80,7 +108,13 @@ export function lackingColumns(roles: Roles): string[] {
   const bothAmounts = has('debit.amount') && has('credit.amount')
   return [
     ...(has('date') ? [] : ['取引日']),
-    ...(bothAccounts || has('account') ? [] : has('debit.account') ? ['貸方の科目'] : has('credit.account') ? ['借方の科目'] : ['借方の科目', '貸方の科目']),
+    ...(bothAccounts || has('account')
+      ? []
+      : has('debit.account')
+        ? ['貸方の科目']
+        : has('credit.account')
+          ? ['借方の科目']
+          : ['借方の科目', '貸方の科目']),
     ...(bothAmounts || (has('amount') && (bothAccounts || has('side'))) ? [] : ['金額']),
   ]
 }
@@ -88,8 +122,15 @@ export function lackingColumns(roles: Roles): string[] {
 /** 外から渡された読み方の形を確かめる。 */
 export function journalLayoutFrom(raw: unknown): JournalLayout {
   const { header = null, roles } = (raw ?? {}) as Partial<JournalLayout>
-  const texts = header === null || (Array.isArray(header) && header.every((h) => typeof h === 'string'))
-  if (!texts || !Array.isArray(roles) || roles.length > 256 || !roles.every((r) => r === null || JOURNAL_COLUMNS.includes(r))) throw new LayoutError('列の読み方の指定が正しくありません')
+  const texts =
+    header === null || (Array.isArray(header) && header.every((h) => typeof h === 'string'))
+  if (
+    !texts ||
+    !Array.isArray(roles) ||
+    roles.length > 256 ||
+    !roles.every((r) => r === null || JOURNAL_COLUMNS.includes(r))
+  )
+    throw new LayoutError('列の読み方の指定が正しくありません')
   return { header, roles }
 }
 
@@ -130,7 +171,9 @@ function rolesOf(header: Cells, rows: readonly Cells[]): Roles {
     else if (found) take(at, found)
   }
   for (const { at, side } of sides) {
-    const values = rows.filter((r) => foldHeader(r[at] ?? '') !== names[at] && cellOf(r, at) !== '').slice(0, 50)
+    const values = rows
+      .filter((r) => foldHeader(r[at] ?? '') !== names[at] && cellOf(r, at) !== '')
+      .slice(0, 50)
     const numeric = values.length > 0 && values.every((r) => reads(parseAmount, r[at]))
     take(at, numeric ? `${side}.amount` : `${side}.account`)
   }

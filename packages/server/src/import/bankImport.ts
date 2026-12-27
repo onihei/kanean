@@ -4,10 +4,20 @@ import { importBatches, rawTransactions, subAccounts } from '../db/data/schema.j
 import { findAccountIdByName as accountIdByName, requireOpenYearOn } from '../db/lookups.js'
 import { resolveLineTax } from '../journal/lineTax.js'
 import { createTwoLineDraftEntry } from '../journal/draftEntry.js'
-import { counterGuesser, guesserForRaw, proposalJson, type Guesser } from '../journal/counterAccount.js'
+import {
+  counterGuesser,
+  guesserForRaw,
+  proposalJson,
+  type Guesser,
+} from '../journal/counterAccount.js'
 import { withDedupHashes } from './types.js'
 import { ingestRow } from './ingest.js'
-import { requireLinkedSubAccount, requireOpenPeriod, requireSuspenseAccount, SAMPLE_LIMIT } from './precondition.js'
+import {
+  requireLinkedSubAccount,
+  requireOpenPeriod,
+  requireSuspenseAccount,
+  SAMPLE_LIMIT,
+} from './precondition.js'
 import {
   bankRowToParsedRow,
   bankCounterAccountName,
@@ -99,10 +109,18 @@ export function isBankSkillRaw(raw: BankRawRow): boolean {
  * 相手科目は raw_payload の候補（proposed_account/treatment）を優先し、無ければ guess で推測する（§7.1）。
  * 普通預金が一脚で direction が貸借を決める。
  */
-export function journalizeBankRow(db: DataDb, raw: BankRawRow, guesser: Guesser = guesserForRaw(db, raw)): { entryId: number; counterId: number; flag: BankCounterFlag; wantName: string } {
+export function journalizeBankRow(
+  db: DataDb,
+  raw: BankRawRow,
+  guesser: Guesser = guesserForRaw(db, raw),
+): { entryId: number; counterId: number; flag: BankCounterFlag; wantName: string } {
   // 会計期間ゲート（[[journal]]）を兼ねる。取込時は登録前に弾いているが、restore はここが唯一の壁になる。
   const open = requireOpenYearOn(db, raw.txnDate, '取込明細の日付')
-  const deposit = requireLinkedSubAccount(db, raw.accountRef, `account_ref "${raw.accountRef}" に対応する口座が未登録`)
+  const deposit = requireLinkedSubAccount(
+    db,
+    raw.accountRef,
+    `account_ref "${raw.accountRef}" に対応する口座が未登録`,
+  )
   const suspense = requireSuspenseAccount(db)
 
   const proposal = parseBankProposal(raw.rawPayload)
@@ -133,25 +151,71 @@ export function journalizeBankRow(db: DataDb, raw: BankRawRow, guesser: Guesser 
   // 普通預金(line_no=1)＝口座補助 / 相手科目(line_no=2)。side は direction で決める（in=普通預金が借方）。
   const depositSide: 'debit' | 'credit' = raw.direction === 'in' ? 'debit' : 'credit'
   const counterSide: 'debit' | 'credit' = raw.direction === 'in' ? 'credit' : 'debit'
-  const depositTax = resolveLineTax(db, { accountId: deposit.accountId, subAccountId: deposit.id, amount, date: raw.txnDate })
-  const counterTax = resolveLineTax(db, { accountId: counterId, subAccountId: counterSubId, suggestedTaxCategoryId: guess?.taxCategoryId, amount, date: raw.txnDate })
+  const depositTax = resolveLineTax(db, {
+    accountId: deposit.accountId,
+    subAccountId: deposit.id,
+    amount,
+    date: raw.txnDate,
+  })
+  const counterTax = resolveLineTax(db, {
+    accountId: counterId,
+    subAccountId: counterSubId,
+    suggestedTaxCategoryId: guess?.taxCategoryId,
+    amount,
+    date: raw.txnDate,
+  })
   const entryId = createTwoLineDraftEntry(
     db,
-    { fiscalYearId: open.id, entryDate: raw.txnDate, description: raw.description, source: guess?.source ?? 'import', sourceRef: String(raw.id) },
-    { side: depositSide, accountId: deposit.accountId, subAccountId: deposit.id, tax: depositTax, amount },
-    { side: counterSide, accountId: counterId, subAccountId: counterSubId, tax: counterTax, amount },
+    {
+      fiscalYearId: open.id,
+      entryDate: raw.txnDate,
+      description: raw.description,
+      source: guess?.source ?? 'import',
+      sourceRef: String(raw.id),
+    },
+    {
+      side: depositSide,
+      accountId: deposit.accountId,
+      subAccountId: deposit.id,
+      tax: depositTax,
+      amount,
+    },
+    {
+      side: counterSide,
+      accountId: counterId,
+      subAccountId: counterSubId,
+      tax: counterTax,
+      amount,
+    },
   )
-  db.update(rawTransactions).set({ status: 'journalized', journalEntryId: entryId, suggestedAccountId: counterId, suggestedSubAccountId: counterSubId, proposalJson: guess && proposalJson(guess) }).where(eq(rawTransactions.id, raw.id)).run()
+  db.update(rawTransactions)
+    .set({
+      status: 'journalized',
+      journalEntryId: entryId,
+      suggestedAccountId: counterId,
+      suggestedSubAccountId: counterSubId,
+      proposalJson: guess && proposalJson(guess),
+    })
+    .where(eq(rawTransactions.id, raw.id))
+    .run()
   return { entryId, counterId, flag, wantName }
 }
 
-export function bankImport(router: DbRouter, bookId: string, args: BankImportArgs): BankImportSummary {
+export function bankImport(
+  router: DbRouter,
+  bookId: string,
+  args: BankImportArgs,
+): BankImportSummary {
   const db = router.bookDb(bookId)
 
   const { startDate, endDate } = requireOpenPeriod(db, '取込前に会計年度を作成してください')
 
   // 普通預金の口座補助（account_ref=linked_account_ref に紐づく補助科目）。未登録なら明示エラー。
-  const deposit = requireLinkedSubAccount(db, args.accountRef, `account_ref "${args.accountRef}" に対応する口座が未登録（連携サービスで銀行口座を登録してください）`)
+  const deposit = requireLinkedSubAccount(
+    db,
+    args.accountRef,
+    `account_ref "${args.accountRef}" に対応する口座が未登録（連携サービスで銀行口座を登録してください）`,
+  )
   // 学習・履歴・dedup のキーは import_source_type（= カタログ key 'bank_ufj' 等）。
   const sourceType = deposit.importSourceType ?? args.accountRef
   requireSuspenseAccount(db)
@@ -159,7 +223,14 @@ export function bankImport(router: DbRouter, bookId: string, args: BankImportArg
   const now = new Date().toISOString()
   const batch = db
     .insert(importBatches)
-    .values({ sourceType, accountRef: args.accountRef, fileName: args.fileName ?? null, importedAt: now, rowCount: args.transactions.length, status: 'done' })
+    .values({
+      sourceType,
+      accountRef: args.accountRef,
+      fileName: args.fileName ?? null,
+      importedAt: now,
+      rowCount: args.transactions.length,
+      status: 'done',
+    })
     .returning()
     .all()[0]
 
@@ -181,7 +252,9 @@ export function bankImport(router: DbRouter, bookId: string, args: BankImportArg
   // 期間外も出現インデックスを消費するため UI parser（whole-file dedup→importer 期間ゲート）と byte 互換。
   const rows = withDedupHashes(args.transactions.map((t) => bankRowToParsedRow(t)))
 
-  const interestDates = args.transactions.filter((t) => t.direction === 'in' && t.description?.includes('税引前利息')).map((t) => t.txnDate)
+  const interestDates = args.transactions
+    .filter((t) => t.direction === 'in' && t.description?.includes('税引前利息'))
+    .map((t) => t.txnDate)
   const guesser = counterGuesser(db, sourceType, args.accountRef, { interestDates })
 
   rows.forEach((row, index) => {
@@ -189,7 +262,13 @@ export function bankImport(router: DbRouter, bookId: string, args: BankImportArg
     const inPeriod = row.txnDate >= startDate && row.txnDate <= endDate
     if (!inPeriod) {
       summary.excludedCount++
-      if (summary.excludedOutOfPeriod.length < SAMPLE_LIMIT) summary.excludedOutOfPeriod.push({ index, txnDate: row.txnDate, amount: row.amount, description: row.description })
+      if (summary.excludedOutOfPeriod.length < SAMPLE_LIMIT)
+        summary.excludedOutOfPeriod.push({
+          index,
+          txnDate: row.txnDate,
+          amount: row.amount,
+          description: row.description,
+        })
       return
     }
 
@@ -197,25 +276,62 @@ export function bankImport(router: DbRouter, bookId: string, args: BankImportArg
     try {
       outcome = ingestRow(
         db,
-        { batchId: batch.id, txnDate: row.txnDate, amount: row.amount, direction: row.direction, balance: row.balance ?? null, description: row.description, rawPayload: row.rawPayload, dedupHash: row.dedupHash, accountRef: args.accountRef, status: 'pending' },
+        {
+          batchId: batch.id,
+          txnDate: row.txnDate,
+          amount: row.amount,
+          direction: row.direction,
+          balance: row.balance ?? null,
+          description: row.description,
+          rawPayload: row.rawPayload,
+          dedupHash: row.dedupHash,
+          accountRef: args.accountRef,
+          status: 'pending',
+        },
         (tx, raw) => journalizeBankRow(tx, raw, guesser),
       )
     } catch (err) {
-      if (summary.warnings.length < SAMPLE_LIMIT) summary.warnings.push({ index, message: `行 ${index}「${row.description}」の取込に失敗: ${(err as Error).message}` })
+      if (summary.warnings.length < SAMPLE_LIMIT)
+        summary.warnings.push({
+          index,
+          message: `行 ${index}「${row.description}」の取込に失敗: ${(err as Error).message}`,
+        })
       return
     }
     if (outcome.kind === 'dup') {
       summary.skippedDup++
-      if (summary.duplicates.length < SAMPLE_LIMIT) summary.duplicates.push({ index, txnDate: row.txnDate, amount: row.amount, description: row.description })
+      if (summary.duplicates.length < SAMPLE_LIMIT)
+        summary.duplicates.push({
+          index,
+          txnDate: row.txnDate,
+          amount: row.amount,
+          description: row.description,
+        })
       return
     }
     summary.acceptedRows++
     summary.draftEntries.push({ entryId: outcome.result.entryId, index })
     if (summary.unresolved.length < SAMPLE_LIMIT) {
-      if (outcome.result.flag === 'unknown') summary.unresolved.push({ index, description: row.description, reason: `科目「${outcome.result.wantName}」が見つからず未確定勘定（要承認）` })
-      else if (outcome.result.flag === 'suspense') summary.unresolved.push({ index, description: row.description, reason: '未確定（要承認）' })
-      else if (outcome.result.flag === 'owner') summary.unresolved.push({ index, description: row.description, reason: `${outcome.result.wantName}（事業主勘定・要承認）` })
-      else if (outcome.result.flag === 'settlement') summary.unresolved.push({ index, description: row.description, reason: '未払金決済（補助科目の確認・要承認）' })
+      if (outcome.result.flag === 'unknown')
+        summary.unresolved.push({
+          index,
+          description: row.description,
+          reason: `科目「${outcome.result.wantName}」が見つからず未確定勘定（要承認）`,
+        })
+      else if (outcome.result.flag === 'suspense')
+        summary.unresolved.push({ index, description: row.description, reason: '未確定（要承認）' })
+      else if (outcome.result.flag === 'owner')
+        summary.unresolved.push({
+          index,
+          description: row.description,
+          reason: `${outcome.result.wantName}（事業主勘定・要承認）`,
+        })
+      else if (outcome.result.flag === 'settlement')
+        summary.unresolved.push({
+          index,
+          description: row.description,
+          reason: '未払金決済（補助科目の確認・要承認）',
+        })
     }
   })
 

@@ -4,12 +4,7 @@ import { z } from 'zod'
 import type { DbRouter } from '../db/router.js'
 import type { BookVariables } from '../books/middleware.js'
 import { getCrawler } from '../acquisition/crawler.js'
-import {
-  abortJob,
-  getJob,
-  listJobViews,
-  startJob,
-} from '../acquisition/jobs.js'
+import { abortJob, getJob, listJobViews, startJob } from '../acquisition/jobs.js'
 import {
   applyClassification,
   listUnclassified,
@@ -17,11 +12,7 @@ import {
   type UnclassifiedResult,
 } from '../acquisition/classify.js'
 import { listTargets } from '../acquisition/range.js'
-import {
-  getCalibration,
-  resetCalibration,
-  updateCalibration,
-} from '../acquisition/calibration.js'
+import { getCalibration, resetCalibration, updateCalibration } from '../acquisition/calibration.js'
 import { getDiagnostic } from '../acquisition/diagnostics.js'
 import { getPolicy, resetPolicy, setPolicy } from '../acquisition/policy.js'
 import { getWatermark } from '../acquisition/watermark.js'
@@ -131,7 +122,9 @@ export function acquisitionRoutes(router: DbRouter): Hono<{ Variables: BookVaria
     if (!parsed.success) return c.json(validationError(parsed.error), 400)
     return guard<ClassifyResult>(c, () => {
       const db = router.bookDb(c.get('bookId'))
-      return applyClassification(db, openYearIds(db), parsed.data.answers, { source: parsed.data.source })
+      return applyClassification(db, openYearIds(db), parsed.data.answers, {
+        source: parsed.data.source,
+      })
     })
   })
 
@@ -149,11 +142,15 @@ export function acquisitionRoutes(router: DbRouter): Hono<{ Variables: BookVaria
   // 失敗の診断（較正で直る見込みがあるかの判定つき）
   app.get('/acquisition/:source/diagnostic', (c) => {
     const d = getDiagnostic(c.req.param('source'))
-    return d ? c.json(d) : c.json({ error: { code: 'not_found', message: '直近の失敗診断はありません' } }, 404)
+    return d
+      ? c.json(d)
+      : c.json({ error: { code: 'not_found', message: '直近の失敗診断はありません' } }, 404)
   })
 
   // 較正の参照・更新・復帰
-  app.get('/acquisition/:source/calibration', (c) => guard(c, () => getCalibration(c.req.param('source'))))
+  app.get('/acquisition/:source/calibration', (c) =>
+    guard(c, () => getCalibration(c.req.param('source'))),
+  )
 
   app.put('/acquisition/:source/calibration', async (c) => {
     const body = await c.req.json().catch(() => null)

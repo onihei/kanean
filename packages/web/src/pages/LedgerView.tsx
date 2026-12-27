@@ -37,8 +37,12 @@ export function LedgerView({ accountId, subId }: { accountId?: number; subId?: n
   const [last, setLast] = useKept<number | null>('ledger/account', null)
   const balances = useQuery('trial', {}, () => api.trialBalance())
   const [month] = useLedgerMonth()
-  const atMonth = useQuery('trial/month', { month }, async () => (month === null ? null : api.trialBalance({ to: monthBounds(month).to })))
-  const rows = (balances.data?.rows ?? []).toSorted((a, b) => SECTIONS.indexOf(a.section) - SECTIONS.indexOf(b.section))
+  const atMonth = useQuery('trial/month', { month }, async () =>
+    month === null ? null : api.trialBalance({ to: monthBounds(month).to }),
+  )
+  const rows = (balances.data?.rows ?? []).toSorted(
+    (a, b) => SECTIONS.indexOf(a.section) - SECTIONS.indexOf(b.section),
+  )
   const first = (rows.find((r) => r.debit + r.credit > 0) ?? rows[0])?.accountId
 
   // 科目を指定せずに開いたら、前に見ていた科目（無ければ先頭）を出す。
@@ -64,8 +68,22 @@ export function LedgerView({ accountId, subId }: { accountId?: number; subId?: n
         </a>
       )}
       <div className="with-list">
-        <AccountList balances={rows} at={(month !== null && atMonth.data) || balances.data} accountId={accountId} subId={subId} />
-        <div className="grow">{accountId != null && <Ledger key={`${accountId}/${subId ?? ''}`} accountId={accountId} subId={subId} all={rows.map((r) => r.accountId)} />}</div>
+        <AccountList
+          balances={rows}
+          at={(month !== null && atMonth.data) || balances.data}
+          accountId={accountId}
+          subId={subId}
+        />
+        <div className="grow">
+          {accountId != null && (
+            <Ledger
+              key={`${accountId}/${subId ?? ''}`}
+              accountId={accountId}
+              subId={subId}
+              all={rows.map((r) => r.accountId)}
+            />
+          )}
+        </div>
       </div>
     </>
   )
@@ -94,7 +112,9 @@ function AccountList({
   const hit = matcher(q)
   const readings = new Map(accounts.map((a) => [a.id, a.searchKey]))
   const then = new Map(at?.rows.map((r) => [r.accountId, r]))
-  const shown = balances.filter((b) => !q || hit(searchTarget(b.accountName, readings.get(b.accountId))))
+  const shown = balances.filter(
+    (b) => !q || hit(searchTarget(b.accountName, readings.get(b.accountId))),
+  )
   const current = useRef<HTMLAnchorElement>(null)
   const loaded = balances.length > 0
   useEffect(() => {
@@ -105,11 +125,19 @@ function AccountList({
     <aside className="side-list">
       <span className="search">
         <Icon name="search" />
-        <input value={q} placeholder="科目を探す" aria-label="科目を探す" onChange={(e) => setQ(e.target.value)} />
+        <input
+          value={q}
+          placeholder="科目を探す"
+          aria-label="科目を探す"
+          onChange={(e) => setQ(e.target.value)}
+        />
       </span>
       <nav>
         {shown.map((b, i) => {
-          const subs = b.accountId === accountId ? b.subs.map((s) => ({ ...s, id: s.subAccountId ?? NO_SUB_ID })) : []
+          const subs =
+            b.accountId === accountId
+              ? b.subs.map((s) => ({ ...s, id: s.subAccountId ?? NO_SUB_ID }))
+              : []
           return (
             <div key={b.accountId}>
               {b.section !== shown[i - 1]?.section && <div className="nav-group">{b.section}</div>}
@@ -122,9 +150,19 @@ function AccountList({
                 <Money v={then.get(b.accountId)?.balance ?? 0} />
               </a>
               {subs.map((s) => (
-                <a key={s.id} className={s.id === subId ? 'subitem active' : 'subitem'} href={formatHash({ tab, ledgerAccountId: b.accountId, ledgerSubId: s.id })} title={s.name}>
+                <a
+                  key={s.id}
+                  className={s.id === subId ? 'subitem active' : 'subitem'}
+                  href={formatHash({ tab, ledgerAccountId: b.accountId, ledgerSubId: s.id })}
+                  title={s.name}
+                >
                   <span className="ellipsis">{shortCompany(s.name)}</span>
-                  <Money v={then.get(b.accountId)?.subs.find((t) => t.subAccountId === s.subAccountId)?.balance ?? 0} />
+                  <Money
+                    v={
+                      then.get(b.accountId)?.subs.find((t) => t.subAccountId === s.subAccountId)
+                        ?.balance ?? 0
+                    }
+                  />
                 </a>
               ))}
             </div>
@@ -137,13 +175,27 @@ function AccountList({
 }
 
 /** @param all 帳簿に動きのある科目。元帳を全部刷るときの並び。 */
-function Ledger({ accountId, subId, all }: { accountId: number; subId?: number; all: readonly number[] }) {
+function Ledger({
+  accountId,
+  subId,
+  all,
+}: {
+  accountId: number
+  subId?: number
+  all: readonly number[]
+}) {
   const { year, book } = useWorkspace()
   const [openId, setOpenId] = useState<number | null>(null)
   const [month, setMonth] = useLedgerMonth()
-  const query = useQuery(`ledger/${accountId}/${subId ?? ''}`, null, () => api.ledger(accountId, subId))
+  const query = useQuery(`ledger/${accountId}/${subId ?? ''}`, null, () =>
+    api.ledger(accountId, subId),
+  )
   const ledger = query.data
-  const title = ledger ? ('subAccountName' in ledger ? `${ledger.accountName} ／ ${ledger.subAccountName}` : ledger.accountName) : ''
+  const title = ledger
+    ? 'subAccountName' in ledger
+      ? `${ledger.accountName} ／ ${ledger.subAccountName}`
+      : ledger.accountName
+    : ''
   const kind = subId != null ? '補助元帳' : '総勘定元帳'
   const label = periodLabel({ month, upTo: false }, year.year)
   const print = async (ledgers: readonly (GeneralLedger | SubLedger)[], paperTitle: string) =>
@@ -152,7 +204,11 @@ function Ledger({ accountId, subId, all }: { accountId: number; subId?: number; 
         <PaperHead title={paperTitle} book={book.name} caption={`${label}　（単位: 円）`} />
         {ledgers.map((l) => (
           <section key={l.accountId} className="print-section">
-            <LedgerTable ledger={l} month={month} paper={{ name: ledgers.length > 1 ? l.accountName : undefined }} />
+            <LedgerTable
+              ledger={l}
+              month={month}
+              paper={{ name: ledgers.length > 1 ? l.accountName : undefined }}
+            />
           </section>
         ))}
       </>,
@@ -160,11 +216,22 @@ function Ledger({ accountId, subId, all }: { accountId: number; subId?: number; 
   return (
     <Page
       title={title || kind}
-      lead={ledger && (subId == null && commonSub(ledger) ? `${kind}　補助科目はどれも「${commonSub(ledger)}」` : kind)}
+      lead={
+        ledger &&
+        (subId == null && commonSub(ledger)
+          ? `${kind}　補助科目はどれも「${commonSub(ledger)}」`
+          : kind)
+      }
       actions={
         ledger && (
           <>
-            <CsvButton path={ledgerUrl(accountId, subId, { file: '/csv', ...(month !== null && monthBounds(month)) })} filename={`${kind}_${title.replace(' ／ ', '_')}_${label}.csv`} />
+            <CsvButton
+              path={ledgerUrl(accountId, subId, {
+                file: '/csv',
+                ...(month !== null && monthBounds(month)),
+              })}
+              filename={`${kind}_${title.replace(' ／ ', '_')}_${label}.csv`}
+            />
             <Menu
               className="btn print-button"
               align="right"
@@ -175,8 +242,20 @@ function Ledger({ accountId, subId, all }: { accountId: number; subId?: number; 
                 </>
               }
               items={[
-                { label: `${title}（${label}）`, onSelect: () => void attempt(() => print([ledger], `${kind}　${title}`)) },
-                { label: `すべての科目（${label}）`, onSelect: () => void attempt(async () => print(await Promise.all(all.map((id) => api.ledger(id).then((l) => l!))), '総勘定元帳')) },
+                {
+                  label: `${title}（${label}）`,
+                  onSelect: () => void attempt(() => print([ledger], `${kind}　${title}`)),
+                },
+                {
+                  label: `すべての科目（${label}）`,
+                  onSelect: () =>
+                    void attempt(async () =>
+                      print(
+                        await Promise.all(all.map((id) => api.ledger(id).then((l) => l!))),
+                        '総勘定元帳',
+                      ),
+                    ),
+                },
               ]}
             />
           </>
@@ -189,7 +268,18 @@ function Ledger({ accountId, subId, all }: { accountId: number; subId?: number; 
           data && (
             <>
               <LedgerTable ledger={data} month={month} selectedId={openId} onOpen={setOpenId} />
-              {openId != null && <EntryDrawer id={openId} ids={[...new Set(ledgerPeriod(data, month).months.flatMap((m) => m.rows.map((r) => r.entryId)))]} onMove={setOpenId} onClose={() => setOpenId(null)} />}
+              {openId != null && (
+                <EntryDrawer
+                  id={openId}
+                  ids={[
+                    ...new Set(
+                      ledgerPeriod(data, month).months.flatMap((m) => m.rows.map((r) => r.entryId)),
+                    ),
+                  ]}
+                  onMove={setOpenId}
+                  onClose={() => setOpenId(null)}
+                />
+              )}
             </>
           )
         }

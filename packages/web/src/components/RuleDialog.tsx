@@ -17,10 +17,29 @@ import { TaxCategorySelect } from './TaxCategorySelect.js'
 /** 書きかけのルール。科目はまだ選んでいなくてよい。 */
 export type RuleDraft = Omit<RuleInput, 'resultAccountId'> & { resultAccountId: number | null }
 
-const BLANK: RuleDraft = { matchOp: 'contains', matchValue: '', direction: 'any', amountMin: null, amountMax: null, accountRef: null, resultAccountId: null, resultSubAccountId: null, resultTaxCategoryId: null, memo: null }
+const BLANK: RuleDraft = {
+  matchOp: 'contains',
+  matchValue: '',
+  direction: 'any',
+  amountMin: null,
+  amountMax: null,
+  accountRef: null,
+  resultAccountId: null,
+  resultSubAccountId: null,
+  resultTaxCategoryId: null,
+  memo: null,
+}
 
 /** 自動仕訳ルールを作る・直す。条件を書くそばから、これまでの明細のどれに当たるかを見せる。 */
-export function RuleDialog({ rule, initial, onClose }: { rule?: Rule; /** 明細から作るときの、最初の条件。 */ initial?: Partial<RuleDraft>; onClose: () => void }) {
+export function RuleDialog({
+  rule,
+  initial,
+  onClose,
+}: {
+  rule?: Rule
+  /** 明細から作るときの、最初の条件。 */ initial?: Partial<RuleDraft>
+  onClose: () => void
+}) {
   const masters = useMasters()
   const accounts = useFlowAccounts()
   const [form, setForm] = useState<RuleDraft>(() => {
@@ -34,14 +53,29 @@ export function RuleDialog({ rule, initial, onClose }: { rule?: Rule; /** 明細
 
   const { memo: _, ...condition } = form
   const tried = usePaused(condition)
-  const preview = useQuery('rulePreview', { id: rule?.id ?? null, ...tried }, () => (hasCondition(tried) ? api.previewRule({ id: rule?.id ?? null, ...tried }) : Promise.resolve(null)), true)
+  const preview = useQuery(
+    'rulePreview',
+    { id: rule?.id ?? null, ...tried },
+    () =>
+      hasCondition(tried)
+        ? api.previewRule({ id: rule?.id ?? null, ...tried })
+        : Promise.resolve(null),
+    true,
+  )
   const waiting = preview.data?.waiting ?? 0
 
-  const account = form.resultAccountId === null ? null : { accountId: form.resultAccountId, subAccountId: form.resultSubAccountId }
-  const usualTax = account && masters.taxCategories.find((t) => t.id === defaultTaxCategory(masters, account, todayIso()))?.label
+  const account =
+    form.resultAccountId === null
+      ? null
+      : { accountId: form.resultAccountId, subAccountId: form.resultSubAccountId }
+  const usualTax =
+    account &&
+    masters.taxCategories.find((t) => t.id === defaultTaxCategory(masters, account, todayIso()))
+      ?.label
   const sources = masters.subAccounts.filter((s) => s.linkedAccountRef)
   const problems = useProblems({
-    condition: !hasCondition(form) && '摘要・金額・口座のどれかを入れて、当てはめる明細を絞ってください',
+    condition:
+      !hasCondition(form) && '摘要・金額・口座のどれかを入れて、当てはめる明細を絞ってください',
     account: form.resultAccountId === null && '科目を選んでください',
   })
 
@@ -58,7 +92,9 @@ export function RuleDialog({ rule, initial, onClose }: { rule?: Rule; /** 明細
     })
     setBusy(false)
     if (!ok) return
-    toast(`ルールを${rule ? '直しました' : '作りました'}${applied > 0 ? `。確認待ちの${applied}件に当てはめました` : ''}`)
+    toast(
+      `ルールを${rule ? '直しました' : '作りました'}${applied > 0 ? `。確認待ちの${applied}件に当てはめました` : ''}`,
+    )
     onClose()
   }
 
@@ -96,10 +132,25 @@ export function RuleDialog({ rule, initial, onClose }: { rule?: Rule; /** 明細
           }}
         >
           <h3>この条件にすべて合う明細を</h3>
-          <Field label="摘要" error={problems.of('condition')} hint="大文字と小文字、全角と半角の違いは区別しません">
+          <Field
+            label="摘要"
+            error={problems.of('condition')}
+            hint="大文字と小文字、全角と半角の違いは区別しません"
+          >
             <span className="with-suffix">
-              <input data-autofocus value={form.matchValue} placeholder="例 ソラノワ" onChange={(e) => patch({ matchValue: e.target.value })} />
-              <select aria-label="摘要の比べ方" aria-invalid={false} style={{ width: 160 }} value={form.matchOp} onChange={(e) => patch({ matchOp: e.target.value as RuleDraft['matchOp'] })}>
+              <input
+                data-autofocus
+                value={form.matchValue}
+                placeholder="例 ソラノワ"
+                onChange={(e) => patch({ matchValue: e.target.value })}
+              />
+              <select
+                aria-label="摘要の比べ方"
+                aria-invalid={false}
+                style={{ width: 160 }}
+                value={form.matchOp}
+                onChange={(e) => patch({ matchOp: e.target.value as RuleDraft['matchOp'] })}
+              >
                 <option value="contains">を含む</option>
                 <option value="equals">と同じ</option>
                 <option value="regex">に合う（正規表現）</option>
@@ -122,14 +173,25 @@ export function RuleDialog({ rule, initial, onClose }: { rule?: Rule; /** 明細
           <div className="field">
             <span>金額</span>
             <span className="with-suffix">
-              <MoneyInput aria-label="金額の下限" value={form.amountMin} onChange={(amountMin) => patch({ amountMin })} />
+              <MoneyInput
+                aria-label="金額の下限"
+                value={form.amountMin}
+                onChange={(amountMin) => patch({ amountMin })}
+              />
               円から
-              <MoneyInput aria-label="金額の上限" value={form.amountMax} onChange={(amountMax) => patch({ amountMax })} />
+              <MoneyInput
+                aria-label="金額の上限"
+                value={form.amountMax}
+                onChange={(amountMax) => patch({ amountMax })}
+              />
               円まで
             </span>
           </div>
           <Field label="口座・カード">
-            <select value={form.accountRef ?? ''} onChange={(e) => patch({ accountRef: e.target.value || null })}>
+            <select
+              value={form.accountRef ?? ''}
+              onChange={(e) => patch({ accountRef: e.target.value || null })}
+            >
               <option value="">すべて</option>
               {sources.map((s) => (
                 <option key={s.id} value={s.linkedAccountRef!}>
@@ -146,16 +208,32 @@ export function RuleDialog({ rule, initial, onClose }: { rule?: Rule; /** 明細
               {...accounts[form.direction === 'in' ? 'in' : 'out']}
               placeholder="科目を選ぶ"
               onChange={(key) => {
-                const ref = key === null ? { accountId: null, subAccountId: null } : parseAccountKey(key)
-                patch({ resultAccountId: ref.accountId, resultSubAccountId: ref.subAccountId, resultTaxCategoryId: null })
+                const ref =
+                  key === null ? { accountId: null, subAccountId: null } : parseAccountKey(key)
+                patch({
+                  resultAccountId: ref.accountId,
+                  resultSubAccountId: ref.subAccountId,
+                  resultTaxCategoryId: null,
+                })
               }}
             />
           </Field>
           <Field label="税区分">
-            <TaxCategorySelect date={todayIso()} account={account} value={form.resultTaxCategoryId} emptyLabel={usualTax ? `科目のふつうの税区分（${usualTax}）` : '科目のふつうの税区分'} onChange={(resultTaxCategoryId) => patch({ resultTaxCategoryId })} />
+            <TaxCategorySelect
+              date={todayIso()}
+              account={account}
+              value={form.resultTaxCategoryId}
+              emptyLabel={usualTax ? `科目のふつうの税区分（${usualTax}）` : '科目のふつうの税区分'}
+              onChange={(resultTaxCategoryId) => patch({ resultTaxCategoryId })}
+            />
           </Field>
           <Field label="メモ">
-            <input value={form.memo ?? ''} placeholder="なぜこの科目にするか（省略できます）" onChange={(e) => patch({ memo: e.target.value || null })} onKeyDown={(e) => isPlainEnter(e) && e.preventDefault()} />
+            <input
+              value={form.memo ?? ''}
+              placeholder="なぜこの科目にするか（省略できます）"
+              onChange={(e) => patch({ memo: e.target.value || null })}
+              onKeyDown={(e) => isPlainEnter(e) && e.preventDefault()}
+            />
           </Field>
         </form>
         <Tried preview={preview.data} error={preview.error} />
@@ -179,7 +257,12 @@ function Tried({ preview, error }: { preview: RulePreview | null | undefined; er
         <>
           <p>
             <b className="num">{preview.count.toLocaleString()}件</b>に当たります。
-            {preview.takenByOthers > 0 && <span className="warn-text">うち{preview.takenByOthers.toLocaleString()}件は、上にある別のルールの科目になります。</span>}
+            {preview.takenByOthers > 0 && (
+              <span className="warn-text">
+                うち{preview.takenByOthers.toLocaleString()}
+                件は、上にある別のルールの科目になります。
+              </span>
+            )}
           </p>
           <table className="tbl fixed dense">
             <colgroup>
@@ -200,17 +283,27 @@ function Tried({ preview, error }: { preview: RulePreview | null | undefined; er
               {preview.examples.map((r) => (
                 <tr key={r.id}>
                   <td className="sub">{slashDate(r.txnDate)}</td>
-                  <td title={[r.description, r.accountLabel].filter(Boolean).join('\n')}>{r.description}</td>
+                  <td title={[r.description, r.accountLabel].filter(Boolean).join('\n')}>
+                    {r.description}
+                  </td>
                   <td className="num">
                     {r.direction === 'in' && '+'}
                     <Money v={r.amount} />
                   </td>
-                  <td>{r.counterAccount === null || r.counterAccount === SUSPENSE ? <span className="muted">{r.counterAccount ? '未定' : '帳簿に無い'}</span> : <AccountName account={r.counterAccount} sub={r.counterSubAccount} />}</td>
+                  <td>
+                    {r.counterAccount === null || r.counterAccount === SUSPENSE ? (
+                      <span className="muted">{r.counterAccount ? '未定' : '帳簿に無い'}</span>
+                    ) : (
+                      <AccountName account={r.counterAccount} sub={r.counterSubAccount} />
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
-          {preview.count > preview.examples.length && <p className="muted small">新しい{preview.examples.length}件を出しています。</p>}
+          {preview.count > preview.examples.length && (
+            <p className="muted small">新しい{preview.examples.length}件を出しています。</p>
+          )}
         </>
       )}
     </section>

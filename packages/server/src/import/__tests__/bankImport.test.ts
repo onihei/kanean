@@ -5,7 +5,15 @@ import path from 'node:path'
 import { eq } from 'drizzle-orm'
 import { DbRouter, type DataDb } from '../../db/router.js'
 import { seedDataPlane } from '../../db/data/seed.js'
-import { fiscalYears, accounts, subAccounts, journalLines, rawTransactions, mappingHistory, importBatches } from '../../db/data/schema.js'
+import {
+  fiscalYears,
+  accounts,
+  subAccounts,
+  journalLines,
+  rawTransactions,
+  mappingHistory,
+  importBatches,
+} from '../../db/data/schema.js'
 import { bankImport, journalizeBankRow } from '../bankImport.js'
 import { ignoreRawTransaction, restoreRawTransaction } from '../rawStatus.js'
 import { confirmEntry } from '../../journal/confirm.js'
@@ -30,11 +38,25 @@ function setup(): { db: DataDb; router: DbRouter } {
   const db = router.bookDb(USER)
   seedDataPlane(db)
   db.insert(fiscalYears)
-    .values({ startDate: '2026-01-01', endDate: '2026-12-31', status: 'open', createdAt: '2026-01-01T00:00:00Z' })
+    .values({
+      startDate: '2026-01-01',
+      endDate: '2026-12-31',
+      status: 'open',
+      createdAt: '2026-01-01T00:00:00Z',
+    })
     .run()
   // 普通預金に三菱UFJ銀行の口座補助（linked_account_ref='bank_ufj-1' は registerService の自動採番に相当）。
   db.insert(subAccounts)
-    .values({ accountId: accId(db, '普通預金'), name: '三菱UFJ銀行', linkedAccountRef: REF, importSourceType: 'bank_ufj', isActive: true, sortOrder: 0, createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z' })
+    .values({
+      accountId: accId(db, '普通預金'),
+      name: '三菱UFJ銀行',
+      linkedAccountRef: REF,
+      importSourceType: 'bank_ufj',
+      isActive: true,
+      sortOrder: 0,
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt: '2026-01-01T00:00:00Z',
+    })
     .run()
   return { db, router }
 }
@@ -49,8 +71,16 @@ const txn = (over: Partial<BankTxn> = {}): BankTxn => ({
 
 /** description で raw → 仕訳明細を引く。 */
 function legs(db: DataDb, description: string) {
-  const raw = db.select().from(rawTransactions).where(eq(rawTransactions.description, description)).all()[0]
-  const lines = db.select().from(journalLines).where(eq(journalLines.entryId, raw.journalEntryId!)).all()
+  const raw = db
+    .select()
+    .from(rawTransactions)
+    .where(eq(rawTransactions.description, description))
+    .all()[0]
+  const lines = db
+    .select()
+    .from(journalLines)
+    .where(eq(journalLines.entryId, raw.journalEntryId!))
+    .all()
   return {
     raw,
     deposit: lines.find((l) => l.lineNo === 1)!, // 普通預金
@@ -63,12 +93,28 @@ function legs(db: DataDb, description: string) {
 describe('bankImport — 普通預金一脚・direction で貸借', () => {
   it('入金(in) は 借)普通預金 / 貸)相手科目、出金(out) は 借)相手科目 / 貸)普通預金', () => {
     const { db, router } = setup()
-    const depositSubId = db.select().from(subAccounts).where(eq(subAccounts.linkedAccountRef, REF)).all()[0].id
+    const depositSubId = db
+      .select()
+      .from(subAccounts)
+      .where(eq(subAccounts.linkedAccountRef, REF))
+      .all()[0].id
     bankImport(router, USER, {
       accountRef: REF,
       transactions: [
-        txn({ description: '報酬入金', amount: 50000, direction: 'in', treatment: 'revenue', proposedAccount: '売掛金' }),
-        txn({ description: 'デンキ', amount: 8000, direction: 'out', treatment: 'expense', proposedAccount: '水道光熱費' }),
+        txn({
+          description: '報酬入金',
+          amount: 50000,
+          direction: 'in',
+          treatment: 'revenue',
+          proposedAccount: '売掛金',
+        }),
+        txn({
+          description: 'デンキ',
+          amount: 8000,
+          direction: 'out',
+          treatment: 'expense',
+          proposedAccount: '水道光熱費',
+        }),
       ],
     })
     const incoming = legs(db, '報酬入金')
@@ -89,9 +135,20 @@ describe('bankImport — 普通預金一脚・direction で貸借', () => {
     bankImport(router, USER, {
       accountRef: REF,
       transactions: [
-        txn({ description: '税引前利息', amount: 718, direction: 'in', treatment: 'owner_contribution' }),
+        txn({
+          description: '税引前利息',
+          amount: 718,
+          direction: 'in',
+          treatment: 'owner_contribution',
+        }),
         txn({ description: '国税', amount: 109, direction: 'out', treatment: 'owner_draw' }),
-        txn({ description: '税金 シヨウヒゼイ', amount: 30000, direction: 'out', treatment: 'expense', proposedAccount: '租税公課' }),
+        txn({
+          description: '税金 シヨウヒゼイ',
+          amount: 30000,
+          direction: 'out',
+          treatment: 'expense',
+          proposedAccount: '租税公課',
+        }),
       ],
     })
     // 利息: 借)普通預金 / 貸)事業主借
@@ -114,12 +171,30 @@ describe('bankImport — 普通預金一脚・direction で貸借', () => {
     const { db, router } = setup()
     const cardSub = db
       .insert(subAccounts)
-      .values({ accountId: accId(db, '未払金'), name: '三菱UFJ-VISA', linkedAccountRef: 'card_mufg_visa-1', importSourceType: 'card_mufg_visa', isActive: true, sortOrder: 0, createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z' })
+      .values({
+        accountId: accId(db, '未払金'),
+        name: '三菱UFJ-VISA',
+        linkedAccountRef: 'card_mufg_visa-1',
+        importSourceType: 'card_mufg_visa',
+        isActive: true,
+        sortOrder: 0,
+        createdAt: '2026-01-01T00:00:00Z',
+        updatedAt: '2026-01-01T00:00:00Z',
+      })
       .returning()
       .all()[0]
     bankImport(router, USER, {
       accountRef: REF,
-      transactions: [txn({ description: 'クレジット', amount: 193945, direction: 'out', treatment: 'settlement', proposedAccount: '未払金', counterSubAccountRef: 'card_mufg_visa-1' })],
+      transactions: [
+        txn({
+          description: 'クレジット',
+          amount: 193945,
+          direction: 'out',
+          treatment: 'settlement',
+          proposedAccount: '未払金',
+          counterSubAccountRef: 'card_mufg_visa-1',
+        }),
+      ],
     })
     const s = legs(db, 'クレジット')
     expect(s.counter.accountId).toBe(accId(db, '未払金'))
@@ -131,7 +206,15 @@ describe('bankImport — 普通預金一脚・direction で貸借', () => {
     const { db, router } = setup()
     const s = bankImport(router, USER, {
       accountRef: REF,
-      transactions: [txn({ description: '謎の出金', amount: 1234, direction: 'out', treatment: 'expense', proposedAccount: '存在しない科目' })],
+      transactions: [
+        txn({
+          description: '謎の出金',
+          amount: 1234,
+          direction: 'out',
+          treatment: 'expense',
+          proposedAccount: '存在しない科目',
+        }),
+      ],
     })
     expect(s.unresolved).toHaveLength(1)
     const l = legs(db, '謎の出金')
@@ -140,8 +223,15 @@ describe('bankImport — 普通預金一脚・direction で貸借', () => {
 
   it('balance を raw に保存（残高チェーンの素）', () => {
     const { db, router } = setup()
-    bankImport(router, USER, { transactions: [txn({ description: '残高あり', balance: 37717278 })], accountRef: REF })
-    const raw = db.select().from(rawTransactions).where(eq(rawTransactions.description, '残高あり')).all()[0]
+    bankImport(router, USER, {
+      transactions: [txn({ description: '残高あり', balance: 37717278 })],
+      accountRef: REF,
+    })
+    const raw = db
+      .select()
+      .from(rawTransactions)
+      .where(eq(rawTransactions.description, '残高あり'))
+      .all()[0]
     expect(raw.balance).toBe(37717278)
   })
 
@@ -156,12 +246,20 @@ describe('bankImport — 普通預金一脚・direction で貸借', () => {
     })
     expect(s.acceptedRows).toBe(1)
     expect(s.excludedCount).toBe(1)
-    expect(db.select().from(rawTransactions).where(eq(rawTransactions.description, '翌期')).all()).toHaveLength(0)
+    expect(
+      db.select().from(rawTransactions).where(eq(rawTransactions.description, '翌期')).all(),
+    ).toHaveLength(0)
   })
 
   it('再POSTは冪等（出現インデックス方式で skippedDup）', () => {
     const { router } = setup()
-    const payload = { accountRef: REF, transactions: [txn({ description: 'A', amount: 100 }), txn({ description: 'A', amount: 100 })] }
+    const payload = {
+      accountRef: REF,
+      transactions: [
+        txn({ description: 'A', amount: 100 }),
+        txn({ description: 'A', amount: 100 }),
+      ],
+    }
     const first = bankImport(router, USER, payload)
     expect(first.acceptedRows).toBe(2) // 同日同額同摘要の別取引は出現連番で全件保持
     const second = bankImport(router, USER, payload)
@@ -176,16 +274,36 @@ describe('bankImport — 普通預金一脚・direction で貸借', () => {
     bankImport(router, USER, payload) // 全件dup→空バッチは作らない
     expect(db.select().from(importBatches).all()).toHaveLength(1)
     // 翌期のみ（全件期間外）でも空バッチを作らない
-    bankImport(router, USER, { accountRef: REF, transactions: [txn({ description: 'B', txnDate: '2027-03-01' })] })
+    bankImport(router, USER, {
+      accountRef: REF,
+      transactions: [txn({ description: 'B', txnDate: '2027-03-01' })],
+    })
     expect(db.select().from(importBatches).all()).toHaveLength(1)
   })
 
   it('restore: ignored→復帰で同じ貸借に再仕訳（AI候補から再構築）', () => {
     const { db, router } = setup()
-    bankImport(router, USER, { accountRef: REF, transactions: [txn({ description: '光熱費', amount: 8000, direction: 'out', treatment: 'expense', proposedAccount: '水道光熱費' })] })
-    const raw = db.select().from(rawTransactions).where(eq(rawTransactions.description, '光熱費')).all()[0]
+    bankImport(router, USER, {
+      accountRef: REF,
+      transactions: [
+        txn({
+          description: '光熱費',
+          amount: 8000,
+          direction: 'out',
+          treatment: 'expense',
+          proposedAccount: '水道光熱費',
+        }),
+      ],
+    })
+    const raw = db
+      .select()
+      .from(rawTransactions)
+      .where(eq(rawTransactions.description, '光熱費'))
+      .all()[0]
     ignoreRawTransaction(db, raw.id)
-    expect(db.select().from(rawTransactions).where(eq(rawTransactions.id, raw.id)).all()[0].status).toBe('ignored')
+    expect(
+      db.select().from(rawTransactions).where(eq(rawTransactions.id, raw.id)).all()[0].status,
+    ).toBe('ignored')
     restoreRawTransaction(db, raw.id)
     const restored = legs(db, '光熱費')
     expect(restored.counter.accountId).toBe(accId(db, '水道光熱費'))
@@ -195,23 +313,65 @@ describe('bankImport — 普通預金一脚・direction で貸借', () => {
 
   it('会計期間ゲート: 繰越後に前年度の raw を仕訳化しようとすると弾かれる（restore・直接呼びとも）', () => {
     const { db, router } = setup()
-    bankImport(router, USER, { accountRef: REF, transactions: [txn({ description: '光熱費', amount: 8000, direction: 'out', treatment: 'expense', proposedAccount: '水道光熱費' })] })
-    const raw = db.select().from(rawTransactions).where(eq(rawTransactions.description, '光熱費')).all()[0]
+    bankImport(router, USER, {
+      accountRef: REF,
+      transactions: [
+        txn({
+          description: '光熱費',
+          amount: 8000,
+          direction: 'out',
+          treatment: 'expense',
+          proposedAccount: '水道光熱費',
+        }),
+      ],
+    })
+    const raw = db
+      .select()
+      .from(rawTransactions)
+      .where(eq(rawTransactions.description, '光熱費'))
+      .all()[0]
     ignoreRawTransaction(db, raw.id)
-    db.update(fiscalYears).set({ status: 'closed' }).where(eq(fiscalYears.startDate, '2026-01-01')).run()
-    db.insert(fiscalYears).values({ startDate: '2027-01-01', endDate: '2027-12-31', status: 'open', createdAt: '2027-01-01T00:00:00Z' }).run()
+    db.update(fiscalYears)
+      .set({ status: 'closed' })
+      .where(eq(fiscalYears.startDate, '2026-01-01'))
+      .run()
+    db.insert(fiscalYears)
+      .values({
+        startDate: '2027-01-01',
+        endDate: '2027-12-31',
+        status: 'open',
+        createdAt: '2027-01-01T00:00:00Z',
+      })
+      .run()
 
     expect(() => restoreRawTransaction(db, raw.id)).toThrow(/年度の日付です/)
-    expect(db.select().from(rawTransactions).where(eq(rawTransactions.id, raw.id)).all()[0].status).toBe('ignored')
+    expect(
+      db.select().from(rawTransactions).where(eq(rawTransactions.id, raw.id)).all()[0].status,
+    ).toBe('ignored')
     // 行レベルの関数を直接呼んでも同じ（呼出側の分岐ではなく書込みの直前で弾く）。
     expect(() => journalizeBankRow(db, raw)).toThrow(/年度の日付です/)
   })
 
   it('確定→学習: 摘要→相手科目が mapping_history(bank_ufj) に書き戻される（§7.2）', () => {
     const { db, router } = setup()
-    const s = bankImport(router, USER, { accountRef: REF, transactions: [txn({ description: 'トウキヨウデンリヨク', amount: 8000, direction: 'out', treatment: 'expense', proposedAccount: '水道光熱費' })] })
+    const s = bankImport(router, USER, {
+      accountRef: REF,
+      transactions: [
+        txn({
+          description: 'トウキヨウデンリヨク',
+          amount: 8000,
+          direction: 'out',
+          treatment: 'expense',
+          proposedAccount: '水道光熱費',
+        }),
+      ],
+    })
     confirmEntry(db, s.draftEntries[0].entryId)
-    const hist = db.select().from(mappingHistory).where(eq(mappingHistory.pattern, 'トウキヨウデンリヨク')).all()[0]
+    const hist = db
+      .select()
+      .from(mappingHistory)
+      .where(eq(mappingHistory.pattern, 'トウキヨウデンリヨク'))
+      .all()[0]
     expect(hist.sourceType).toBe('bank_ufj')
     expect(hist.accountId).toBe(accId(db, '水道光熱費'))
   })

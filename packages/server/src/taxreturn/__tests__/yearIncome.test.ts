@@ -27,7 +27,13 @@ afterEach(() => fs.rmSync(tmp, { recursive: true, force: true }))
 function addYear(year: number, income: number, filingType: 'blue' | 'white' = 'blue'): number {
   const { id } = db
     .insert(fiscalYears)
-    .values({ startDate: `${year}-01-01`, endDate: `${year}-12-31`, status: 'open', filingType, createdAt: 'x' })
+    .values({
+      startDate: `${year}-01-01`,
+      endDate: `${year}-12-31`,
+      status: 'open',
+      filingType,
+      createdAt: 'x',
+    })
     .returning()
     .get()
   const account = (name: string) => requireAccountIdByName(db, name)
@@ -36,12 +42,29 @@ function addYear(year: number, income: number, filingType: 'blue' | 'white' = 'b
     entryDate: `${year}-06-01`,
     description: income > 0 ? '売上' : '仕入',
     status: 'confirmed',
-    lines: income > 0 ? [{ side: 'debit', accountId: account('普通預金'), amount }, { side: 'credit', accountId: account('売上高'), amount }] : [{ side: 'debit', accountId: account('消耗品費'), amount }, { side: 'credit', accountId: account('普通預金'), amount }],
+    lines:
+      income > 0
+        ? [
+            { side: 'debit', accountId: account('普通預金'), amount },
+            { side: 'credit', accountId: account('売上高'), amount },
+          ]
+        : [
+            { side: 'debit', accountId: account('消耗品費'), amount },
+            { side: 'credit', accountId: account('普通預金'), amount },
+          ],
   })
   return id
 }
 
-const slip = (over: Partial<Salary> = {}): Salary => ({ payer: '架空商事', payerAddress: null, revenue: yen(2_320_500), withholding: yen(40_000), socialInsurance: yen(300_000), adjusted: false, ...over })
+const slip = (over: Partial<Salary> = {}): Salary => ({
+  payer: '架空商事',
+  payerAddress: null,
+  revenue: yen(2_320_500),
+  withholding: yen(40_000),
+  socialInsurance: yen(300_000),
+  adjusted: false,
+  ...over,
+})
 const losses = (fyId: number) => buildIncomeTaxReturn(db, fyId).losses
 
 describe('前の年からの赤字', () => {
@@ -50,7 +73,14 @@ describe('前の年からの赤字', () => {
     const r = buildIncomeTaxReturn(db, addYear(2026, 5_900_000))
     expect(r.totalIncome).toBe(5_350_000) // 590万 − 青色控除55万
     expect(r.losses).toMatchObject({ used: 2_000_000, next: 0, lossForm: false })
-    expect(r.losses.years.at(-1)).toEqual({ year: 2025, amount: 2_000_000, used: 2_000_000, left: 0, source: 'book', booked: 2_000_000 })
+    expect(r.losses.years.at(-1)).toEqual({
+      year: 2025,
+      amount: 2_000_000,
+      used: 2_000_000,
+      left: 0,
+      source: 'book',
+      booked: 2_000_000,
+    })
     expect(r.incomeAfterLosses).toBe(3_350_000)
     expect(r.payable).toBe(174_000)
   })
@@ -94,13 +124,24 @@ describe('前の年からの赤字', () => {
     const first = addYear(2025, 1_050_000) // 控除後 50万円
     upsertTaxReturnInputs(db, first, { carriedLosses: { 2024: 1_200_000 } })
     expect(losses(first).years.map((y) => y.source)).toEqual([null, null, 'input'])
-    expect(losses(addYear(2026, 5_900_000)).years).toContainEqual({ year: 2024, amount: 700_000, used: 700_000, left: 0, source: 'book', booked: 700_000 })
+    expect(losses(addYear(2026, 5_900_000)).years).toContainEqual({
+      year: 2024,
+      amount: 700_000,
+      used: 700_000,
+      left: 0,
+      source: 'book',
+      booked: 700_000,
+    })
   })
 
   it('3年より前の年や、マイナスの額は受け付けない', () => {
     const fyId = addYear(2026, 5_900_000)
-    expect(() => upsertTaxReturnInputs(db, fyId, { carriedLosses: { 2022: 1 } })).toThrow('2023年から2025年まで')
-    expect(() => upsertTaxReturnInputs(db, fyId, { carriedLosses: { 2026: 1 } })).toThrow('2023年から2025年まで')
+    expect(() => upsertTaxReturnInputs(db, fyId, { carriedLosses: { 2022: 1 } })).toThrow(
+      '2023年から2025年まで',
+    )
+    expect(() => upsertTaxReturnInputs(db, fyId, { carriedLosses: { 2026: 1 } })).toThrow(
+      '2023年から2025年まで',
+    )
     expect(() => upsertTaxReturnInputs(db, fyId, { carriedLosses: { 2025: -1 } })).toThrow('0以上')
   })
 })
@@ -110,7 +151,12 @@ describe('給与', () => {
     const fyId = addYear(2026, 3_050_000) // 控除後 250万円
     upsertTaxReturnInputs(db, fyId, { salaries: [slip()], socialInsurance: 100_000 })
     const r = buildIncomeTaxReturn(db, fyId)
-    expect(r.salary).toMatchObject({ revenue: 2_320_500, income: 1_544_000, withholding: 40_000, socialInsurance: 300_000 })
+    expect(r.salary).toMatchObject({
+      revenue: 2_320_500,
+      income: 1_544_000,
+      withholding: 40_000,
+      socialInsurance: 300_000,
+    })
     expect(r.totalIncome).toBe(4_044_000)
     expect(r.withholding).toBe(40_000)
     expect(r.deductions.find((d) => d.key === 'socialInsurance')?.amount).toBe(400_000)
@@ -129,7 +175,12 @@ describe('給与', () => {
 
   it('2枚は支払金額を合計してから控除する', () => {
     const fyId = addYear(2026, 3_050_000)
-    upsertTaxReturnInputs(db, fyId, { salaries: [slip({ revenue: yen(1_000_000), socialInsurance: yen(0) }), slip({ payer: ' 見本学園 ', payerAddress: ' ', revenue: yen(1_320_500) })] })
+    upsertTaxReturnInputs(db, fyId, {
+      salaries: [
+        slip({ revenue: yen(1_000_000), socialInsurance: yen(0) }),
+        slip({ payer: ' 見本学園 ', payerAddress: ' ', revenue: yen(1_320_500) }),
+      ],
+    })
     const { salary } = buildIncomeTaxReturn(db, fyId)
     expect(salary.income).toBe(1_544_000)
     expect(salary.slips[1]).toMatchObject({ payer: '見本学園', payerAddress: null })
@@ -139,13 +190,16 @@ describe('給与', () => {
 
   it('読めない源泉徴収票は断る', () => {
     const fyId = addYear(2026, 3_050_000)
-    const save = (over: Partial<Salary>) => () => upsertTaxReturnInputs(db, fyId, { salaries: [slip(over)] })
+    const save = (over: Partial<Salary>) => () =>
+      upsertTaxReturnInputs(db, fyId, { salaries: [slip(over)] })
     expect(save({ payer: ' ' })).toThrow('支払者の名前')
     expect(save({ revenue: yen(0) })).toThrow('支払金額')
     expect(save({ withholding: 1.5 as never })).toThrow('0以上の整数')
     expect(save({ withholding: yen(2_300_000) })).toThrow('支払金額を超えています')
     const old = addYear(2019, 1_000_000)
-    expect(() => upsertTaxReturnInputs(db, old, { salaries: [slip()] })).toThrow('2019年分の税制データがありません')
+    expect(() => upsertTaxReturnInputs(db, old, { salaries: [slip()] })).toThrow(
+      '2019年分の税制データがありません',
+    )
   })
 })
 
@@ -154,11 +208,15 @@ describe('年間の見込み', () => {
     addYear(2025, -1_000_000)
     const fyId = addYear(2026, 3_050_000)
     upsertTaxReturnInputs(db, fyId, { salaries: [slip()] })
-    const { projected, prepaid, atFiling } = buildTaxForecast(db, fyId, { now: new Date(2026, 5, 30) }) // 6か月 → 610万円
+    const { projected, prepaid, atFiling } = buildTaxForecast(db, fyId, {
+      now: new Date(2026, 5, 30),
+    }) // 6か月 → 610万円
     // (610万 − 55万) ＋ 154.4万 − 100万 = 609.4万。基礎控除は引く前の709.4万で決まるので62万円、社会保険料30万円。
     expect(projected.taxableIncome).toBe(5_174_000)
     expect(prepaid).toBe(40_000)
-    expect(atFiling.incomeTax.amount).toBe(projected.incomeTax - 40_000 - ((projected.incomeTax - 40_000) % 100))
+    expect(atFiling.incomeTax.amount).toBe(
+      projected.incomeTax - 40_000 - ((projected.incomeTax - 40_000) % 100),
+    )
     // 事業税: 610万 − 赤字100万 − 290万 = 220万円の5%
     expect(projected.businessTax).toBe(110_000)
   })

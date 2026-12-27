@@ -35,10 +35,27 @@ function saleCategories(rate: 10 | 8 | 1): TaxCategorySeed[] {
   return [
     { ...base, code: `SALE_${rate}`, label: `課税売上 ${label}`, adjustment: 'none' },
     { ...base, code: `SALE_${rate}_RET`, label: `課税売上の返還 ${label}`, adjustment: 'return' },
-    { ...base, code: `SALE_${rate}_BAD`, label: `課税売上の貸倒れ ${label}`, adjustment: 'bad_debt' },
+    {
+      ...base,
+      code: `SALE_${rate}_BAD`,
+      label: `課税売上の貸倒れ ${label}`,
+      adjustment: 'bad_debt',
+    },
     ...categories.flatMap((c): TaxCategorySeed[] => [
-      { ...base, code: `SALE_${rate}_C${c}`, label: `課税売上 ${label} 第${c}種`, simplifiedCategory: `第${c}種`, adjustment: 'none' },
-      { ...base, code: `SALE_${rate}_C${c}_RET`, label: `課税売上の返還 ${label} 第${c}種`, simplifiedCategory: `第${c}種`, adjustment: 'return' },
+      {
+        ...base,
+        code: `SALE_${rate}_C${c}`,
+        label: `課税売上 ${label} 第${c}種`,
+        simplifiedCategory: `第${c}種`,
+        adjustment: 'none',
+      },
+      {
+        ...base,
+        code: `SALE_${rate}_C${c}_RET`,
+        label: `課税売上の返還 ${label} 第${c}種`,
+        simplifiedCategory: `第${c}種`,
+        adjustment: 'return',
+      },
     ]),
   ]
 }
@@ -47,18 +64,100 @@ const TAX_CATEGORIES: TaxCategorySeed[] = [
   ...saleCategories(10),
   ...saleCategories(8),
   ...saleCategories(1),
-  { code: 'PUR_10', label: '課税仕入 10%', taxability: 'taxable', direction: 'purchase', rate: 10, adjustment: 'none' },
-  { code: 'PUR_8', label: '課税仕入 8%（軽減）', taxability: 'taxable', direction: 'purchase', rate: 8, adjustment: 'none' },
-  { code: 'PUR_1', label: '課税仕入 1%（飲食料品）', taxability: 'taxable', direction: 'purchase', rate: 1, adjustment: 'none' },
-  { code: 'PUR_10_RET', label: '課税仕入の返還 10%', taxability: 'taxable', direction: 'purchase', rate: 10, adjustment: 'return' },
-  { code: 'PUR_8_RET', label: '課税仕入の返還 8%（軽減）', taxability: 'taxable', direction: 'purchase', rate: 8, adjustment: 'return' },
-  { code: 'PUR_1_RET', label: '課税仕入の返還 1%（飲食料品）', taxability: 'taxable', direction: 'purchase', rate: 1, adjustment: 'return' },
-  { code: 'SALE_0', label: '輸出免税売上', taxability: 'zero_rated', direction: 'sale', rate: 0, adjustment: 'none' },
-  { code: 'SALE_0_RET', label: '輸出免税売上の返還', taxability: 'zero_rated', direction: 'sale', rate: 0, adjustment: 'return' },
-  { code: 'NONTAX_SALE', label: '非課税売上', taxability: 'non_taxable', direction: 'sale', rate: 0, adjustment: 'none' },
-  { code: 'NONTAX_PUR', label: '非課税仕入', taxability: 'non_taxable', direction: 'purchase', rate: 0, adjustment: 'none' },
-  { code: 'OUT', label: '対象外', taxability: 'out_of_scope', direction: 'none', adjustment: 'none' },
-  { code: 'OUT_PUR', label: '対象外（仕入）', taxability: 'out_of_scope', direction: 'purchase', adjustment: 'none' },
+  {
+    code: 'PUR_10',
+    label: '課税仕入 10%',
+    taxability: 'taxable',
+    direction: 'purchase',
+    rate: 10,
+    adjustment: 'none',
+  },
+  {
+    code: 'PUR_8',
+    label: '課税仕入 8%（軽減）',
+    taxability: 'taxable',
+    direction: 'purchase',
+    rate: 8,
+    adjustment: 'none',
+  },
+  {
+    code: 'PUR_1',
+    label: '課税仕入 1%（飲食料品）',
+    taxability: 'taxable',
+    direction: 'purchase',
+    rate: 1,
+    adjustment: 'none',
+  },
+  {
+    code: 'PUR_10_RET',
+    label: '課税仕入の返還 10%',
+    taxability: 'taxable',
+    direction: 'purchase',
+    rate: 10,
+    adjustment: 'return',
+  },
+  {
+    code: 'PUR_8_RET',
+    label: '課税仕入の返還 8%（軽減）',
+    taxability: 'taxable',
+    direction: 'purchase',
+    rate: 8,
+    adjustment: 'return',
+  },
+  {
+    code: 'PUR_1_RET',
+    label: '課税仕入の返還 1%（飲食料品）',
+    taxability: 'taxable',
+    direction: 'purchase',
+    rate: 1,
+    adjustment: 'return',
+  },
+  {
+    code: 'SALE_0',
+    label: '輸出免税売上',
+    taxability: 'zero_rated',
+    direction: 'sale',
+    rate: 0,
+    adjustment: 'none',
+  },
+  {
+    code: 'SALE_0_RET',
+    label: '輸出免税売上の返還',
+    taxability: 'zero_rated',
+    direction: 'sale',
+    rate: 0,
+    adjustment: 'return',
+  },
+  {
+    code: 'NONTAX_SALE',
+    label: '非課税売上',
+    taxability: 'non_taxable',
+    direction: 'sale',
+    rate: 0,
+    adjustment: 'none',
+  },
+  {
+    code: 'NONTAX_PUR',
+    label: '非課税仕入',
+    taxability: 'non_taxable',
+    direction: 'purchase',
+    rate: 0,
+    adjustment: 'none',
+  },
+  {
+    code: 'OUT',
+    label: '対象外',
+    taxability: 'out_of_scope',
+    direction: 'none',
+    adjustment: 'none',
+  },
+  {
+    code: 'OUT_PUR',
+    label: '対象外（仕入）',
+    taxability: 'out_of_scope',
+    direction: 'purchase',
+    adjustment: 'none',
+  },
 ]
 
 /** 選択肢に並べる順番（標準の税区分の並び。標準に無いものは後ろに置く）。 */
@@ -68,7 +167,10 @@ export function taxCategoryRank(code: string): number {
 }
 
 function seedTaxCategories(db: DataDb): void {
-  const [{ count }] = db.select({ count: sql<number>`count(*)` }).from(taxCategories).all()
+  const [{ count }] = db
+    .select({ count: sql<number>`count(*)` })
+    .from(taxCategories)
+    .all()
   if (count === 0) db.insert(taxCategories).values(TAX_CATEGORIES).run()
 }
 
@@ -166,7 +268,11 @@ const NAME_EXCEPTIONS: Record<string, 'debit' | 'credit'> = {
 }
 const CREDIT_SECTIONS = new Set(['流動負債', '固定負債', '資本', '売上'])
 
-function normalBalanceFor(section: string, bunrui: string, accountName: string): 'debit' | 'credit' {
+function normalBalanceFor(
+  section: string,
+  bunrui: string,
+  accountName: string,
+): 'debit' | 'credit' {
   if (accountName in NAME_EXCEPTIONS) return NAME_EXCEPTIONS[accountName]
   if (bunrui === '事業主貸') return 'debit' // 引出（資本控除だが借方）
   if (bunrui === '繰戻額等') return 'credit' // 戻入＝収益側
@@ -174,7 +280,10 @@ function normalBalanceFor(section: string, bunrui: string, accountName: string):
 }
 
 function seedAccountChart(db: DataDb): void {
-  const [{ count }] = db.select({ count: sql<number>`count(*)` }).from(accountCategories).all()
+  const [{ count }] = db
+    .select({ count: sql<number>`count(*)` })
+    .from(accountCategories)
+    .all()
   if (count > 0) return
 
   const taxIdByLabel = (label: string): number | null => {
@@ -204,7 +313,11 @@ function seedAccountChart(db: DataDb): void {
     const ck = `${reportType}|${bunrui}`
     let cId = catId.get(ck)
     if (cId === undefined) {
-      cId = db.insert(accountCategories).values({ reportType, section, name: bunrui, sortOrder: order++ }).returning().all()[0].id
+      cId = db
+        .insert(accountCategories)
+        .values({ reportType, section, name: bunrui, sortOrder: order++ })
+        .returning()
+        .all()[0].id
       catId.set(ck, cId)
     }
 
@@ -213,7 +326,12 @@ function seedAccountChart(db: DataDb): void {
     if (iId === undefined) {
       iId = db
         .insert(statementItems)
-        .values({ categoryId: cId, name: itemName, statementLineCode: LINE_CODE_BY_ITEM[itemName] ?? null, sortOrder: order++ })
+        .values({
+          categoryId: cId,
+          name: itemName,
+          statementLineCode: LINE_CODE_BY_ITEM[itemName] ?? null,
+          sortOrder: order++,
+        })
         .returning()
         .all()[0].id
       itemId.set(ik, iId)

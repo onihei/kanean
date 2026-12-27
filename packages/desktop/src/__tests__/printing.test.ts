@@ -13,8 +13,17 @@ function setup() {
     windows.push(new EventEmitter())
     return windows.at(-1) as unknown as BrowserWindow
   })
-  const screen = (title: string, body: string) => ({ getTitle: () => title, webContents: { printToPDF: async () => Buffer.from(body) } }) as unknown as BrowserWindow
-  const routes = desktopRoutes(desktopEnv({ print: () => previews.show(screen('試算表 2026年度 — 青葉', '%PDF-1')), printed: (id) => previews.read(id) }))
+  const screen = (title: string, body: string) =>
+    ({
+      getTitle: () => title,
+      webContents: { printToPDF: async () => Buffer.from(body) },
+    }) as unknown as BrowserWindow
+  const routes = desktopRoutes(
+    desktopEnv({
+      print: () => previews.show(screen('試算表 2026年度 — 青葉', '%PDF-1')),
+      printed: (id) => previews.read(id),
+    }),
+  )
   const get = (path: string) => routes.request(path.replace('/api', '').split('#')[0])
   return { previews, paths, windows, screen, routes, get }
 }

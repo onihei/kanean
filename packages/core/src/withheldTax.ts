@@ -82,21 +82,33 @@ interface Settled {
   current: number
 }
 
-export function attributeWithholding({ opening, year, next, links }: WithholdingInput): WithholdingResult {
+export function attributeWithholding({
+  opening,
+  year,
+  next,
+  links,
+}: WithholdingInput): WithholdingResult {
   const sales = new Map<number | null, Sale[]>()
   const salesOf = (key: number | null) => sales.get(key) ?? sales.set(key, []).get(key)!
-  for (const [key, amount] of opening) if (amount > 0) salesOf(key).push({ entryId: null, payer: null, amount, left: amount })
-  for (const { side, key, entryId, payer, amount } of year.receivables) if (side === 'debit') salesOf(key).push({ entryId, payer, amount, left: amount })
+  for (const [key, amount] of opening)
+    if (amount > 0) salesOf(key).push({ entryId: null, payer: null, amount, left: amount })
+  for (const { side, key, entryId, payer, amount } of year.receivables)
+    if (side === 'debit') salesOf(key).push({ entryId, payer, amount, left: amount })
 
   const salesPaid = new Map<number, Set<number>>()
-  for (const { paymentId, saleId } of links) salesPaid.set(paymentId, (salesPaid.get(paymentId) ?? new Set()).add(saleId))
+  for (const { paymentId, saleId } of links)
+    salesPaid.set(paymentId, (salesPaid.get(paymentId) ?? new Set()).add(saleId))
 
   const settle = (moves: readonly ReceivableMove[]): Map<number, Settled> => {
     const settled = new Map<number, Settled>()
     const credits = moves.filter((m) => m.side === 'credit')
-    const newer = new Set(moves.flatMap((m) => (m.side === 'debit' && moves !== year.receivables ? m.entryId : [])))
+    const newer = new Set(
+      moves.flatMap((m) => (m.side === 'debit' && moves !== year.receivables ? m.entryId : [])),
+    )
     const pay = ({ entryId, amount }: ReceivableMove, order: readonly Sale[]) => {
-      const s = settled.get(entryId) ?? settled.set(entryId, { total: 0, prior: 0, current: 0 }).get(entryId)!
+      const s =
+        settled.get(entryId) ??
+        settled.set(entryId, { total: 0, prior: 0, current: 0 }).get(entryId)!
       s.total += amount
       let rest = amount
       for (const sale of order) {
@@ -113,7 +125,12 @@ export function attributeWithholding({ opening, year, next, links }: Withholding
       const all = salesOf(m.key)
       const own = all.filter((s) => s.entryId !== null && paid.has(s.entryId))
       // この年より前の請求書なら開始残高の分。翌年の請求書なら、この年の売上は消さない。
-      pay(m, own.length > 0 || [...paid].some((id) => newer.has(id)) ? own : all.filter((s) => s.entryId === null))
+      pay(
+        m,
+        own.length > 0 || [...paid].some((id) => newer.has(id))
+          ? own
+          : all.filter((s) => s.entryId === null),
+      )
     }
     for (const m of credits) if (!salesPaid.has(m.entryId)) pay(m, salesOf(m.key))
     return settled
@@ -128,7 +145,8 @@ export function attributeWithholding({ opening, year, next, links }: Withholding
   /** 源泉徴収をする支払者と、その計算のもと（税抜か税込か）。 */
   const habits = new Map<number, 'net' | 'gross'>()
   const learn = ({ payer, withheld }: WithheldEntry, gross: number) => {
-    if (payer !== null && withheld > 0) habits.set(payer, Math.abs(withheld - rewardWithholding(netOf(gross))) <= 1 ? 'net' : 'gross')
+    if (payer !== null && withheld > 0)
+      habits.set(payer, Math.abs(withheld - rewardWithholding(netOf(gross))) <= 1 ? 'net' : 'gross')
   }
 
   let prior = 0
@@ -157,7 +175,9 @@ export function attributeWithholding({ opening, year, next, links }: Withholding
     learn(e, paid.total)
   }
 
-  const withheldAtSale = new Map(year.withheld.filter((e) => e.sales !== 0).map((e) => [e.entryId, e.withheld]))
+  const withheldAtSale = new Map(
+    year.withheld.filter((e) => e.sales !== 0).map((e) => [e.entryId, e.withheld]),
+  )
   let unpaid = 0
   const expected: WithholdingResult['expected'] = []
   for (const sale of [...sales.values()].flat()) {
@@ -167,7 +187,12 @@ export function attributeWithholding({ opening, year, next, links }: Withholding
     const habit = sale.payer === null ? undefined : habits.get(sale.payer)
     if (withheld !== undefined || !habit || sale.left !== sale.amount) continue
     const withholding = rewardWithholding(habit === 'net' ? netOf(sale.amount) : yen(sale.amount))
-    expected.push({ entryId: sale.entryId, payer: sale.payer!, receivable: yen(sale.amount), withholding })
+    expected.push({
+      entryId: sale.entryId,
+      payer: sale.payer!,
+      receivable: yen(sale.amount),
+      withholding,
+    })
   }
 
   return {

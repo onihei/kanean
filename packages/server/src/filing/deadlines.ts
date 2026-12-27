@@ -13,8 +13,20 @@ import { filedDifference } from './records.js'
  */
 export function filingState(db: DataDb, fiscalYear: FiscalYearRow): HomeFiling {
   const year = taxYearOf(fiscalYear.startDate)
-  const filed = db.select({ taxKind: filingRecords.taxKind }).from(filingRecords).where(eq(filingRecords.fiscalYearId, fiscalYear.id)).all()
+  const filed = db
+    .select({ taxKind: filingRecords.taxKind })
+    .from(filingRecords)
+    .where(eq(filingRecords.fiscalYearId, fiscalYear.id))
+    .all()
   const elsewhere = isFiledElsewhere(fiscalYear)
-  const of = (tax: 'income_tax' | 'consumption') => ({ due: filingDeadline(year, tax), filed: elsewhere || filed.some((r) => r.taxKind === tax), difference: elsewhere ? null : filedDifference(db, fiscalYear.id, tax) })
-  return { year, incomeTax: of('income_tax'), consumption: fiscalYear.taxMethod === 'exempt' ? null : of('consumption') }
+  const of = (tax: 'income_tax' | 'consumption') => ({
+    due: filingDeadline(year, tax),
+    filed: elsewhere || filed.some((r) => r.taxKind === tax),
+    difference: elsewhere ? null : filedDifference(db, fiscalYear.id, tax),
+  })
+  return {
+    year,
+    incomeTax: of('income_tax'),
+    consumption: fiscalYear.taxMethod === 'exempt' ? null : of('consumption'),
+  }
 }

@@ -15,21 +15,35 @@ import { writeAttachmentFile, readAttachmentFile, deleteAttachmentFile } from '.
  */
 
 /** 添付先（attachments.target_type）。存在検証は各ドメインの呼び出し側が行う。 */
-export type AttachmentTargetType = 'journal_entry' | 'filing_record' | 'document' | 'raw_transaction'
+export type AttachmentTargetType =
+  'journal_entry' | 'filing_record' | 'document' | 'raw_transaction'
 export interface AttachmentTarget {
   type: AttachmentTargetType
   id: number
 }
 const TARGET = 'journal_entry'
 /** 受理する MIME（領収書・請求書の一般形式）。クライアント申告値ゆえ厳密判定ではない。 */
-const ALLOWED_CONTENT_TYPES = new Set(['application/pdf', 'image/jpeg', 'image/png', 'image/heic', 'image/heif'])
+const ALLOWED_CONTENT_TYPES = new Set([
+  'application/pdf',
+  'image/jpeg',
+  'image/png',
+  'image/heic',
+  'image/heif',
+])
 /** 1ファイルの上限（20MB）。 */
 const MAX_FILE_SIZE = 20 * 1024 * 1024
 
 type AttachmentRow = typeof attachments.$inferSelect
 
 function toMeta(row: AttachmentRow): AttachmentMeta {
-  return { id: row.id, fileName: row.fileName, contentType: row.contentType, fileSize: row.fileSize, sha256: row.sha256, uploadedAt: row.uploadedAt }
+  return {
+    id: row.id,
+    fileName: row.fileName,
+    contentType: row.contentType,
+    fileSize: row.fileSize,
+    sha256: row.sha256,
+    uploadedAt: row.uploadedAt,
+  }
 }
 
 export interface AttachmentFileInput {
@@ -54,7 +68,8 @@ export function addAttachmentTo(
     throw new Error('対応していないファイル形式です（PDF / JPEG / PNG / HEIC のみ）')
   }
   if (input.bytes.length === 0) throw new Error('空のファイルです')
-  if (input.bytes.length > MAX_FILE_SIZE) throw new Error('ファイルサイズが上限（20MB）を超えています')
+  if (input.bytes.length > MAX_FILE_SIZE)
+    throw new Error('ファイルサイズが上限（20MB）を超えています')
 
   const stored = writeAttachmentFile(bookId, input.bytes)
   let row: AttachmentRow
@@ -86,8 +101,16 @@ export interface AddAttachmentInput extends AttachmentFileInput {
 }
 
 /** 仕訳に証憑を添付する（ファイル保存＋メタ記録）。 */
-export function addAttachment(db: DataDb, bookId: string, input: AddAttachmentInput): AttachmentMeta {
-  const entry = db.select({ id: journalEntries.id }).from(journalEntries).where(eq(journalEntries.id, input.entryId)).all()[0]
+export function addAttachment(
+  db: DataDb,
+  bookId: string,
+  input: AddAttachmentInput,
+): AttachmentMeta {
+  const entry = db
+    .select({ id: journalEntries.id })
+    .from(journalEntries)
+    .where(eq(journalEntries.id, input.entryId))
+    .all()[0]
   if (!entry) throw new Error(`仕訳 ${input.entryId} が見つかりません`)
   return addAttachmentTo(db, bookId, { type: TARGET, id: input.entryId }, input)
 }
@@ -111,7 +134,11 @@ export function listAttachments(db: DataDb, entryId: number): AttachmentMeta[] {
  * 証憑の付け先を移す。取込明細から作った仕訳を消したときは明細に預け、仕訳を作り直したらそちらへ戻す
  * （消した仕訳に付いたままだと、どこからも見られなくなる）。
  */
-export function moveAttachments(db: DataDb | DataTx, from: AttachmentTarget, to: AttachmentTarget): void {
+export function moveAttachments(
+  db: DataDb | DataTx,
+  from: AttachmentTarget,
+  to: AttachmentTarget,
+): void {
   db.update(attachments)
     .set({ targetType: to.type, targetId: to.id })
     .where(and(eq(attachments.targetType, from.type), eq(attachments.targetId, from.id)))

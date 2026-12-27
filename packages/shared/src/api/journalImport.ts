@@ -112,7 +112,14 @@ export interface JournalImportEntry {
   date: string
   slipNo: string
   description: string
-  lines: { side: 'debit' | 'credit'; account: string; sub: string | null; partner: string | null; tax: string | null; amount: number }[]
+  lines: {
+    side: 'debit' | 'credit'
+    account: string
+    sub: string | null
+    partner: string | null
+    tax: string | null
+    amount: number
+  }[]
 }
 
 export interface JournalImportReading {

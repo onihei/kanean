@@ -74,7 +74,9 @@ const bankTxnSchema = z.object({
   description: z.string().min(1).max(1000),
   balance: z.number().int().min(-YEN_MAX).max(YEN_MAX).nullable().optional(), // 差引残高（残高チェーン。負残高も許容）
   proposedAccount: z.string().max(200).optional(),
-  treatment: z.enum(['expense', 'owner_draw', 'owner_contribution', 'revenue', 'settlement', 'unresolved']).optional(),
+  treatment: z
+    .enum(['expense', 'owner_draw', 'owner_contribution', 'revenue', 'settlement', 'unresolved'])
+    .optional(),
   reason: z.string().max(2000).optional(),
   confidence: z.enum(['high', 'medium', 'low']).optional(),
   policyRef: z.string().max(200).optional(),
@@ -96,7 +98,14 @@ export function ecSkillRoutes(router: DbRouter): Hono<{ Variables: BookVariables
   const OWN_PATHS = ['/linked-services', '/classification-history/*', '/ec/*', '/bank/*']
   for (const path of OWN_PATHS) {
     app.use(path, withBook(router))
-    app.use(path, bodyLimit({ maxSize: MAX_BODY_BYTES, onError: (c) => c.json({ error: { code: 'validation_error', message: 'request body too large' } }, 413) }))
+    app.use(
+      path,
+      bodyLimit({
+        maxSize: MAX_BODY_BYTES,
+        onError: (c) =>
+          c.json({ error: { code: 'validation_error', message: 'request body too large' } }, 413),
+      }),
+    )
   }
 
   // §1 巡回対象＋最終取得日
@@ -107,7 +116,12 @@ export function ecSkillRoutes(router: DbRouter): Hono<{ Variables: BookVariables
     const parsed = lookupSchema.safeParse(await c.req.json().catch(() => null))
     if (!parsed.success) return c.json(validationError(parsed.error), 400)
     const { source, items, windowMonths, limit } = parsed.data
-    return c.json(lookupEcClassification(router.bookDb(c.get('bookId')), source, items, { windowMonths, limit }))
+    return c.json(
+      lookupEcClassification(router.bookDb(c.get('bookId')), source, items, {
+        windowMonths,
+        limit,
+      }),
+    )
   })
 
   // §3 仕訳候補を draft 投入

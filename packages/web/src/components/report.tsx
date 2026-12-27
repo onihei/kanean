@@ -212,7 +212,11 @@ export function StatementTable({
                     ) : (
                       <a
                         className="plain cover"
-                        href={formatHash({ tab, ledgerAccountId: line.accountId, ledgerSubId: line.subAccountId })}
+                        href={formatHash({
+                          tab,
+                          ledgerAccountId: line.accountId,
+                          ledgerSubId: line.subAccountId,
+                        })}
                         title={`${line.label} の元帳を開く`}
                       >
                         {line.label}
@@ -233,7 +237,11 @@ export function StatementTable({
                           <a
                             className="drill"
                             tabIndex={-1}
-                            href={formatHash({ tab, ledgerAccountId: line.accountId, ledgerSubId: line.subAccountId })}
+                            href={formatHash({
+                              tab,
+                              ledgerAccountId: line.accountId,
+                              ledgerSubId: line.subAccountId,
+                            })}
                             onClick={(e) => {
                               e.stopPropagation()
                               onDrill(j)
@@ -285,7 +293,8 @@ function Cell({
   switch (kind) {
     case 'money':
     case 'balance': {
-      const zero = kind === 'money' && (line.kind === 'account' || line.kind === 'part') ? '' : undefined
+      const zero =
+        kind === 'money' && (line.kind === 'account' || line.kind === 'part') ? '' : undefined
       return line.contra ? <Money v={-value} less zero={zero} /> : <Money v={value} zero={zero} />
     }
     // 経費の減少のように、減ることが悪いとは限らない。増減は色で良し悪しを付けない。

@@ -1,5 +1,27 @@
-import { and, asc, desc, eq, gte, inArray, isNotNull, lte, ne, notInArray, or, sql, type SQL } from 'drizzle-orm'
-import { MADE_ON, type EntryDetail, type EntryLineView, type EntryListPage, type EntryView, type ListEntriesFilter, type Side } from '@kanean/shared'
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  lte,
+  ne,
+  notInArray,
+  or,
+  sql,
+  type SQL,
+} from 'drizzle-orm'
+import {
+  MADE_ON,
+  type EntryDetail,
+  type EntryLineView,
+  type EntryListPage,
+  type EntryView,
+  type ListEntriesFilter,
+  type Side,
+} from '@kanean/shared'
 
 export type { EntryLineView, EntryListPage, EntryView, ListEntriesFilter }
 import type { DataDb, DataTx } from '../db/router.js'
@@ -25,11 +47,7 @@ import {
   subAccounts,
   taxCategories,
 } from '../db/data/schema.js'
-import {
-  validateAndResolveLines,
-  toLineValues,
-  type ManualEntryLineInput,
-} from './manualEntry.js'
+import { validateAndResolveLines, toLineValues, type ManualEntryLineInput } from './manualEntry.js'
 import { recordMappingFromEntry } from './confirm.js'
 import { resolveLineTax } from './lineTax.js'
 
@@ -103,7 +121,8 @@ function toEntryViews(db: DataDb, entries: readonly EntryRow[]): EntryView[] {
 
   return entries.map((e) => {
     const lines = linesOf.get(e.id) ?? []
-    const total = (side: Side): number => lines.reduce((sum, l) => (l.side === side ? sum + l.amount : sum), 0)
+    const total = (side: Side): number =>
+      lines.reduce((sum, l) => (l.side === side ? sum + l.amount : sum), 0)
     return {
       id: e.id,
       fiscalYearId: e.fiscalYearId,
@@ -132,9 +151,24 @@ function textCondition(db: DataDb, q: string): SQL {
     .from(journalLines)
     .where(
       or(
-        inArray(journalLines.accountId, db.select({ id: accounts.id }).from(accounts).where(containsText(accounts.name, q))),
-        inArray(journalLines.subAccountId, db.select({ id: subAccounts.id }).from(subAccounts).where(containsText(subAccounts.name, q))),
-        inArray(journalLines.counterpartyId, db.select({ id: counterparties.id }).from(counterparties).where(containsText(counterparties.name, q))),
+        inArray(
+          journalLines.accountId,
+          db.select({ id: accounts.id }).from(accounts).where(containsText(accounts.name, q)),
+        ),
+        inArray(
+          journalLines.subAccountId,
+          db
+            .select({ id: subAccounts.id })
+            .from(subAccounts)
+            .where(containsText(subAccounts.name, q)),
+        ),
+        inArray(
+          journalLines.counterpartyId,
+          db
+            .select({ id: counterparties.id })
+            .from(counterparties)
+            .where(containsText(counterparties.name, q)),
+        ),
         number === null ? undefined : eq(journalLines.amount, number),
       ),
     )
@@ -147,7 +181,11 @@ function textCondition(db: DataDb, q: string): SQL {
 }
 
 /** 絞り込みを SQL の条件にする。 */
-function entryConditions(db: DataDb, fiscalYearId: number, filter: ListEntriesFilter): SQL | undefined {
+function entryConditions(
+  db: DataDb,
+  fiscalYearId: number,
+  filter: ListEntriesFilter,
+): SQL | undefined {
   const status = filter.status ?? 'confirmed'
   const conds: (SQL | undefined)[] = [
     eq(journalEntries.fiscalYearId, fiscalYearId),
@@ -156,27 +194,53 @@ function entryConditions(db: DataDb, fiscalYearId: number, filter: ListEntriesFi
     filter.from ? gte(journalEntries.entryDate, filter.from) : undefined,
     filter.to ? lte(journalEntries.entryDate, filter.to) : undefined,
     filter.q?.trim() ? textCondition(db, filter.q.trim()) : undefined,
-    filter.counterpartyId === 'none' ? notInArray(journalEntries.id, db.select({ id: journalLines.entryId }).from(journalLines).where(isNotNull(journalLines.counterpartyId))) : undefined,
+    filter.counterpartyId === 'none'
+      ? notInArray(
+          journalEntries.id,
+          db
+            .select({ id: journalLines.entryId })
+            .from(journalLines)
+            .where(isNotNull(journalLines.counterpartyId)),
+        )
+      : undefined,
   ]
   // 明細への条件は、同じ1行がすべてを満たすものを探す（科目 A の行の金額、のように読めるため）。
   const line = [
     filter.accountId != null ? eq(journalLines.accountId, filter.accountId) : undefined,
     filter.subAccountId != null ? eq(journalLines.subAccountId, filter.subAccountId) : undefined,
-    typeof filter.counterpartyId === 'number' ? eq(journalLines.counterpartyId, filter.counterpartyId) : undefined,
+    typeof filter.counterpartyId === 'number'
+      ? eq(journalLines.counterpartyId, filter.counterpartyId)
+      : undefined,
     filter.taxCategoryId != null ? eq(journalLines.taxCategoryId, filter.taxCategoryId) : undefined,
     filter.amountMin != null ? gte(journalLines.amount, filter.amountMin) : undefined,
     filter.amountMax != null ? lte(journalLines.amount, filter.amountMax) : undefined,
   ].filter((c) => c !== undefined)
   // 仕訳ごとに明細を探すと（exists）、科目の索引をたどるときに件数の2乗の時間がかかる。
-  if (line.length > 0) conds.push(inArray(journalEntries.id, db.select({ id: journalLines.entryId }).from(journalLines).where(and(...line))))
+  if (line.length > 0)
+    conds.push(
+      inArray(
+        journalEntries.id,
+        db
+          .select({ id: journalLines.entryId })
+          .from(journalLines)
+          .where(and(...line)),
+      ),
+    )
   return and(...conds)
 }
 
 /** 仕訳の一覧（1ページ分）と、絞り込み全体の件数・金額。 */
-export function listEntriesPage(db: DataDb, fiscalYearId: number, filter: ListEntriesFilter = {}): EntryListPage {
+export function listEntriesPage(
+  db: DataDb,
+  fiscalYearId: number,
+  filter: ListEntriesFilter = {},
+): EntryListPage {
   const where = entryConditions(db, fiscalYearId, filter)
   const dir = filter.order === 'desc' ? desc : asc
-  const order = filter.order === 'recent' ? [desc(journalEntries.id)] : [dir(journalEntries.entryDate), dir(journalEntries.id)]
+  const order =
+    filter.order === 'recent'
+      ? [desc(journalEntries.id)]
+      : [dir(journalEntries.entryDate), dir(journalEntries.id)]
   const rows = db
     .select()
     .from(journalEntries)
@@ -185,17 +249,28 @@ export function listEntriesPage(db: DataDb, fiscalYearId: number, filter: ListEn
     .limit(filter.limit ?? -1)
     .offset(filter.offset ?? 0)
     .all()
-  const { total } = db.select({ total: sql<number>`count(*)` }).from(journalEntries).where(where).all()[0]
+  const { total } = db
+    .select({ total: sql<number>`count(*)` })
+    .from(journalEntries)
+    .where(where)
+    .all()[0]
   const { amountTotal } = db
     .select({ amountTotal: sql<number>`coalesce(sum(${journalLines.amount}), 0)` })
     .from(journalEntries)
-    .innerJoin(journalLines, and(eq(journalLines.entryId, journalEntries.id), eq(journalLines.side, 'debit')))
+    .innerJoin(
+      journalLines,
+      and(eq(journalLines.entryId, journalEntries.id), eq(journalLines.side, 'debit')),
+    )
     .where(where)
     .all()[0]
   return { entries: toEntryViews(db, rows), total, amountTotal }
 }
 
-export function listEntries(db: DataDb, fiscalYearId: number, filter: ListEntriesFilter = {}): EntryView[] {
+export function listEntries(
+  db: DataDb,
+  fiscalYearId: number,
+  filter: ListEntriesFilter = {},
+): EntryView[] {
   return listEntriesPage(db, fiscalYearId, filter).entries
 }
 
@@ -213,7 +288,10 @@ export function recallEntries(db: DataDb, q: string, limit: number): EntryView[]
     .all()
   const byShape = new Map<string, EntryView>()
   for (const e of toEntryViews(db, recent)) {
-    const shape = JSON.stringify([e.description, e.lines.map((l) => [l.side, l.accountId, l.subAccountId])])
+    const shape = JSON.stringify([
+      e.description,
+      e.lines.map((l) => [l.side, l.accountId, l.subAccountId]),
+    ])
     if (!byShape.has(shape)) byShape.set(shape, e)
   }
   return [...byShape.values()].slice(0, limit)
@@ -229,9 +307,19 @@ export function getEntry(db: DataDb, entryId: number): EntryDetail {
     .where(or(eq(documents.journalEntryId, entryId), eq(documents.paymentEntryId, entryId)))
     .orderBy(asc(documents.id))
     .all()
-    .map(({ paymentEntryId, ...d }) => ({ ...d, use: paymentEntryId === entryId ? ('payment' as const) : ('sale' as const) }))
-  const ofAsset = ['depreciation', 'retirement', 'sale'].includes(e.source) ? eq(fixedAssets.id, Number(e.sourceRef)) : eq(fixedAssets.purchaseEntryId, entryId)
-  const assets = db.select({ id: fixedAssets.id, name: fixedAssets.name }).from(fixedAssets).where(ofAsset).orderBy(asc(fixedAssets.id)).all()
+    .map(({ paymentEntryId, ...d }) => ({
+      ...d,
+      use: paymentEntryId === entryId ? ('payment' as const) : ('sale' as const),
+    }))
+  const ofAsset = ['depreciation', 'retirement', 'sale'].includes(e.source)
+    ? eq(fixedAssets.id, Number(e.sourceRef))
+    : eq(fixedAssets.purchaseEntryId, entryId)
+  const assets = db
+    .select({ id: fixedAssets.id, name: fixedAssets.name })
+    .from(fixedAssets)
+    .where(ofAsset)
+    .orderBy(asc(fixedAssets.id))
+    .all()
   return { ...toEntryViews(db, [e])[0], documents: linked, assets }
 }
 
@@ -244,11 +332,16 @@ export function getEntry(db: DataDb, entryId: number): EntryDetail {
 export function requireStandalone(db: DataDb, entryId: number): void {
   const entry = getEntry(db, entryId)
   const screen = MADE_ON[entry.source]?.label
-  if (screen) throw new Error(`${screen}の画面で入れた仕訳です。直すときは、${screen}の画面で取り消すか、入れ直してください`)
+  if (screen)
+    throw new Error(
+      `${screen}の画面で入れた仕訳です。直すときは、${screen}の画面で取り消すか、入れ直してください`,
+    )
   const [doc] = entry.documents
   if (!doc || entry.status !== 'confirmed') return
   const [what, how] = doc.use === 'sale' ? ['売上', '下書きに戻して'] : ['入金', '入金を取り消して']
-  throw new Error(`請求書${doc.docNo ? ` ${doc.docNo} ` : ''}の${what}の仕訳です。直すときは、請求書の画面で${how}ください`)
+  throw new Error(
+    `請求書${doc.docNo ? ` ${doc.docNo} ` : ''}の${what}の仕訳です。直すときは、請求書の画面で${how}ください`,
+  )
 }
 
 /**
@@ -256,20 +349,32 @@ export function requireStandalone(db: DataDb, entryId: number): void {
  * 取込由来（raw_transactions 紐付き）の仕訳のみ対象。hit_count を1減算、0なら行削除。
  */
 function reverseMappingLearning(db: DataDb | DataTx, entryId: number): void {
-  const raw = db.select().from(rawTransactions).where(eq(rawTransactions.journalEntryId, entryId)).all()[0]
+  const raw = db
+    .select()
+    .from(rawTransactions)
+    .where(eq(rawTransactions.journalEntryId, entryId))
+    .all()[0]
   if (!raw || !raw.description) return
   const batch = db.select().from(importBatches).where(eq(importBatches.id, raw.batchId)).all()[0]
   if (!batch) return
   const existing = db
     .select()
     .from(mappingHistory)
-    .where(and(eq(mappingHistory.sourceType, batch.sourceType), eq(mappingHistory.pattern, raw.description)))
+    .where(
+      and(
+        eq(mappingHistory.sourceType, batch.sourceType),
+        eq(mappingHistory.pattern, raw.description),
+      ),
+    )
     .all()[0]
   if (!existing) return
   if (existing.hitCount <= 1) {
     db.delete(mappingHistory).where(eq(mappingHistory.id, existing.id)).run()
   } else {
-    db.update(mappingHistory).set({ hitCount: existing.hitCount - 1 }).where(eq(mappingHistory.id, existing.id)).run()
+    db.update(mappingHistory)
+      .set({ hitCount: existing.hitCount - 1 })
+      .where(eq(mappingHistory.id, existing.id))
+      .run()
   }
 }
 
@@ -314,7 +419,9 @@ export function updateEntry(db: DataDb, entryId: number, input: UpdateEntryInput
       .where(eq(journalEntries.id, entryId))
       .run()
     tx.delete(journalLines).where(eq(journalLines.entryId, entryId)).run()
-    tx.insert(journalLines).values(toLineValues(entryId, input.lines, resolved)).run()
+    tx.insert(journalLines)
+      .values(toLineValues(entryId, input.lines, resolved))
+      .run()
     if (confirmed) recordMappingFromEntry(tx, entryId)
   })
   const after = snapshot(db, entryId)
@@ -325,7 +432,12 @@ export function updateEntry(db: DataDb, entryId: number, input: UpdateEntryInput
  * 確定取消（confirmed → draft）。学習を取り消し、監査ログを残す。
  * asImported なら、確定のときに分けた科目もやめ、取り込んだときの2行に戻す（確認の一覧の「元に戻す」）。
  */
-export function unconfirmEntry(db: DataDb, entryId: number, note?: string | null, { asImported = false } = {}): void {
+export function unconfirmEntry(
+  db: DataDb,
+  entryId: number,
+  note?: string | null,
+  { asImported = false } = {},
+): void {
   const entry = db.select().from(journalEntries).where(eq(journalEntries.id, entryId)).all()[0]
   if (!entry) throw new Error(`仕訳 ${entryId} が見つかりません`)
   if (entry.status !== 'confirmed') throw new Error('確定済みの仕訳のみ確定取消できます')
@@ -334,9 +446,13 @@ export function unconfirmEntry(db: DataDb, entryId: number, note?: string | null
   const before = snapshot(db, entryId)
   const now = new Date().toISOString()
   db.transaction((tx) => {
-    tx.update(journalEntries).set({ status: 'draft', updatedAt: now }).where(eq(journalEntries.id, entryId)).run()
+    tx.update(journalEntries)
+      .set({ status: 'draft', updatedAt: now })
+      .where(eq(journalEntries.id, entryId))
+      .run()
     reverseMappingLearning(tx, entryId)
-    if (reopenInvoices(tx, entryId) > 0 || asImported) restoreImportedLines(tx, entryId, entry.entryDate)
+    if (reopenInvoices(tx, entryId) > 0 || asImported)
+      restoreImportedLines(tx, entryId, entry.entryDate)
   })
   const after = snapshot(db, entryId)
   writeAudit(db, { targetId: entryId, action: 'unconfirm', before, after, note })
@@ -344,18 +460,44 @@ export function unconfirmEntry(db: DataDb, entryId: number, note?: string | null
 
 /** 入金の仕訳が無くなった（下書きに戻った）請求書を、入金待ちに戻す。戻した枚数を返す。 */
 export function reopenInvoices(db: DataDb | DataTx, paymentEntryId: number): number {
-  return db.update(documents).set({ paymentEntryId: null, status: 'issued', updatedAt: new Date().toISOString() }).where(eq(documents.paymentEntryId, paymentEntryId)).run().changes
+  return db
+    .update(documents)
+    .set({ paymentEntryId: null, status: 'issued', updatedAt: new Date().toISOString() })
+    .where(eq(documents.paymentEntryId, paymentEntryId))
+    .run().changes
 }
 
 /** 確定のときに入れ替えた相手の行（請求書ごとの売掛金・分けた科目）をやめ、取り込んだときの2行に戻す。すでに2行なら変えない。 */
 function restoreImportedLines(tx: DataTx, entryId: number, date: string): void {
-  const raw = tx.select().from(rawTransactions).where(eq(rawTransactions.journalEntryId, entryId)).all()[0]
-  const [own, ...rest] = tx.select().from(journalLines).where(eq(journalLines.entryId, entryId)).orderBy(asc(journalLines.lineNo)).all()
+  const raw = tx
+    .select()
+    .from(rawTransactions)
+    .where(eq(rawTransactions.journalEntryId, entryId))
+    .all()[0]
+  const [own, ...rest] = tx
+    .select()
+    .from(journalLines)
+    .where(eq(journalLines.entryId, entryId))
+    .orderBy(asc(journalLines.lineNo))
+    .all()
   if (!raw || rest.length === 0) return
-  const counter = { accountId: raw.suggestedAccountId ?? requireAccountIdByName(tx, SUSPENSE_ACCOUNT), subAccountId: raw.suggestedSubAccountId }
-  tx.delete(journalLines).where(and(eq(journalLines.entryId, entryId), ne(journalLines.id, own.id))).run()
+  const counter = {
+    accountId: raw.suggestedAccountId ?? requireAccountIdByName(tx, SUSPENSE_ACCOUNT),
+    subAccountId: raw.suggestedSubAccountId,
+  }
+  tx.delete(journalLines)
+    .where(and(eq(journalLines.entryId, entryId), ne(journalLines.id, own.id)))
+    .run()
   tx.insert(journalLines)
-    .values({ entryId, lineNo: 2, side: own.side === 'debit' ? 'credit' : 'debit', ...counter, ...resolveLineTax(tx, { ...counter, amount: own.amount, date }), amount: own.amount, prorationApplied: false })
+    .values({
+      entryId,
+      lineNo: 2,
+      side: own.side === 'debit' ? 'credit' : 'debit',
+      ...counter,
+      ...resolveLineTax(tx, { ...counter, amount: own.amount, date }),
+      amount: own.amount,
+      prorationApplied: false,
+    })
     .run()
 }
 
@@ -373,16 +515,38 @@ export function deleteEntry(db: DataDb, entryId: number, note?: string | null): 
   const before = snapshot(db, entryId)
   db.transaction((tx) => {
     if (entry.status === 'confirmed') reverseMappingLearning(db, entryId)
-    const [raw] = tx.select({ id: rawTransactions.id }).from(rawTransactions).where(eq(rawTransactions.journalEntryId, entryId)).orderBy(asc(rawTransactions.id)).all()
-    if (raw) moveAttachments(tx, { type: 'journal_entry', id: entryId }, { type: 'raw_transaction', id: raw.id })
+    const [raw] = tx
+      .select({ id: rawTransactions.id })
+      .from(rawTransactions)
+      .where(eq(rawTransactions.journalEntryId, entryId))
+      .orderBy(asc(rawTransactions.id))
+      .all()
+    if (raw)
+      moveAttachments(
+        tx,
+        { type: 'journal_entry', id: entryId },
+        { type: 'raw_transaction', id: raw.id },
+      )
     // 取込明細を pending に戻す（FK 解除＋再仕訳可能化）。決済リンク（口座間振替）も解除し、
     // 振替 entry を削除した時に settlement_raw_id が相互に宙吊りで残らないようにする（名寄せ整合の維持）。
-    tx.update(rawTransactions).set({ status: 'pending', journalEntryId: null, settlementRawId: null }).where(eq(rawTransactions.journalEntryId, entryId)).run()
+    tx.update(rawTransactions)
+      .set({ status: 'pending', journalEntryId: null, settlementRawId: null })
+      .where(eq(rawTransactions.journalEntryId, entryId))
+      .run()
     // 他テーブルからの参照を解除（FK 制約回避）。
-    tx.update(depreciationEntries).set({ journalEntryId: null }).where(eq(depreciationEntries.journalEntryId, entryId)).run()
-    tx.update(fixedAssets).set({ purchaseEntryId: null }).where(eq(fixedAssets.purchaseEntryId, entryId)).run()
+    tx.update(depreciationEntries)
+      .set({ journalEntryId: null })
+      .where(eq(depreciationEntries.journalEntryId, entryId))
+      .run()
+    tx.update(fixedAssets)
+      .set({ purchaseEntryId: null })
+      .where(eq(fixedAssets.purchaseEntryId, entryId))
+      .run()
     // 請求書等は起票仕訳の削除で未起票(draft)へ戻す（status と journalEntryId の整合を保つ。slice9）。
-    tx.update(documents).set({ journalEntryId: null, status: 'draft', updatedAt: new Date().toISOString() }).where(eq(documents.journalEntryId, entryId)).run()
+    tx.update(documents)
+      .set({ journalEntryId: null, status: 'draft', updatedAt: new Date().toISOString() })
+      .where(eq(documents.journalEntryId, entryId))
+      .run()
     reopenInvoices(tx, entryId)
     // 付与済みタグ（entry_tags）は FK で entry を縛るため先に外す。
     tx.delete(entryTags).where(eq(entryTags.entryId, entryId)).run()

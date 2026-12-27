@@ -63,7 +63,11 @@ export function registerContextTools(server: McpServer, deps: ToolDeps): void {
           books: active.map((b) => ({ id: b.id, name: b.name })),
           openFiscalYear: { from: openYear.startDate, to: openYear.endDate },
           // 既定（openFiscalYear）以外の年度は、各ツールの fiscalYear で指定する
-          fiscalYears: fiscalYears.map((y) => ({ year: y.year, status: y.status, openingBalanceProvisional: y.isProvisional })),
+          fiscalYears: fiscalYears.map((y) => ({
+            year: y.year,
+            status: y.status,
+            openingBalanceProvisional: y.isProvisional,
+          })),
         },
         counts: { pendingDrafts: entries.length },
         nextActions:

@@ -171,7 +171,12 @@ export interface SetPayeeRatio extends PayeeRef {
 
 export interface ProrationPostingResult {
   posted: number
-  lines: { accountName: string; subAccountName: string | null; expenseAmount: Yen; householdAmount: Yen }[]
+  lines: {
+    accountName: string
+    subAccountName: string | null
+    expenseAmount: Yen
+    householdAmount: Yen
+  }[]
   totalHousehold: Yen
 }
 
@@ -218,7 +223,16 @@ export interface AllowanceState {
  * elsewhere は、この年分の決算と申告を、前の会計ソフトで済ませたこと。compared は、その年度の試算表を前の会計ソフトと見比べたこと。
  * noOpening は、この年に始めたので開始残高が要らないこと。
  */
-export const CLOSING_CHECKS = ['openItems', 'stock', 'ownUse', 'proration', 'family', 'elsewhere', 'compared', 'noOpening'] as const
+export const CLOSING_CHECKS = [
+  'openItems',
+  'stock',
+  'ownUse',
+  'proration',
+  'family',
+  'elsewhere',
+  'compared',
+  'noOpening',
+] as const
 export type ClosingCheck = (typeof CLOSING_CHECKS)[number]
 
 /** 明細の残高と帳簿の残高が合わない口座。 */

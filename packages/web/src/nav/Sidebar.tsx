@@ -18,7 +18,12 @@ export function Sidebar({ tab, onSearch }: { tab: TabKey; onSearch: () => void }
   const drafts = useQuery('draftCount', null, api.draftCount, true).data?.count ?? 0
   const link = (item: NavItem) => (
     // 画面の中の開きかけ（元帳など）は引き継がず、その画面の最初から開く。
-    <a key={item.key} href={formatHash({ tab: item.key })} className={item.key === current ? 'nav-item active' : 'nav-item'} aria-current={item.key === current ? 'page' : undefined}>
+    <a
+      key={item.key}
+      href={formatHash({ tab: item.key })}
+      className={item.key === current ? 'nav-item active' : 'nav-item'}
+      aria-current={item.key === current ? 'page' : undefined}
+    >
       <Icon name={item.icon} />
       {SCREEN_LABELS[item.key]}
       {item.key === 'services' && drafts > 0 && (
@@ -88,7 +93,12 @@ function YearMenu() {
     onSelect: () => selectYear(y.year),
   }))
   if (canStartNext(latest, years.filter((y) => y.status === 'open').length)) {
-    items.push({ label: `${latest.year + 1}年度を始める`, icon: 'plus', onSelect: () => void startNext(), separated: true })
+    items.push({
+      label: `${latest.year + 1}年度を始める`,
+      icon: 'plus',
+      onSelect: () => void startNext(),
+      separated: true,
+    })
   }
   return (
     <Menu
@@ -107,4 +117,9 @@ function YearMenu() {
   )
 }
 
-const YearBadge = ({ status }: { status: string }) => (status === 'open' ? <span className="badge ok">記帳中</span> : <span className="badge">締め済み</span>)
+const YearBadge = ({ status }: { status: string }) =>
+  status === 'open' ? (
+    <span className="badge ok">記帳中</span>
+  ) : (
+    <span className="badge">締め済み</span>
+  )

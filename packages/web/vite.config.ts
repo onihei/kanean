@@ -6,7 +6,9 @@ import react from '@vitejs/plugin-react'
 
 /** pdfjs-dist パッケージのルート（pnpm の symlink を辿った実体）。 */
 const PDFJS_DIST_DIR = path.dirname(
-  fs.realpathSync(fileURLToPath(new URL('./node_modules/pdfjs-dist/package.json', import.meta.url))),
+  fs.realpathSync(
+    fileURLToPath(new URL('./node_modules/pdfjs-dist/package.json', import.meta.url)),
+  ),
 )
 
 /** 配信する資材ディレクトリ（いずれも平坦。cmaps=CIDフォント、wasm=JBIG2/CCITT等のデコーダ）。 */
@@ -47,7 +49,10 @@ export function pdfjsAssets(): Plugin {
             res.end()
             return
           }
-          res.setHeader('Content-Type', PDFJS_CONTENT_TYPES[path.extname(m[2])] ?? 'application/octet-stream')
+          res.setHeader(
+            'Content-Type',
+            PDFJS_CONTENT_TYPES[path.extname(m[2])] ?? 'application/octet-stream',
+          )
           res.end(data)
         })
       })

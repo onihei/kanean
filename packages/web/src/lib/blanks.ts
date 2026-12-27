@@ -1,12 +1,20 @@
 import type { BlueStatementReport, DeductionKey, IncomeTaxReturn } from '@kanean/shared'
 
 /** 様式の PDF で、帳簿に無いので空けてある欄。紙で出すときは手で書く。当てはまるものだけを返す。 */
-const listed = (rows: readonly (readonly [boolean, string])[]): string[] => rows.flatMap(([applies, field]) => (applies ? [field] : []))
+const listed = (rows: readonly (readonly [boolean, string])[]): string[] =>
+  rows.flatMap(([applies, field]) => (applies ? [field] : []))
 
-export function incomeTaxBlanks({ deductions, worksheet, incomeDetail, refund }: IncomeTaxReturn): string[] {
-  const uses = (...keys: DeductionKey[]) => deductions.some((d) => keys.includes(d.key) && d.amount > 0)
+export function incomeTaxBlanks({
+  deductions,
+  worksheet,
+  incomeDetail,
+  refund,
+}: IncomeTaxReturn): string[] {
+  const uses = (...keys: DeductionKey[]) =>
+    deductions.some((d) => keys.includes(d.key) && d.amount > 0)
   // 控除額だけを入れた控除は、払った額が分からない。
-  const typed = (key: DeductionKey) => deductions.some((d) => d.key === key && d.amount > 0 && d.source === 'manual')
+  const typed = (key: DeductionKey) =>
+    deductions.some((d) => d.key === key && d.amount > 0 && d.source === 'manual')
   return listed([
     [true, 'マイナンバー・生年月日'],
     [true, '1月1日の住所'],
@@ -38,11 +46,23 @@ export function payeeGaps({ rent, interest, professionalFees }: BlueStatementRep
   }
 }
 
-export function statementBlanks({ salary, senju, rent, interest, professionalFees }: BlueStatementReport): string[] {
+export function statementBlanks({
+  salary,
+  senju,
+  rent,
+  interest,
+  professionalFees,
+}: BlueStatementReport): string[] {
   const unnamed = (rows: readonly { name: string | null }[]) => rows.some((r) => r.name === null)
   return listed([
-    [salary.rows.length > 0, `給料賃金の${unnamed(salary.rows) ? '氏名・' : ''}年齢・従事月数・源泉徴収税額`],
-    [senju.rows.length > 0, `専従者の${unnamed(senju.rows) ? '氏名・' : ''}続柄・年齢・従事月数・源泉徴収税額`],
+    [
+      salary.rows.length > 0,
+      `給料賃金の${unnamed(salary.rows) ? '氏名・' : ''}年齢・従事月数・源泉徴収税額`,
+    ],
+    [
+      senju.rows.length > 0,
+      `専従者の${unnamed(senju.rows) ? '氏名・' : ''}続柄・年齢・従事月数・源泉徴収税額`,
+    ],
     [rent.rows.length > 0, `地代家賃の${unnamed(rent.rows) ? '支払先・' : ''}賃借物件`],
     [interest.rows.some((r) => r.outstanding === null), '借入金の期末の残高'],
     [unnamed(professionalFees.rows), '税理士などの氏名'],

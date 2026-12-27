@@ -1,6 +1,14 @@
 import { api, qsOf, type ProfitAndLoss } from '../api.js'
 import { NoEntries } from '../components/NoEntries.js'
-import { compareColumns, CompareNote, ReportPage, StatementTable, useCompare, usePeriodControls, type StatementColumn } from '../components/report.js'
+import {
+  compareColumns,
+  CompareNote,
+  ReportPage,
+  StatementTable,
+  useCompare,
+  usePeriodControls,
+  type StatementColumn,
+} from '../components/report.js'
 import { useReportPeriod } from '../lib/period.js'
 import { useKept, useQuery } from '../lib/query.js'
 import { comparePlLines, plLines, taxExcludedPlLines } from '../lib/statement.js'
@@ -24,7 +32,10 @@ export function PlTab() {
       period={`${label}${excluded ? '　税抜' : ''}`}
       csv={{
         path: `/api/reports/${path}.csv${qsOf({ ...range, tax: compare && excluded ? 'excluded' : undefined })}`,
-        filename: ['損益計算書', excluded && '税抜', compare && '前年比較', label].filter(Boolean).join('_') + '.csv',
+        filename:
+          ['損益計算書', excluded && '税抜', compare && '前年比較', label]
+            .filter(Boolean)
+            .join('_') + '.csv',
       }}
       views={
         <>
@@ -42,7 +53,11 @@ export function PlTab() {
       }
       controls={usePeriodControls(period, setPeriod)}
     >
-      {excluded && <p className="note">仕訳の税区分から消費税を抜いた額です。申告書は税込で記帳した額から作ります。</p>}
+      {excluded && (
+        <p className="note">
+          仕訳の税区分から消費税を抜いた額です。申告書は税込で記帳した額から作ります。
+        </p>
+      )}
       {compare ? <Compare tax={tax} /> : excluded ? <TaxExcluded /> : <Standard />}
     </ReportPage>
   )
@@ -54,8 +69,15 @@ function Nothing() {
   if (period.month) return <Empty icon="pl" title="この期間の売上と経費はありません" />
   return <NoEntries icon="pl">売上と経費を、科目ごとに集計して出します。</NoEntries>
 }
-const isEmpty = ({ sales, costOfSales, expenses, otherIncome }: Record<'sales' | 'costOfSales' | 'expenses' | 'otherIncome', { rows: readonly unknown[] }>): boolean =>
-  [sales, costOfSales, expenses, otherIncome].every((s) => s.rows.length === 0)
+const isEmpty = ({
+  sales,
+  costOfSales,
+  expenses,
+  otherIncome,
+}: Record<
+  'sales' | 'costOfSales' | 'expenses' | 'otherIncome',
+  { rows: readonly unknown[] }
+>): boolean => [sales, costOfSales, expenses, otherIncome].every((s) => s.rows.length === 0)
 
 const STANDARD: StatementColumn[] = [
   { label: '金額', kind: 'money', width: 116 },
@@ -87,10 +109,17 @@ const RANKED = 10
 function ExpenseRanking({ pl }: { pl: ProfitAndLoss }) {
   const { tab } = useHashRoute()
   const total = pl.costOfSales.total + pl.expenses.total
-  const ranked = [...pl.costOfSales.rows, ...pl.expenses.rows].filter((r) => r.amount > 0).sort((a, b) => b.amount - a.amount)
+  const ranked = [...pl.costOfSales.rows, ...pl.expenses.rows]
+    .filter((r) => r.amount > 0)
+    .sort((a, b) => b.amount - a.amount)
   if (ranked.length < 2) return null
   const rest = ranked.slice(RANKED).reduce((s, r) => s + r.amount, 0)
-  const bars = [...ranked.slice(0, RANKED).map((r) => ({ id: r.accountId, label: r.accountName, amount: r.amount })), ...(rest > 0 ? [{ id: null, label: 'ほかの科目', amount: rest }] : [])]
+  const bars = [
+    ...ranked
+      .slice(0, RANKED)
+      .map((r) => ({ id: r.accountId, label: r.accountName, amount: r.amount })),
+    ...(rest > 0 ? [{ id: null, label: 'ほかの科目', amount: rest }] : []),
+  ]
   const max = Math.max(...bars.map((b) => b.amount))
   return (
     <Panel title="経費の多い順" note={pl.costOfSales.total > 0 ? '売上原価を含む' : undefined}>
@@ -98,7 +127,15 @@ function ExpenseRanking({ pl }: { pl: ProfitAndLoss }) {
         {bars.map((b) => (
           <li key={b.label}>
             <span className="row">
-              <span className="grow">{b.id === null ? b.label : <a className="plain" href={formatHash({ tab, ledgerAccountId: b.id })}>{b.label}</a>}</span>
+              <span className="grow">
+                {b.id === null ? (
+                  b.label
+                ) : (
+                  <a className="plain" href={formatHash({ tab, ledgerAccountId: b.id })}>
+                    {b.label}
+                  </a>
+                )}
+              </span>
               <Money v={b.amount} />
               <span className="num sub small share">{Math.round((b.amount / total) * 100)}%</span>
             </span>
@@ -120,13 +157,26 @@ const TAX_EXCLUDED: StatementColumn[] = [
 function TaxExcluded() {
   const { range } = useReportPeriod()
   const query = useQuery('plTaxExcluded', range, () => api.taxExcludedPl(range))
-  return <Loaded query={query}>{(pl) => pl && (isEmpty(pl) ? <Nothing /> : <StatementTable columns={TAX_EXCLUDED} lines={taxExcludedPlLines(pl)} />)}</Loaded>
+  return (
+    <Loaded query={query}>
+      {(pl) =>
+        pl &&
+        (isEmpty(pl) ? (
+          <Nothing />
+        ) : (
+          <StatementTable columns={TAX_EXCLUDED} lines={taxExcludedPlLines(pl)} />
+        ))
+      }
+    </Loaded>
+  )
 }
 
 function Compare({ tax }: { tax: Tax }) {
   const { year } = useWorkspace()
   const { period, range } = useReportPeriod()
-  const query = useQuery('plCompare', { ...range, tax }, () => api.comparePl({ ...range, tax: tax === 'excluded' ? tax : undefined }))
+  const query = useQuery('plCompare', { ...range, tax }, () =>
+    api.comparePl({ ...range, tax: tax === 'excluded' ? tax : undefined }),
+  )
   return (
     <Loaded query={query}>
       {(pl) =>
@@ -136,7 +186,10 @@ function Compare({ tax }: { tax: Tax }) {
         ) : (
           <>
             <CompareNote hasPrior={pl.hasPrior} period={period} />
-            <StatementTable columns={compareColumns(`${year.year}年`, `${year.year - 1}年`)} lines={comparePlLines(pl)} />
+            <StatementTable
+              columns={compareColumns(`${year.year}年`, `${year.year - 1}年`)}
+              lines={comparePlLines(pl)}
+            />
           </>
         ))
       }

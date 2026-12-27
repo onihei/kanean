@@ -11,10 +11,20 @@ import {
   type TrendRow,
   type TrialBalance,
   type TrialBalanceRow,
-  type Yen, yen, NO_SUB_ACCOUNT,
+  type Yen,
+  yen,
+  NO_SUB_ACCOUNT,
 } from '@kanean/shared'
 
-export type { BalanceSheet, BsSectionView, MonthlyTrend, PlSectionView, ProfitAndLoss, TrendRow, TrialBalance }
+export type {
+  BalanceSheet,
+  BsSectionView,
+  MonthlyTrend,
+  PlSectionView,
+  ProfitAndLoss,
+  TrendRow,
+  TrialBalance,
+}
 import type { DataDb } from '../db/router.js'
 import { accounts, journalEntries, journalLines, subAccounts } from '../db/data/schema.js'
 import { requireFiscalYear } from '../db/lookups.js'
@@ -57,11 +67,22 @@ export function trialBalance(db: DataDb, fiscalYearId: number, period?: Period):
   const before = totalsBySub(db, fiscalYearId, { to: dayBefore(from) })
   const during = totalsBySub(db, fiscalYearId, { from, to: period?.to })
   const meta = accountMetaById(db)
-  const subs = new Map(db.select().from(subAccounts).all().map((s) => [s.id, s]))
+  const subs = new Map(
+    db
+      .select()
+      .from(subAccounts)
+      .all()
+      .map((s) => [s.id, s]),
+  )
   /** 始まりの残高・動き・終わりの残高。 */
   const amounts = (normal: Side, opening: SideTotals = NOTHING, moved: SideTotals = NOTHING) => {
     const start = accountBalance(normal, yen(opening.debit), yen(opening.credit))
-    return { opening: start, debit: yen(moved.debit), credit: yen(moved.credit), balance: yen(start + accountBalance(normal, yen(moved.debit), yen(moved.credit))) }
+    return {
+      opening: start,
+      debit: yen(moved.debit),
+      credit: yen(moved.credit),
+      balance: yen(start + accountBalance(normal, yen(moved.debit), yen(moved.credit))),
+    }
   }
   const rows = [...new Set([...before.keys(), ...during.keys()])]
     .flatMap((accountId): TrialBalanceRow[] => {
@@ -79,7 +100,11 @@ export function trialBalance(db: DataDb, fiscalYearId: number, period?: Period):
             ? []
             : used
                 .sort((a, b) => order(a) - order(b) || (a ?? 0) - (b ?? 0))
-                .map((id) => ({ subAccountId: id, name: id === null ? NO_SUB_ACCOUNT : (subs.get(id)?.name ?? ''), ...amounts(m.normalBalance, opening.get(id), moved.get(id)) })),
+                .map((id) => ({
+                  subAccountId: id,
+                  name: id === null ? NO_SUB_ACCOUNT : (subs.get(id)?.name ?? ''),
+                  ...amounts(m.normalBalance, opening.get(id), moved.get(id)),
+                })),
         },
       ]
     })
@@ -87,15 +112,27 @@ export function trialBalance(db: DataDb, fiscalYearId: number, period?: Period):
 
   const totalDebit = yen(rows.reduce((s, r) => s + r.debit, 0))
   const totalCredit = yen(rows.reduce((s, r) => s + r.credit, 0))
-  const carried = sumSides([...totalsBySub(db, fiscalYearId, { to: dayBefore(fy.startDate) }).values()].flatMap((t) => [...t.values()]))
-  return { rows, totalDebit, totalCredit, balanced: totalDebit === totalCredit, openingDifference: yen(carried.debit - carried.credit) }
+  const carried = sumSides(
+    [...totalsBySub(db, fiscalYearId, { to: dayBefore(fy.startDate) }).values()].flatMap((t) => [
+      ...t.values(),
+    ]),
+  )
+  return {
+    rows,
+    totalDebit,
+    totalCredit,
+    balanced: totalDebit === totalCredit,
+    openingDifference: yen(carried.debit - carried.credit),
+  }
 }
 
 // --- 損益計算書 ------------------------------------------------------------
 
 /** 損益の1区分。区分から差し引く科目（期末商品棚卸高・値引や返品）は、マイナスで足す。 */
 function plSection(rows: AccountBalanceRow[], section: string): PlSectionView {
-  const own = rows.filter((r) => r.section === section).map((r): SectionRow => ({ ...r, amount: signed(r, r.balance) }))
+  const own = rows
+    .filter((r) => r.section === section)
+    .map((r): SectionRow => ({ ...r, amount: signed(r, r.balance) }))
   return { section, rows: own, total: sumOf(own, 'amount') }
 }
 
@@ -105,7 +142,11 @@ function plSection(rows: AccountBalanceRow[], section: string): PlSectionView {
  * 繰戻額等（貸倒引当金戻入）は収益側で所得に加算する（様式 ㊸ の構成要素・form-mapping §1.1）。
  * period を指定すると、その期間の発生額だけを集計する。
  */
-export function profitAndLoss(db: DataDb, fiscalYearId: number, period?: EntryRange): ProfitAndLoss {
+export function profitAndLoss(
+  db: DataDb,
+  fiscalYearId: number,
+  period?: EntryRange,
+): ProfitAndLoss {
   assertValidPeriod(period)
   const pl = accountAggregates(db, fiscalYearId, period).filter((r) => r.reportType === 'PL')
   const sales = plSection(pl, '売上')
@@ -128,7 +169,13 @@ export function balanceSheet(db: DataDb, fiscalYearId: number, to?: string | nul
   const part = (...sections: string[]): BsSectionView[] =>
     sections.flatMap((section) => {
       // 期中の動きと補助科目ごとの内訳は、試算表で見る。
-      const own = rows.filter((r) => r.section === section).map(({ debit: _debit, credit: _credit, subs: _subs, ...r }): BsRow => ({ ...r, amount: signed(r, r.balance), opening: signed(r, r.opening) }))
+      const own = rows
+        .filter((r) => r.section === section)
+        .map(({ debit: _debit, credit: _credit, subs: _subs, ...r }): BsRow => ({
+          ...r,
+          amount: signed(r, r.balance),
+          opening: signed(r, r.opening),
+        }))
       if (own.length === 0) return []
       return [{ section, rows: own, total: sumOf(own, 'amount'), opening: sumOf(own, 'opening') }]
     })
@@ -150,7 +197,8 @@ export function balanceSheet(db: DataDb, fiscalYearId: number, to?: string | nul
   }
 }
 
-const sumOf = <K extends string>(rows: readonly Record<K, number>[], key: K): Yen => yen(rows.reduce((s, r) => s + r[key], 0))
+const sumOf = <K extends string>(rows: readonly Record<K, number>[], key: K): Yen =>
+  yen(rows.reduce((s, r) => s + r[key], 0))
 
 // --- 月次推移表 ------------------------------------------------------------
 
@@ -180,7 +228,13 @@ function householdShare(db: DataDb, fiscalYearId: number): Yen {
     .from(journalLines)
     .innerJoin(journalEntries, eq(journalLines.entryId, journalEntries.id))
     .innerJoin(accounts, eq(journalLines.accountId, accounts.id))
-    .where(and(eq(journalEntries.fiscalYearId, fiscalYearId), eq(journalEntries.source, 'proration'), eq(accounts.name, '事業主貸')))
+    .where(
+      and(
+        eq(journalEntries.fiscalYearId, fiscalYearId),
+        eq(journalEntries.source, 'proration'),
+        eq(accounts.name, '事業主貸'),
+      ),
+    )
     .all()
   return yen(total)
 }
@@ -201,7 +255,9 @@ export function monthlyTrend(db: DataDb, fiscalYearId: number): MonthlyTrend {
     })
     .from(journalLines)
     .innerJoin(journalEntries, eq(journalLines.entryId, journalEntries.id))
-    .where(and(eq(journalEntries.fiscalYearId, fiscalYearId), eq(journalEntries.status, 'confirmed')))
+    .where(
+      and(eq(journalEntries.fiscalYearId, fiscalYearId), eq(journalEntries.status, 'confirmed')),
+    )
     .groupBy(journalLines.accountId, journalLines.side, sql`3`)
     .all()
   const net = new Map<string, number>() // `${accountId} ${month}` → 借方 − 貸方
@@ -214,7 +270,8 @@ export function monthlyTrend(db: DataDb, fiscalYearId: number): MonthlyTrend {
     const isBs = r.reportType === 'BS'
     let running: number = isBs ? r.opening : 0
     const monthly = months.map((month) => {
-      const moved = (net.get(`${r.accountId} ${month}`) ?? 0) * (r.normalBalance === 'debit' ? 1 : -1)
+      const moved =
+        (net.get(`${r.accountId} ${month}`) ?? 0) * (r.normalBalance === 'debit' ? 1 : -1)
       running += moved
       return signed(r, isBs ? running : moved)
     })
@@ -229,6 +286,9 @@ export function monthlyTrend(db: DataDb, fiscalYearId: number): MonthlyTrend {
       total: signed(r, r.balance),
     }
   })
-  const lastMonth = moves.reduce<string | null>((last, m) => (last === null || m.month > last ? m.month : last), null)
+  const lastMonth = moves.reduce<string | null>(
+    (last, m) => (last === null || m.month > last ? m.month : last),
+    null,
+  )
   return { months, rows, lastMonth, household: householdShare(db, fiscalYearId) }
 }

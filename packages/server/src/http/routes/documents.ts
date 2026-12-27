@@ -1,11 +1,34 @@
-import { DOCUMENT_LABELS, isDate, type DocumentInput, type DocumentLineSuggestion, type DocumentPayment, type DocumentType, type DocumentView, type DueInvoice, type OpenedDocument, type PaymentDefaults } from '@kanean/shared'
+import {
+  DOCUMENT_LABELS,
+  isDate,
+  type DocumentInput,
+  type DocumentLineSuggestion,
+  type DocumentPayment,
+  type DocumentType,
+  type DocumentView,
+  type DueInvoice,
+  type OpenedDocument,
+  type PaymentDefaults,
+} from '@kanean/shared'
 import { Hono, type Context } from 'hono'
 import type { DbRouter } from '../../db/router.js'
 import type { BookVariables } from '../../books/middleware.js'
 import { getAttachmentRow, readAttachmentBytes } from '../../attachments/service.js'
 import { checkDocument } from '../../documents/check.js'
-import { createDocument, getDocument, listDocuments, restoreDocument, updateDocument, voidDocument } from '../../documents/documents.js'
-import { cancelPayment, collectPayment, linkPayment, paymentDefaults } from '../../documents/invoicing.js'
+import {
+  createDocument,
+  getDocument,
+  listDocuments,
+  restoreDocument,
+  updateDocument,
+  voidDocument,
+} from '../../documents/documents.js'
+import {
+  cancelPayment,
+  collectPayment,
+  linkPayment,
+  paymentDefaults,
+} from '../../documents/invoicing.js'
 import { issueDocument, reopenDocument } from '../../documents/issue.js'
 import { suggestLines } from '../../documents/lineSuggestions.js'
 import { docNoOn } from '../../documents/numbering.js'
@@ -23,7 +46,8 @@ export function documentsRoutes(router: DbRouter): Hono<{ Variables: BookVariabl
 
   const invalid = (c: C, error: string) => c.json({ error }, 400)
   const idQuery = (c: C, name: string): number | null => Number(c.req.query(name)) || null
-  const readBody = async <T>(c: C): Promise<T | null> => (await c.req.json().catch(() => null)) as T | null
+  const readBody = async <T>(c: C): Promise<T | null> =>
+    (await c.req.json().catch(() => null)) as T | null
   const readInput = async (c: C) => {
     const body = await readBody<DocumentInput & { id?: number }>(c)
     return body?.docType && Array.isArray(body.lines) ? body : null
@@ -47,7 +71,9 @@ export function documentsRoutes(router: DbRouter): Hono<{ Variables: BookVariabl
       q: c.req.query('q')?.trim() || undefined,
       limit: idQuery(c, 'limit') ?? undefined,
     }
-    return c.json({ documents: listDocuments(dbOf(c), filter) } satisfies { documents: DocumentView[] })
+    return c.json({ documents: listDocuments(dbOf(c), filter) } satisfies {
+      documents: DocumentView[]
+    })
   })
   // 新しい書類の下書き（番号・日付・振込先を埋め、もとの書類か前回の書類を写したもの）。保存はしない。
   app.get('/documents/prefill', (c) => {
@@ -59,26 +85,37 @@ export function documentsRoutes(router: DbRouter): Hono<{ Variables: BookVariabl
   // 日付を変えたときの番号。
   app.get('/documents/number', (c) => {
     const { docType = '', docNo = '', date = '' } = c.req.query()
-    if (!Object.hasOwn(DOCUMENT_LABELS, docType) || !docNo || !isDate(date)) return invalid(c, 'docType・docNo・date が必要')
+    if (!Object.hasOwn(DOCUMENT_LABELS, docType) || !docNo || !isDate(date))
+      return invalid(c, 'docType・docNo・date が必要')
     return c.json({ docNo: docNoOn(dbOf(c), docType as DocumentType, docNo, date) })
   })
   // いつもの相手への、まだ作っていない次の請求書。POST で、選んだものの下書きを作る。
-  app.get('/documents/due', (c) => c.json({ invoices: dueInvoices(dbOf(c)) } satisfies { invoices: DueInvoice[] }))
+  app.get('/documents/due', (c) =>
+    c.json({ invoices: dueInvoices(dbOf(c)) } satisfies { invoices: DueInvoice[] }),
+  )
   app.post('/documents/due', async (c) => {
     const ids = (await readBody<{ fromIds?: unknown }>(c))?.fromIds
-    return Array.isArray(ids) && ids.every(Number.isInteger) ? c.json({ ids: continueInvoices(dbOf(c), ids) }) : invalid(c, 'fromIds が必要')
+    return Array.isArray(ids) && ids.every(Number.isInteger)
+      ? c.json({ ids: continueInvoices(dbOf(c), ids) })
+      : invalid(c, 'fromIds が必要')
   })
   app.get('/documents/line-suggestions', (c) =>
-    c.json({ lines: suggestLines(dbOf(c), idQuery(c, 'counterpartyId')) } satisfies { lines: DocumentLineSuggestion[] }),
+    c.json({ lines: suggestLines(dbOf(c), idQuery(c, 'counterpartyId')) } satisfies {
+      lines: DocumentLineSuggestion[]
+    }),
   )
   app.post('/documents/check', async (c) => {
     const input = await readInput(c)
-    return input ? c.json(checkDocument(dbOf(c), input, input.id)) : invalid(c, 'docType と lines が必要')
+    return input
+      ? c.json(checkDocument(dbOf(c), input, input.id))
+      : invalid(c, 'docType と lines が必要')
   })
   // 保存していない内容の紙面。
   app.post('/documents/preview', async (c) => {
     const input = await readInput(c)
-    return input ? pdfResponse(c, 'preview.pdf', await renderDocument(dbOf(c), input)) : invalid(c, 'docType と lines が必要')
+    return input
+      ? pdfResponse(c, 'preview.pdf', await renderDocument(dbOf(c), input))
+      : invalid(c, 'docType と lines が必要')
   })
   app.get('/documents/:id', (c) => {
     const id = intParam(c)
@@ -86,7 +123,10 @@ export function documentsRoutes(router: DbRouter): Hono<{ Variables: BookVariabl
     const db = dbOf(c)
     try {
       const document = getDocument(db, id)
-      return c.json({ document, check: document.status === 'draft' ? checkDocument(db, document, id) : null } satisfies OpenedDocument)
+      return c.json({
+        document,
+        check: document.status === 'draft' ? checkDocument(db, document, id) : null,
+      } satisfies OpenedDocument)
     } catch (err) {
       return c.json({ error: (err as Error).message }, 404)
     }
@@ -104,7 +144,9 @@ export function documentsRoutes(router: DbRouter): Hono<{ Variables: BookVariabl
   })
   app.post('/documents', async (c) => {
     const input = await readInput(c)
-    return input ? c.json({ id: createDocument(dbOf(c), input) }) : invalid(c, 'docType と lines が必要')
+    return input
+      ? c.json({ id: createDocument(dbOf(c), input) })
+      : invalid(c, 'docType と lines が必要')
   })
   app.put('/documents/:id', async (c) => {
     const id = intParam(c)
@@ -119,15 +161,22 @@ export function documentsRoutes(router: DbRouter): Hono<{ Variables: BookVariabl
   // entryId があれば、もう仕訳に入っている入金と結び付ける。
   action('collect', async (c, id) => {
     const body = await readBody<Partial<DocumentPayment> & { entryId?: number }>(c)
-    if (Number.isInteger(body?.entryId)) return c.json({ result: linkPayment(dbOf(c), id, body!.entryId!) })
+    if (Number.isInteger(body?.entryId))
+      return c.json({ result: linkPayment(dbOf(c), id, body!.entryId!) })
     if (!body?.paymentDate) return invalid(c, 'paymentDate が必要')
-    return c.json({ result: collectPayment(dbOf(c), { ...body, paymentDate: body.paymentDate, documentId: id }) })
+    return c.json({
+      result: collectPayment(dbOf(c), { ...body, paymentDate: body.paymentDate, documentId: id }),
+    })
   })
   app.get('/documents/:id/payment', (c) => {
     const id = intParam(c)
-    return id == null ? invalid(c, 'id が不正') : c.json({ payment: paymentDefaults(dbOf(c), id) } satisfies { payment: PaymentDefaults })
+    return id == null
+      ? invalid(c, 'id が不正')
+      : c.json({ payment: paymentDefaults(dbOf(c), id) } satisfies { payment: PaymentDefaults })
   })
-  action('uncollect', async (c, id) => cancelPayment(dbOf(c), id, (await readBody<{ keepEntry?: boolean }>(c))?.keepEntry === true))
+  action('uncollect', async (c, id) =>
+    cancelPayment(dbOf(c), id, (await readBody<{ keepEntry?: boolean }>(c))?.keepEntry === true),
+  )
   action('void', (c, id) => voidDocument(dbOf(c), id))
   action('restore', (c, id) => restoreDocument(dbOf(c), id))
 

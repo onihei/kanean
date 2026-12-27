@@ -11,7 +11,8 @@ describe('金額の文字', () => {
 
 describe('打たれた金額', () => {
   it('全角・区切り・円記号・貼り付けた文字をそのまま受ける', () => {
-    for (const t of ['1234', '1,234', '￥1,234', '１，２３４円', ' 1 234 ', '1,234.56']) expect(parseMoney(t), t).toBe(1234)
+    for (const t of ['1234', '1,234', '￥1,234', '１，２３４円', ' 1 234 ', '1,234.56'])
+      expect(parseMoney(t), t).toBe(1234)
   })
 
   it('数字が無ければ null', () => {
@@ -41,6 +42,11 @@ describe('月の初日と末日', () => {
 
 describe('ファイルの大きさ', () => {
   it('読みやすい単位にする', () => {
-    expect([fmtSize(null), fmtSize(500), fmtSize(2048), fmtSize(5 * 1024 * 1024)]).toEqual(['', '500B', '2.0KB', '5.0MB'])
+    expect([fmtSize(null), fmtSize(500), fmtSize(2048), fmtSize(5 * 1024 * 1024)]).toEqual([
+      '',
+      '500B',
+      '2.0KB',
+      '5.0MB',
+    ])
   })
 })

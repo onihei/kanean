@@ -3,7 +3,8 @@ import { widthOf, widthOfYen, yenCell } from '../cols.js'
 
 describe('列の幅', () => {
   it('金額の幅は、文字にして数えたときと同じ', () => {
-    for (const v of [0, 7, 980, 1_234, 128_000, 1_234_567, 9_876_543_210]) expect(widthOfYen(v)).toBe(widthOf(v.toLocaleString()))
+    for (const v of [0, 7, 980, 1_234, 128_000, 1_234_567, 9_876_543_210])
+      expect(widthOfYen(v)).toBe(widthOf(v.toLocaleString()))
     expect(widthOfYen(-1_234)).toBeGreaterThan(widthOfYen(1_234))
   })
 

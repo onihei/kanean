@@ -1,4 +1,10 @@
-import { INSTITUTIONS, SERVICE_ACCOUNTS, type Institution, type RegisteredService, type ServiceKind } from '@kanean/shared'
+import {
+  INSTITUTIONS,
+  SERVICE_ACCOUNTS,
+  type Institution,
+  type RegisteredService,
+  type ServiceKind,
+} from '@kanean/shared'
 import { useState } from 'react'
 import { api, type LinkedService } from '../../api.js'
 import { useTargetOf } from '../../lib/acquisition.js'
@@ -26,22 +32,47 @@ interface Choice {
 }
 
 /** 明細を取り込む口座・サービスを足す。読み方を知らない銀行・カードは、明細の CSV を渡してもらう。initial は最初に選んでおく銀行・カード。 */
-export function AddServiceDialog({ initial = null, onAdded, onClose }: { initial?: string | null; onAdded: (service: LinkedService, file?: File) => void; onClose: () => void }) {
+export function AddServiceDialog({
+  initial = null,
+  onAdded,
+  onClose,
+}: {
+  initial?: string | null
+  onAdded: (service: LinkedService, file?: File) => void
+  onClose: () => void
+}) {
   const targetOf = useTargetOf()
   const choices = useQuery('serviceCatalog', null, async () => {
-    const [catalog, formats, services] = await Promise.all([api.serviceCatalog(), api.importFormats(), api.services(true)])
+    const [catalog, formats, services] = await Promise.all([
+      api.serviceCatalog(),
+      api.importFormats(),
+      api.services(true),
+    ])
     const learned = new Map(formats.map((f) => [f.name, `format:${f.id}`]))
     const groups = KINDS.map(({ kind, label }) => ({
       label,
       items: [
-        ...catalog.filter((e) => e.kind === kind).map((e): Choice => ({ label: e.label, kind, serviceKey: e.key })),
-        ...INSTITUTIONS.filter((i) => i.kind === kind).map((i): Choice => ({ label: i.name, kind, serviceKey: learned.get(i.name), institution: i })),
+        ...catalog
+          .filter((e) => e.kind === kind)
+          .map((e): Choice => ({ label: e.label, kind, serviceKey: e.key })),
+        ...INSTITUTIONS.filter((i) => i.kind === kind).map((i): Choice => ({
+          label: i.name,
+          kind,
+          serviceKey: learned.get(i.name),
+          institution: i,
+        })),
       ],
     }))
     const others = formats
       .filter((f) => !INSTITUTIONS.some((i) => i.name === f.name))
-      .map((f): Choice => ({ label: f.name, kind: services.find((s) => s.serviceKey === `format:${f.id}`)?.kind ?? 'bank', serviceKey: `format:${f.id}` }))
-    return [...groups, { label: '自分で追加した銀行・カード', items: others }].filter((g) => g.items.length > 0)
+      .map((f): Choice => ({
+        label: f.name,
+        kind: services.find((s) => s.serviceKey === `format:${f.id}`)?.kind ?? 'bank',
+        serviceKey: `format:${f.id}`,
+      }))
+    return [...groups, { label: '自分で追加した銀行・カード', items: others }].filter(
+      (g) => g.items.length > 0,
+    )
   })
   const [label, setLabel] = useState(initial)
   const chosen = choices.data?.flatMap((g) => g.items).find((c) => c.label === label)
@@ -51,7 +82,16 @@ export function AddServiceDialog({ initial = null, onAdded, onClose }: { initial
     if (assigned > 0) toast(`前に取り込んだ${assigned}件を、${service.name}の支払いにしました`)
     onAdded(service, csv)
   }
-  if (file) return <NewCsvServiceDialog file={file} institution={chosen?.institution} onBack={() => setFile(null)} onAdded={(added) => finish(added, file)} onClose={onClose} />
+  if (file)
+    return (
+      <NewCsvServiceDialog
+        file={file}
+        institution={chosen?.institution}
+        onBack={() => setFile(null)}
+        onAdded={(added) => finish(added, file)}
+        onClose={onClose}
+      />
+    )
   const automatic = (c: Choice) => !!c.serviceKey && !!targetOf(c.serviceKey)
   return (
     <Dialog
@@ -74,7 +114,12 @@ export function AddServiceDialog({ initial = null, onAdded, onClose }: { initial
       <Loaded query={choices}>
         {(groups) => (
           <div className="stack">
-            <div className="service-choices" role="radiogroup" aria-label="銀行・カード・ネット通販" onKeyDown={moveChoice}>
+            <div
+              className="service-choices"
+              role="radiogroup"
+              aria-label="銀行・カード・ネット通販"
+              onKeyDown={moveChoice}
+            >
               {groups.map((g, at) => (
                 <section key={g.label}>
                   <h3>{g.label}</h3>
@@ -82,9 +127,21 @@ export function AddServiceDialog({ initial = null, onAdded, onClose }: { initial
                     {g.items.map((c, i) => {
                       const on = c.label === chosen?.label
                       return (
-                        <button key={c.label} type="button" role="radio" className="chip" aria-checked={on} tabIndex={on || (!chosen && at === 0 && i === 0) ? 0 : -1} onClick={() => setLabel(on ? null : c.label)}>
+                        <button
+                          key={c.label}
+                          type="button"
+                          role="radio"
+                          className="chip"
+                          aria-checked={on}
+                          tabIndex={on || (!chosen && at === 0 && i === 0) ? 0 : -1}
+                          onClick={() => setLabel(on ? null : c.label)}
+                        >
                           {c.label}
-                          {automatic(c) ? <small>自動</small> : c.institution?.former && <small>旧 {c.institution.former}</small>}
+                          {automatic(c) ? (
+                            <small>自動</small>
+                          ) : (
+                            c.institution?.former && <small>旧 {c.institution.former}</small>
+                          )}
                         </button>
                       )
                     })}
@@ -93,12 +150,29 @@ export function AddServiceDialog({ initial = null, onAdded, onClose }: { initial
               ))}
             </div>
             {chosen?.serviceKey ? (
-              <KnownService key={chosen.label} choice={chosen} serviceKey={chosen.serviceKey} onBusy={setBusy} onAdded={finish} />
+              <KnownService
+                key={chosen.label}
+                choice={chosen}
+                serviceKey={chosen.serviceKey}
+                onBusy={setBusy}
+                onAdded={finish}
+              />
             ) : (
               <section className="add-service-foot">
                 <h3>{chosen ? chosen.label : 'ここに無い銀行・カード'}</h3>
-                <FileDrop kinds="CSV ファイル" className="tall" icon="upload" accept={CSV_ACCEPT} multiple={false} label="明細の CSV を選ぶ、またはここに置く" onFiles={([f]) => setFile(f)} />
-                <p className="muted small">{chosen ? `${chosen.label}のサイト` : '銀行やカードのサイト'}で明細を CSV にして、それを渡します。どの列が日付や金額かは、アプリが読み取ります。</p>
+                <FileDrop
+                  kinds="CSV ファイル"
+                  className="tall"
+                  icon="upload"
+                  accept={CSV_ACCEPT}
+                  multiple={false}
+                  label="明細の CSV を選ぶ、またはここに置く"
+                  onFiles={([f]) => setFile(f)}
+                />
+                <p className="muted small">
+                  {chosen ? `${chosen.label}のサイト` : '銀行やカードのサイト'}で明細を CSV
+                  にして、それを渡します。どの列が日付や金額かは、アプリが読み取ります。
+                </p>
               </section>
             )}
           </div>
@@ -109,8 +183,21 @@ export function AddServiceDialog({ initial = null, onAdded, onClose }: { initial
 }
 
 /** 読み方をもう知っている銀行・カード。帳簿のどの口座かを決めれば、すぐに追加できる。 */
-function KnownService({ choice, serviceKey, onBusy, onAdded }: { choice: Choice; serviceKey: string; onBusy: (busy: boolean) => void; onAdded: (added: RegisteredService) => void }) {
-  const book = useBookAccount(choice.kind, [choice.label, ...(choice.institution?.former ? [choice.institution.former] : [])])
+function KnownService({
+  choice,
+  serviceKey,
+  onBusy,
+  onAdded,
+}: {
+  choice: Choice
+  serviceKey: string
+  onBusy: (busy: boolean) => void
+  onAdded: (added: RegisteredService) => void
+}) {
+  const book = useBookAccount(choice.kind, [
+    choice.label,
+    ...(choice.institution?.former ? [choice.institution.former] : []),
+  ])
   const problems = useProblems(book.problems)
   const add = async () => {
     if (problems.stop()) return
@@ -134,8 +221,17 @@ function KnownService({ choice, serviceKey, onBusy, onAdded }: { choice: Choice;
     >
       <BookAccountField book={book} error={problems.of('account')} />
       {book.fresh && (
-        <Field label="帳簿での呼び名" hint={`${SERVICE_ACCOUNTS[choice.kind][0]}の補助科目になります`} error={problems.of('name')} style={{ width: 300 }}>
-          <input value={book.name} placeholder={book.label} onChange={(e) => book.setName(e.target.value)} />
+        <Field
+          label="帳簿での呼び名"
+          hint={`${SERVICE_ACCOUNTS[choice.kind][0]}の補助科目になります`}
+          error={problems.of('name')}
+          style={{ width: 300 }}
+        >
+          <input
+            value={book.name}
+            placeholder={book.label}
+            onChange={(e) => book.setName(e.target.value)}
+          />
         </Field>
       )}
     </form>

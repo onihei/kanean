@@ -17,7 +17,9 @@ const USEFUL_LIFE_RANGE = { min: 2, max: 50 } as const
 
 function assertUsefulLife(years: number): void {
   if (!Number.isInteger(years) || years < USEFUL_LIFE_RANGE.min || years > USEFUL_LIFE_RANGE.max) {
-    throw new RangeError(`償却率の公示表に無い耐用年数です（${USEFUL_LIFE_RANGE.min}〜${USEFUL_LIFE_RANGE.max}年・got ${years}）`)
+    throw new RangeError(
+      `償却率の公示表に無い耐用年数です（${USEFUL_LIFE_RANGE.min}〜${USEFUL_LIFE_RANGE.max}年・got ${years}）`,
+    )
   }
 }
 
@@ -82,25 +84,39 @@ export function straightLineYear(input: StraightLineYearInput): DepreciationYear
 
 /** 旧定額法の償却率（耐用年数省令 別表第七。耐用年数2年〜100年、1/1000 が単位）。 */
 const OLD_STRAIGHT_LINE_RATES = [
-  500, 333, 250, 200, 166, 142, 125, 111, 100, 90, 83, 76, 71, 66, 62, 58, 55, 52, 50, 48, 46, 44, 42, 40, 39, 37, 36, 35, 34, 33, 32, 31, 30, 29, 28,
-  27, 27, 26, 25, 25, 24, 24, 23, 23, 22, 22, 21, 21, 20, 20, 20, 19, 19, 19, 18, 18, 18, 17, 17, 17, 17, 16, 16, 16, 16, 15, 15, 15, 15, 14, 14, 14,
-  14, 14, 14, 13, 13, 13, 13, 13, 13, 12, 12, 12, 12, 12, 12, 12, 12, 11, 11, 11, 11, 11, 11, 11, 11, 11, 10,
+  500, 333, 250, 200, 166, 142, 125, 111, 100, 90, 83, 76, 71, 66, 62, 58, 55, 52, 50, 48, 46, 44,
+  42, 40, 39, 37, 36, 35, 34, 33, 32, 31, 30, 29, 28, 27, 27, 26, 25, 25, 24, 24, 23, 23, 22, 22,
+  21, 21, 20, 20, 20, 19, 19, 19, 18, 18, 18, 17, 17, 17, 17, 16, 16, 16, 16, 15, 15, 15, 15, 14,
+  14, 14, 14, 14, 14, 13, 13, 13, 13, 13, 13, 12, 12, 12, 12, 12, 12, 12, 12, 11, 11, 11, 11, 11,
+  11, 11, 11, 11, 10,
 ]
 
 export function oldStraightLineRate(usefulLife: number): number {
   const rate = OLD_STRAIGHT_LINE_RATES[usefulLife - 2]
-  if (rate === undefined) throw new RangeError(`旧定額法の償却率の表に無い耐用年数です（got ${usefulLife}）`)
+  if (rate === undefined)
+    throw new RangeError(`旧定額法の償却率の表に無い耐用年数です（got ${usefulLife}）`)
   return rate / 1000
 }
 
 /** 旧定額法で償却できるのは取得価額の95%（切上げ）まで。残りの5%は、翌年から5年で均等に償却する。 */
-export const oldResidual = (acquisitionCost: Yen): Yen => applyRate(acquisitionCost, 5, 100, 'floor')
+export const oldResidual = (acquisitionCost: Yen): Yen =>
+  applyRate(acquisitionCost, 5, 100, 'floor')
 
 /** 旧定額法・1年分（平成19年3月31日以前に取得した資産。depreciation-spec §2.6）。 */
-export function oldStraightLineYear({ acquisitionCost, rate, openingBookValue, businessUseRatio, monthsInService }: StraightLineYearInput & { monthsInService: number }): DepreciationYear {
+export function oldStraightLineYear({
+  acquisitionCost,
+  rate,
+  openingBookValue,
+  businessUseRatio,
+  monthsInService,
+}: StraightLineYearInput & { monthsInService: number }): DepreciationYear {
   const residual = oldResidual(acquisitionCost)
   if (openingBookValue <= residual) {
-    return splitYear(openingBookValue, Math.min(Math.ceil(((residual - 1) * monthsInService) / 60), openingBookValue - 1), businessUseRatio)
+    return splitYear(
+      openingBookValue,
+      Math.min(Math.ceil(((residual - 1) * monthsInService) / 60), openingBookValue - 1),
+      businessUseRatio,
+    )
   }
   const { num, den } = rateFraction(rate)
   const full = applyRate(acquisitionCost, 9 * num * monthsInService, 10 * den * 12, 'ceil')
@@ -111,10 +127,19 @@ export function oldStraightLineYear({ acquisitionCost, rate, openingBookValue, b
  * 償却費を事業分と家事分に分ける。家事按分（§6）と同じく、家事分を円未満切捨てにして残りを経費にする。
  * 整数 (100 − 事業%)/100 で計算し、桁落ちを避ける（1 − 0.8 = 0.199… の1円ズレ）。
  */
-export function splitYear(opening: Yen, depreciation: number, businessUseRatio: number): DepreciationYear {
+export function splitYear(
+  opening: Yen,
+  depreciation: number,
+  businessUseRatio: number,
+): DepreciationYear {
   const depreciationAmount = yen(depreciation)
   const householdAmount = applyRate(depreciationAmount, 100 - businessUseRatio, 100, 'floor')
-  return { depreciationAmount, householdAmount, businessAmount: yen(depreciationAmount - householdAmount), closingBookValue: yen(opening - depreciationAmount) }
+  return {
+    depreciationAmount,
+    householdAmount,
+    businessAmount: yen(depreciationAmount - householdAmount),
+    closingBookValue: yen(opening - depreciationAmount),
+  }
 }
 
 /**
@@ -229,7 +254,8 @@ export interface DecliningBalanceYear extends DepreciationYear {
 
 /** 定率法・1年分の償却を計算する（改定取得価額への切替判定を含む）。 */
 export function decliningBalanceYear(input: DecliningBalanceYearInput): DecliningBalanceYear {
-  const { acquisitionCost, rate, revisedRate, guaranteeRate, openingBookValue, businessUseRatio } = input
+  const { acquisitionCost, rate, revisedRate, guaranteeRate, openingBookValue, businessUseRatio } =
+    input
   const months = input.monthsInService ?? 12
   if (months < 1 || months > 12) {
     throw new RangeError(`monthsInService は 1..12（got ${months}）`)
@@ -239,7 +265,8 @@ export function decliningBalanceYear(input: DecliningBalanceYearInput): Declinin
   }
 
   // 率は整数分数に直して計算し、端数は切り上げる（§9）。
-  const portion = (base: Yen, r: { num: number; den: number }): number => applyRate(base, r.num * months, r.den * 12, 'ceil')
+  const portion = (base: Yen, r: { num: number; den: number }): number =>
+    applyRate(base, r.num * months, r.den * 12, 'ceil')
   const rateFrac = rateFraction(rate)
   const revisedFrac = rateFraction(revisedRate ?? 0)
 
@@ -271,7 +298,10 @@ export function decliningBalanceYear(input: DecliningBalanceYearInput): Declinin
 
   // 備忘1円を割らないよう上限（最終年は openingBookValue−1 まで。§2.3）。
   const maxDeductible = Math.max(0, openingBookValue - 1)
-  return { ...splitYear(openingBookValue, Math.min(limit, maxDeductible), businessUseRatio), revisedBase }
+  return {
+    ...splitYear(openingBookValue, Math.min(limit, maxDeductible), businessUseRatio),
+    revisedBase,
+  }
 }
 
 /**
@@ -308,7 +338,11 @@ export function usedAssetUsefulLife(legalUsefulLifeYears: number, elapsedMonths:
  * 税法規約なので PDF 描画層ではなくここ（core）に置く。未知の方法は定額系に倒す
  * （台帳表示のみ対応の方法が増えても様式が空欄にならないための安全側）。
  */
-export function depreciationBasis(method: string, acquisitionCost: Yen, openingBookValue: Yen): Yen {
+export function depreciationBasis(
+  method: string,
+  acquisitionCost: Yen,
+  openingBookValue: Yen,
+): Yen {
   switch (method) {
     case 'declining_balance':
     case 'old_declining_balance':
@@ -324,7 +358,11 @@ const yearOf = (iso: string): number => Number(iso.slice(0, 4))
 const monthOf = (iso: string): number => Number(iso.slice(5, 7))
 
 /** 対象年のうち償却した月数（供用開始月・除却月を含めて数える）。 */
-export function depreciationMonthsInYear(serviceStart: string | null, disposedDate: string | null, year: number): number {
+export function depreciationMonthsInYear(
+  serviceStart: string | null,
+  disposedDate: string | null,
+  year: number,
+): number {
   const from = serviceStart != null && yearOf(serviceStart) === year ? monthOf(serviceStart) : 1
   const to = disposedDate != null && yearOf(disposedDate) === year ? monthOf(disposedDate) : 12
   return Math.max(1, to - from + 1)
@@ -372,7 +410,8 @@ export interface DepreciationFormColumns {
  * ロ＝改定取得価額・ハ＝改定償却率、旧定額法で95%まで償却した翌年からはロ＝取得価額の5%）。
  */
 export function depreciationFormColumns(input: DepreciationFormInput): DepreciationFormColumns {
-  const { method, acquisitionCost, openingBookValue, rates, serviceStart, disposedDate, year } = input
+  const { method, acquisitionCost, openingBookValue, rates, serviceStart, disposedDate, year } =
+    input
   const months = depreciationMonthsInYear(serviceStart, disposedDate, year)
   const plain: DepreciationFormColumns = {
     basis: depreciationBasis(method, acquisitionCost, openingBookValue),
@@ -382,15 +421,20 @@ export function depreciationFormColumns(input: DepreciationFormInput): Depreciat
     stage: null,
   }
   if (method === 'lump_sum') return { ...plain, rateText: '1/3', months: null }
-  if (method === 'minor_special' || method === 'voluntary') return { ...plain, rateText: '', months: null }
+  if (method === 'minor_special' || method === 'voluntary')
+    return { ...plain, rateText: '', months: null }
   if (method === 'equal') return { ...plain, rateText: '' }
   if (method === 'old_straight_line' && openingBookValue <= oldResidual(acquisitionCost)) {
     return { ...plain, basis: oldResidual(acquisitionCost), rateText: '', stage: '均等償却' }
   }
-  if (method !== 'declining_balance' || rates?.guaranteeRate == null || rates.revisedRate == null) return plain
+  if (method !== 'declining_balance' || rates?.guaranteeRate == null || rates.revisedRate == null)
+    return plain
 
   const g = rateFraction(rates.guaranteeRate)
-  const withGuarantee = { ...plain, guaranteeAmount: applyRate(acquisitionCost, g.num, g.den, 'ceil') }
+  const withGuarantee = {
+    ...plain,
+    guaranteeAmount: applyRate(acquisitionCost, g.num, g.den, 'ceil'),
+  }
   if (serviceStart == null) return withGuarantee
 
   // 改定取得価額は「初めて償却保証額を下回った年の期首残高」なので、供用初年からたどって求める。
@@ -411,5 +455,10 @@ export function depreciationFormColumns(input: DepreciationFormInput): Depreciat
     opening = r.closingBookValue
   }
   if (revisedBase == null) return withGuarantee
-  return { ...withGuarantee, basis: revisedBase, rateText: rates.revisedRate.toFixed(3), stage: '改定償却' }
+  return {
+    ...withGuarantee,
+    basis: revisedBase,
+    rateText: rates.revisedRate.toFixed(3),
+    stage: '改定償却',
+  }
 }

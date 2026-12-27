@@ -1,4 +1,9 @@
-import type { RawListFilter, RawState, RawTransactionListResponse, RawTransactionView } from '@kanean/shared'
+import type {
+  RawListFilter,
+  RawState,
+  RawTransactionListResponse,
+  RawTransactionView,
+} from '@kanean/shared'
 export type { RawTransactionView }
 import { and, desc, eq, gt, gte, lt, lte, or, sql, type SQL } from 'drizzle-orm'
 import type { DataDb } from '../db/router.js'
@@ -33,27 +38,46 @@ export interface RawListOptions extends RawListFilter {
 
 /** 明細がどこまで記帳されたか。 */
 const stateOf = (r: { status: string; entryStatus: string | null }): RawState =>
-  r.status === 'journalized' ? (r.entryStatus === 'confirmed' ? 'confirmed' : 'draft') : (r.status as 'pending' | 'ignored')
+  r.status === 'journalized'
+    ? r.entryStatus === 'confirmed'
+      ? 'confirmed'
+      : 'draft'
+    : (r.status as 'pending' | 'ignored')
 
 function statusCondition(status: RawListFilter['status']): SQL | undefined {
   if (!status) return undefined
-  if (status === 'draft' || status === 'confirmed') return and(eq(rawTransactions.status, 'journalized'), eq(journalEntries.status, status))
+  if (status === 'draft' || status === 'confirmed')
+    return and(eq(rawTransactions.status, 'journalized'), eq(journalEntries.status, status))
   return eq(rawTransactions.status, status)
 }
 
 function textCondition(q: string): SQL {
   const amount = /^[\d,]+$/.test(q) ? Number(q.replaceAll(',', '')) : null
-  return or(containsText(rawTransactions.description, q), amount === null ? undefined : eq(rawTransactions.amount, amount))!
+  return or(
+    containsText(rawTransactions.description, q),
+    amount === null ? undefined : eq(rawTransactions.amount, amount),
+  )!
 }
 
 /** 取込明細の一覧。新しい順。件数と金額は、ページに分ける前の絞り込み全体の値。 */
-export function listRawTransactions(db: DataDb, opts: RawListOptions = {}): RawTransactionListResponse {
+export function listRawTransactions(
+  db: DataDb,
+  opts: RawListOptions = {},
+): RawTransactionListResponse {
   const { status, years = 'open', limit = LIST_LIMIT, offset = 0 } = opts
   // 年スコープは年度の日付範囲で決める（raw_transactions に fiscal_year_id は持たない）。
   // 会計年度が無ければ絞らない（万一残っていたときに見えなくなる方が悪い）。
-  const period: FiscalPeriod | undefined = years === 'all' ? undefined : (opts.period ?? getOpenFiscalYear(db))
-  const inYear = period && and(gte(rawTransactions.txnDate, period.startDate), lte(rawTransactions.txnDate, period.endDate))
-  const outOfYear = period && or(lt(rawTransactions.txnDate, period.startDate), gt(rawTransactions.txnDate, period.endDate))
+  const period: FiscalPeriod | undefined =
+    years === 'all' ? undefined : (opts.period ?? getOpenFiscalYear(db))
+  const inYear =
+    period &&
+    and(
+      gte(rawTransactions.txnDate, period.startDate),
+      lte(rawTransactions.txnDate, period.endDate),
+    )
+  const outOfYear =
+    period &&
+    or(lt(rawTransactions.txnDate, period.startDate), gt(rawTransactions.txnDate, period.endDate))
   const common = and(
     opts.accountRef ? eq(rawTransactions.accountRef, opts.accountRef) : undefined,
     opts.q?.trim() ? textCondition(opts.q.trim()) : undefined,
@@ -85,7 +109,9 @@ export function listRawTransactions(db: DataDb, opts: RawListOptions = {}): RawT
     total += g.count
     amounts[g.direction as 'in' | 'out'] += g.amount
   }
-  const outOfYearTotal = outOfYear ? groups(and(common, statusCondition(status), outOfYear)).reduce((n, g) => n + g.count, 0) : 0
+  const outOfYearTotal = outOfYear
+    ? groups(and(common, statusCondition(status), outOfYear)).reduce((n, g) => n + g.count, 0)
+    : 0
 
   const rows = db
     .select({
@@ -112,12 +138,24 @@ export function listRawTransactions(db: DataDb, opts: RawListOptions = {}): RawT
     .limit(limit)
     .offset(offset)
     .all()
-  const counterOf = resolveCounters(db, rows.flatMap((r) => r.journalEntryId ?? []))
+  const counterOf = resolveCounters(
+    db,
+    rows.flatMap((r) => r.journalEntryId ?? []),
+  )
   return {
     rawTransactions: rows.map(({ settlementRawId, ...r }): RawTransactionView => {
       const direction = r.direction as 'in' | 'out'
-      const counter = r.journalEntryId === null ? null : counterOf(r.journalEntryId, direction === 'in' ? 'debit' : 'credit')
-      return { ...r, direction, counterAccount: counter?.account ?? null, counterSubAccount: counter?.sub ?? null, transfer: settlementRawId !== null }
+      const counter =
+        r.journalEntryId === null
+          ? null
+          : counterOf(r.journalEntryId, direction === 'in' ? 'debit' : 'credit')
+      return {
+        ...r,
+        direction,
+        counterAccount: counter?.account ?? null,
+        counterSubAccount: counter?.sub ?? null,
+        transfer: settlementRawId !== null,
+      }
     }),
     total,
     totalIn: amounts.in,
@@ -140,13 +178,21 @@ export function ignoreRawTransaction(db: DataDb, rawId: number, note?: string | 
   if (raw.status === 'ignored') return
   // 名寄せ済み（口座間振替）の明細は単独で除外できない。片側だけ ignored 化すると相手側の settlement_raw_id が
   // 宙吊りになり整合が崩れる（二重計上の再発・片側の会計消失）。先に名寄せ（振替）を解除させる。
-  if (raw.settlementRawId != null) throw new Error('口座間の振替にまとめた明細です。先に振替をやめて2件に戻してください')
+  if (raw.settlementRawId != null)
+    throw new Error('口座間の振替にまとめた明細です。先に振替をやめて2件に戻してください')
   const { journalEntryId } = raw
-  const entry = journalEntryId === null ? undefined : db.select().from(journalEntries).where(eq(journalEntries.id, journalEntryId)).all()[0]
-  if (entry?.status === 'confirmed') throw new Error('確定した仕訳がある明細です。先に仕訳の確定を取り消してください')
+  const entry =
+    journalEntryId === null
+      ? undefined
+      : db.select().from(journalEntries).where(eq(journalEntries.id, journalEntryId)).all()[0]
+  if (entry?.status === 'confirmed')
+    throw new Error('確定した仕訳がある明細です。先に仕訳の確定を取り消してください')
   db.transaction((tx) => {
     if (entry) deleteEntry(db, entry.id, note ?? '取り込んだ明細を、帳簿に載せないことにしたため')
-    tx.update(rawTransactions).set({ status: 'ignored', journalEntryId: null }).where(eq(rawTransactions.id, rawId)).run()
+    tx.update(rawTransactions)
+      .set({ status: 'ignored', journalEntryId: null })
+      .where(eq(rawTransactions.id, rawId))
+      .run()
   })
 }
 
@@ -154,7 +200,8 @@ export function ignoreRawTransaction(db: DataDb, rawId: number, note?: string | 
 export function restoreRawTransaction(db: DataDb, rawId: number): void {
   const raw = db.select().from(rawTransactions).where(eq(rawTransactions.id, rawId)).all()[0]
   if (!raw) throw new Error(`取込明細 ${rawId} が見つかりません`)
-  if (raw.status === 'journalized') throw new Error('仕訳のある明細です（仕訳に戻せるのは、除外した明細と仕訳の無い明細だけです）')
+  if (raw.status === 'journalized')
+    throw new Error('仕訳のある明細です（仕訳に戻せるのは、除外した明細と仕訳の無い明細だけです）')
   // 会計期間ゲート（[[journal]]）を書込みの前に当てる。繰越を跨いで残った過年度の明細を復帰すると、
   // 自分の会計年度の範囲外に立つ仕訳ができる。仕訳化側にも同じゲートがある（下の catch は二重の壁）。
   requireOpenYearOn(db, raw.txnDate, '取込明細の日付')

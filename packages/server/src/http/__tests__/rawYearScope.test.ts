@@ -6,7 +6,14 @@ import { eq } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { DbRouter, type DataDb } from '../../db/router.js'
 import { seedDataPlane } from '../../db/data/seed.js'
-import { fiscalYears, accounts, subAccounts, importBatches, rawTransactions, journalEntries } from '../../db/data/schema.js'
+import {
+  fiscalYears,
+  accounts,
+  subAccounts,
+  importBatches,
+  rawTransactions,
+  journalEntries,
+} from '../../db/data/schema.js'
 import { apiRoutes } from '../api.js'
 import { apiErrorHandler } from '../errors.js'
 import type { BookVariables } from '../../books/middleware.js'
@@ -34,13 +41,33 @@ function setup(): { app: Hono<{ Variables: BookVariables }>; db: DataDb; batchId
   const router = new DbRouter()
   const db = router.bookDb(USER)
   seedDataPlane(db)
-  db.insert(fiscalYears).values({ startDate: '2026-01-01', endDate: '2026-12-31', status: 'open', createdAt: '2026-01-01T00:00:00Z' }).run()
+  db.insert(fiscalYears)
+    .values({
+      startDate: '2026-01-01',
+      endDate: '2026-12-31',
+      status: 'open',
+      createdAt: '2026-01-01T00:00:00Z',
+    })
+    .run()
   db.insert(subAccounts)
-    .values({ accountId: accId(db, '普通預金'), name: 'UFJ普通', linkedAccountRef: 'ufj-1', isActive: true, sortOrder: 0, createdAt: 'x', updatedAt: 'x' })
+    .values({
+      accountId: accId(db, '普通預金'),
+      name: 'UFJ普通',
+      linkedAccountRef: 'ufj-1',
+      isActive: true,
+      sortOrder: 0,
+      createdAt: 'x',
+      updatedAt: 'x',
+    })
     .run()
   const batchId = db
     .insert(importBatches)
-    .values({ sourceType: 'bank_ufj', accountRef: 'ufj-1', status: 'done', importedAt: '2026-06-01T00:00:00Z' })
+    .values({
+      sourceType: 'bank_ufj',
+      accountRef: 'ufj-1',
+      status: 'done',
+      importedAt: '2026-06-01T00:00:00Z',
+    })
     .returning()
     .all()[0].id
   const app = new Hono<{ Variables: BookVariables }>()
@@ -54,18 +81,43 @@ function setup(): { app: Hono<{ Variables: BookVariables }>; db: DataDb; batchId
   return { app, db, batchId }
 }
 
-function addRaw(db: DataDb, batchId: number, txnDate: string, status: string, amount: number): number {
+function addRaw(
+  db: DataDb,
+  batchId: number,
+  txnDate: string,
+  status: string,
+  amount: number,
+): number {
   return db
     .insert(rawTransactions)
-    .values({ batchId, txnDate, amount, direction: 'out', description: `x${amount}`, dedupHash: `h${amount}`, accountRef: 'ufj-1', status })
+    .values({
+      batchId,
+      txnDate,
+      amount,
+      direction: 'out',
+      description: `x${amount}`,
+      dedupHash: `h${amount}`,
+      accountRef: 'ufj-1',
+      status,
+    })
     .returning()
     .all()[0].id
 }
 
 /** 2026 を closed にして 2027 を open にする（繰越後の状態）。 */
 function rollTo2027(db: DataDb): void {
-  db.update(fiscalYears).set({ status: 'closed' }).where(eq(fiscalYears.startDate, '2026-01-01')).run()
-  db.insert(fiscalYears).values({ startDate: '2027-01-01', endDate: '2027-12-31', status: 'open', createdAt: '2027-01-01T00:00:00Z' }).run()
+  db.update(fiscalYears)
+    .set({ status: 'closed' })
+    .where(eq(fiscalYears.startDate, '2026-01-01'))
+    .run()
+  db.insert(fiscalYears)
+    .values({
+      startDate: '2027-01-01',
+      endDate: '2027-12-31',
+      status: 'open',
+      createdAt: '2027-01-01T00:00:00Z',
+    })
+    .run()
 }
 
 describe('GET /raw-transactions — 年スコープ', () => {
@@ -78,7 +130,12 @@ describe('GET /raw-transactions — 年スコープ', () => {
 
     const res = await app.request('/raw-transactions')
     expect(res.status).toBe(200)
-    const body = (await res.json()) as { rawTransactions: { amount: number }[]; total: number; truncated: boolean; outOfYearTotal: number }
+    const body = (await res.json()) as {
+      rawTransactions: { amount: number }[]
+      total: number
+      truncated: boolean
+      outOfYearTotal: number
+    }
     expect(body.rawTransactions.map((r) => r.amount)).toEqual([3000])
     expect(body.total).toBe(1)
     expect(body.truncated).toBe(false)
@@ -91,7 +148,11 @@ describe('GET /raw-transactions — 年スコープ', () => {
     rollTo2027(db)
     addRaw(db, batchId, '2027-03-01', 'pending', 3000)
 
-    const body = (await (await app.request('/raw-transactions?years=all')).json()) as { rawTransactions: unknown[]; total: number; outOfYearTotal: number }
+    const body = (await (await app.request('/raw-transactions?years=all')).json()) as {
+      rawTransactions: unknown[]
+      total: number
+      outOfYearTotal: number
+    }
     expect(body.rawTransactions).toHaveLength(2)
     expect(body.total).toBe(2)
     expect(body.outOfYearTotal).toBe(0)
@@ -102,7 +163,10 @@ describe('GET /raw-transactions — 年スコープ', () => {
     addRaw(db, batchId, '2026-05-01', 'pending', 1000)
     rollTo2027(db)
 
-    const body = (await (await app.request('/raw-transactions?years=past')).json()) as { total: number; outOfYearTotal: number }
+    const body = (await (await app.request('/raw-transactions?years=past')).json()) as {
+      total: number
+      outOfYearTotal: number
+    }
     expect(body.total).toBe(0)
     expect(body.outOfYearTotal).toBe(1)
   })
@@ -112,7 +176,10 @@ describe('GET /raw-transactions — 年スコープ', () => {
     addRaw(db, batchId, '2026-05-01', 'pending', 1000)
     addRaw(db, batchId, '2026-06-01', 'ignored', 2000)
 
-    const body = (await (await app.request('/raw-transactions?status=ignored')).json()) as { rawTransactions: { amount: number }[]; total: number }
+    const body = (await (await app.request('/raw-transactions?status=ignored')).json()) as {
+      rawTransactions: { amount: number }[]
+      total: number
+    }
     expect(body.rawTransactions.map((r) => r.amount)).toEqual([2000])
     expect(body.total).toBe(1)
   })
@@ -126,8 +193,12 @@ describe('POST /raw-transactions/:id/restore — 会計期間ゲート', () => {
 
     const res = await app.request(`/raw-transactions/${rawId}/restore`, { method: 'POST' })
     expect(res.status).toBe(400)
-    expect((await res.json()) as { error: string }).toMatchObject({ error: expect.stringContaining('締めた2026年度の日付です') })
-    expect(db.select().from(rawTransactions).where(eq(rawTransactions.id, rawId)).all()[0].status).toBe('ignored')
+    expect((await res.json()) as { error: string }).toMatchObject({
+      error: expect.stringContaining('締めた2026年度の日付です'),
+    })
+    expect(
+      db.select().from(rawTransactions).where(eq(rawTransactions.id, rawId)).all()[0].status,
+    ).toBe('ignored')
     expect(db.select().from(journalEntries).all()).toHaveLength(0)
   })
 
@@ -137,7 +208,9 @@ describe('POST /raw-transactions/:id/restore — 会計期間ゲート', () => {
 
     const res = await app.request(`/raw-transactions/${rawId}/restore`, { method: 'POST' })
     expect(res.status).toBe(200)
-    expect(db.select().from(rawTransactions).where(eq(rawTransactions.id, rawId)).all()[0].status).toBe('journalized')
+    expect(
+      db.select().from(rawTransactions).where(eq(rawTransactions.id, rawId)).all()[0].status,
+    ).toBe('journalized')
   })
 })
 

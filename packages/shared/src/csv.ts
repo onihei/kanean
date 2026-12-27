@@ -22,8 +22,13 @@ export function toCsv(rows: ReadonlyArray<ReadonlyArray<CsvValue>>): string {
 
 /** 区切りの文字。金額の「1,000」がカンマを含むので、タブを先に見る。 */
 function delimiterOf(text: string): string {
-  const lines = text.slice(0, 20_000).split(/\r\n|\r|\n/).filter((l) => l.trim() !== '').slice(0, 20)
-  const most = (delimiter: string) => lines.filter((l) => l.includes(delimiter)).length > lines.length / 2
+  const lines = text
+    .slice(0, 20_000)
+    .split(/\r\n|\r|\n/)
+    .filter((l) => l.trim() !== '')
+    .slice(0, 20)
+  const most = (delimiter: string) =>
+    lines.filter((l) => l.includes(delimiter)).length > lines.length / 2
   return ['\t', ',', ';'].find(most) ?? ','
 }
 

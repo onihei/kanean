@@ -15,7 +15,11 @@ export function StatementItemSelect({
   onChange: (id: number | null) => void
 } & Omit<React.ComponentProps<'select'>, 'value' | 'onChange'>) {
   return (
-    <select {...rest} value={value ?? ''} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}>
+    <select
+      {...rest}
+      value={value ?? ''}
+      onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}
+    >
       {orBlank && <option value="">経費の空欄の行に、この名前で載せる</option>}
       {[...Map.groupBy(items, (i) => i.category)].map(([category, group]) => (
         <optgroup key={category} label={category}>

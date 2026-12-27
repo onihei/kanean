@@ -3,14 +3,35 @@ import { inFoodRateCut, type DocumentTotals } from '@kanean/shared'
 import { api, type DocumentCheck, type DocumentInput, type DocumentPrefill } from '../../api.js'
 import { useAutosave } from '../../lib/autosave.js'
 import { slashDate } from '../../lib/date.js'
-import { DATE_NAMES, DOCUMENT_LABELS, isBlank, lineAmount, moveLine, newLine, toDraft, toInput, withIssueDate, withSaleDate, withSuggestion, type DocumentDraft, type DraftLine } from '../../lib/documents.js'
+import {
+  DATE_NAMES,
+  DOCUMENT_LABELS,
+  isBlank,
+  lineAmount,
+  moveLine,
+  newLine,
+  toDraft,
+  toInput,
+  withIssueDate,
+  withSaleDate,
+  withSuggestion,
+  type DocumentDraft,
+  type DraftLine,
+} from '../../lib/documents.js'
 import { yenText } from '../../lib/format.js'
 import { matcher, searchTarget } from '../../lib/kana.js'
 import { useCounterpartyOptions, useMasters } from '../../lib/masters.js'
 import { useQuery } from '../../lib/query.js'
 import { formatHash, navigate } from '../../nav/route.js'
 import { Icon } from '../../ui/Icon.js'
-import { Combo, DateInput, DecimalInput, isPlainEnter, MoneyInput, SuggestInput } from '../../ui/inputs.js'
+import {
+  Combo,
+  DateInput,
+  DecimalInput,
+  isPlainEnter,
+  MoneyInput,
+  SuggestInput,
+} from '../../ui/inputs.js'
 import { Callout, Field, Page } from '../../ui/layout.js'
 import { attempt, Menu, toast } from '../../ui/overlay.js'
 import { CounterpartyDialog } from '../CounterpartyDialog.js'
@@ -66,7 +87,10 @@ export function DocumentEditor({
     null,
     async () => {
       const input = toInput(current.current)
-      const [check, bytes] = await Promise.all([api.checkDocument(savedId.current, input), api.previewDocument(input)])
+      const [check, bytes] = await Promise.all([
+        api.checkDocument(savedId.current, input),
+        api.previewDocument(input),
+      ])
       return { check, bytes }
     },
     true,
@@ -84,17 +108,26 @@ export function DocumentEditor({
   const issue = async () => {
     setBusy(true)
     autosave.queue(toInput(current.current))
-    const ok = (await autosave.flush()) && (await attempt(() => api.issueDocument(savedId.current!)))
+    const ok =
+      (await autosave.flush()) && (await attempt(() => api.issueDocument(savedId.current!)))
     setBusy(false)
     const issued = savedId.current
-    if (ok && issued) toast(`${label}${draft.docNo ? ` ${draft.docNo} ` : ''}を発行しました`, { label: '元に戻す', onSelect: () => void attempt(() => api.reopenDocument(issued), '下書きに戻しました') })
+    if (ok && issued)
+      toast(`${label}${draft.docNo ? ` ${draft.docNo} ` : ''}を発行しました`, {
+        label: '元に戻す',
+        onSelect: () => void attempt(() => api.reopenDocument(issued), '下書きに戻しました'),
+      })
   }
   const remove = async () => {
     await autosave.flush()
     const removed = savedId.current
     if (removed !== null && !(await attempt(() => api.voidDocument(removed)))) return
     navigate({ tab: 'invoices', documentType: docType })
-    if (removed !== null) toast('下書きを削除しました', { label: '元に戻す', onSelect: () => void attempt(() => api.restoreDocument(removed)) })
+    if (removed !== null)
+      toast('下書きを削除しました', {
+        label: '元に戻す',
+        onSelect: () => void attempt(() => api.restoreDocument(removed)),
+      })
   }
 
   // 白紙のうちに取引先を選ぶと、その取引先に出した前回の書類を写す。
@@ -104,7 +137,13 @@ export function DocumentEditor({
     change((d) => ({ ...d, counterpartyId, honorific: chosen?.honorific ?? d.honorific }))
     if (counterpartyId === null || !blank) return
     const { document, copiedFrom: from } = await api.prefillDocument(docType, { counterpartyId })
-    change((d) => (d.counterpartyId !== counterpartyId || !isBlank(d) ? d : from ? { ...toDraft(document), convertedFromId: d.convertedFromId } : { ...d, dueDate: document.dueDate, honorific: document.honorific }))
+    change((d) =>
+      d.counterpartyId !== counterpartyId || !isBlank(d)
+        ? d
+        : from
+          ? { ...toDraft(document), convertedFromId: d.convertedFromId }
+          : { ...d, dueDate: document.dueDate, honorific: document.honorific },
+    )
     setCopied(from)
   }
 
@@ -114,7 +153,8 @@ export function DocumentEditor({
     const { docNo } = current.current
     if (!docNo || !date) return
     const next = await api.documentNumber(docType, docNo, date).catch(() => docNo)
-    if (next !== docNo && current.current.issueDate === date && current.current.docNo === docNo) patch({ docNo: next })
+    if (next !== docNo && current.current.issueDate === date && current.current.docNo === docNo)
+      patch({ docNo: next })
   }
 
   const problems = check?.problems ?? []
@@ -128,21 +168,55 @@ export function DocumentEditor({
           </>
         }
         lead={
-          !check ? '\u00a0' : problems.length === 0 ? (
-            docType === 'invoice' ? '発行すると、売上と売掛金を計上し、PDF の控えを残します。' : '発行すると、PDF の控えを残します。'
+          !check ? (
+            '\u00a0'
+          ) : problems.length === 0 ? (
+            docType === 'invoice' ? (
+              '発行すると、売上と売掛金を計上し、PDF の控えを残します。'
+            ) : (
+              '発行すると、PDF の控えを残します。'
+            )
           ) : (
             <span className="ellipsis todo-line" title={problems.map((p) => p.text).join('\n')}>
               発行まで、あと{problems.length}つ: {problems.map((p) => p.text).join('／')}
-              {problems.some((p) => p.settings) && <a href={formatHash({ tab: 'settings', settingsSection: 'business' })}>設定を開く</a>}
+              {problems.some((p) => p.settings) && (
+                <a href={formatHash({ tab: 'settings', settingsSection: 'business' })}>
+                  設定を開く
+                </a>
+              )}
             </span>
           )
         }
         actions={
           <>
-            {autosave.status.kind === 'saved' && savedId.current !== null && <span className="muted small">自動で保存しています</span>}
-            {autosave.status.kind === 'failed' && <span className="error-text small">保存できませんでした（{autosave.status.message}）</span>}
-            <Menu className="btn btn-icon" label="この書類の操作" align="right" button={<Icon name="more" />} items={[{ label: '下書きを削除', icon: 'trash', danger: true, onSelect: () => void remove() }]} />
-            <button type="button" className="btn btn-primary" disabled={busy || problems.length > 0 || !check} onClick={() => void issue()}>
+            {autosave.status.kind === 'saved' && savedId.current !== null && (
+              <span className="muted small">自動で保存しています</span>
+            )}
+            {autosave.status.kind === 'failed' && (
+              <span className="error-text small">
+                保存できませんでした（{autosave.status.message}）
+              </span>
+            )}
+            <Menu
+              className="btn btn-icon"
+              label="この書類の操作"
+              align="right"
+              button={<Icon name="more" />}
+              items={[
+                {
+                  label: '下書きを削除',
+                  icon: 'trash',
+                  danger: true,
+                  onSelect: () => void remove(),
+                },
+              ]}
+            />
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={busy || problems.length > 0 || !check}
+              onClick={() => void issue()}
+            >
               発行する
             </button>
           </>
@@ -155,16 +229,33 @@ export function DocumentEditor({
             onBlur={() => void autosave.flush()}
             onKeyDown={(e) => {
               const el = e.target as HTMLElement
-              if (!isPlainEnter(e) || e.defaultPrevented || el.tagName === 'BUTTON' || el.tagName === 'TEXTAREA') return
+              if (
+                !isPlainEnter(e) ||
+                e.defaultPrevented ||
+                el.tagName === 'BUTTON' ||
+                el.tagName === 'TEXTAREA'
+              )
+                return
               e.preventDefault()
               focusNext(el)
             }}
           >
-            <Recipient draft={draft} onChoose={(counterpartyId) => void choose(counterpartyId)} onChange={change} onDialog={setCustomer} />
+            <Recipient
+              draft={draft}
+              onChoose={(counterpartyId) => void choose(counterpartyId)}
+              onChange={change}
+              onDialog={setCustomer}
+            />
             <section>
               <div className="subject">
-                <Field label={docType === 'receipt' ? '但し書き' : '件名'} hint={docType === 'receipt' ? '「として」は自動で付きます' : undefined}>
-                  <input value={draft.subject ?? ''} onChange={(e) => patch({ subject: e.target.value })} />
+                <Field
+                  label={docType === 'receipt' ? '但し書き' : '件名'}
+                  hint={docType === 'receipt' ? '「として」は自動で付きます' : undefined}
+                >
+                  <input
+                    value={draft.subject ?? ''}
+                    onChange={(e) => patch({ subject: e.target.value })}
+                  />
                 </Field>
                 {copied && (
                   <p className="small muted copied">
@@ -188,11 +279,20 @@ export function DocumentEditor({
             <section>
               {docType === 'invoice' && (
                 <Field label="振込先">
-                  <textarea rows={2} value={draft.paymentInfo ?? ''} placeholder="○○銀行 ○○支店 普通 1234567" onChange={(e) => patch({ paymentInfo: e.target.value })} />
+                  <textarea
+                    rows={2}
+                    value={draft.paymentInfo ?? ''}
+                    placeholder="○○銀行 ○○支店 普通 1234567"
+                    onChange={(e) => patch({ paymentInfo: e.target.value })}
+                  />
                 </Field>
               )}
               <Field label="備考">
-                <textarea rows={2} value={draft.remarks ?? ''} onChange={(e) => patch({ remarks: e.target.value })} />
+                <textarea
+                  rows={2}
+                  value={draft.remarks ?? ''}
+                  onChange={(e) => patch({ remarks: e.target.value })}
+                />
               </Field>
               <Field label="メモ（書類には載りません）">
                 <input value={draft.memo ?? ''} onChange={(e) => patch({ memo: e.target.value })} />
@@ -201,11 +301,26 @@ export function DocumentEditor({
           </form>
           <div className="doc-paper">
             {check?.notes.map((n) => (
-              <Callout key={n.text} kind="warn" actions={n.settings && <a href={formatHash({ tab: 'settings', settingsSection: 'business' })}>設定を開く</a>}>
+              <Callout
+                key={n.text}
+                kind="warn"
+                actions={
+                  n.settings && (
+                    <a href={formatHash({ tab: 'settings', settingsSection: 'business' })}>
+                      設定を開く
+                    </a>
+                  )
+                }
+              >
                 {n.text}
               </Callout>
             ))}
-            <Paper slot={slot} bytes={live.data?.bytes} error={live.error} name={`${label} ${draft.docNo ?? ''}`} />
+            <Paper
+              slot={slot}
+              bytes={live.data?.bytes}
+              error={live.error}
+              name={`${label} ${draft.docNo ?? ''}`}
+            />
           </div>
         </div>
       </Page>
@@ -227,7 +342,17 @@ type Change = (update: (d: DocumentDraft) => DocumentDraft) => void
 type CustomerDialog = { id?: number; name?: string }
 
 /** 宛先。 */
-function Recipient({ draft, onChoose, onChange, onDialog }: { draft: DocumentDraft; onChoose: (counterpartyId: number | null) => void; onChange: Change; onDialog: (dialog: CustomerDialog) => void }) {
+function Recipient({
+  draft,
+  onChoose,
+  onChange,
+  onDialog,
+}: {
+  draft: DocumentDraft
+  onChoose: (counterpartyId: number | null) => void
+  onChange: Change
+  onDialog: (dialog: CustomerDialog) => void
+}) {
   const { counterparties } = useMasters()
   const options = useCounterpartyOptions()
   const customer = counterparties.find((c) => c.id === draft.counterpartyId)
@@ -249,7 +374,12 @@ function Recipient({ draft, onChoose, onChange, onDialog }: { draft: DocumentDra
           />
         </Field>
         <Field label="敬称" style={{ width: 84 }}>
-          <select ref={honorific} value={draft.honorific ?? ''} disabled={!!customer?.contactName} onChange={(e) => onChange((d) => ({ ...d, honorific: e.target.value || null }))}>
+          <select
+            ref={honorific}
+            value={draft.honorific ?? ''}
+            disabled={!!customer?.contactName}
+            onChange={(e) => onChange((d) => ({ ...d, honorific: e.target.value || null }))}
+          >
             {customer?.contactName ? (
               <option value={draft.honorific ?? ''}>様</option>
             ) : (
@@ -264,33 +394,65 @@ function Recipient({ draft, onChoose, onChange, onDialog }: { draft: DocumentDra
       </div>
       {customer ? (
         <p className="small muted row">
-          <span className="ellipsis">{[customer.zip && `〒${customer.zip}`, `${customer.prefecture ?? ''}${customer.address1 ?? ''}`, customer.address2, customer.contactName && `${customer.contactName} 様`].filter(Boolean).join(' ') || '住所は登録されていません'}</span>
-          <button type="button" className="btn-link nowrap" onClick={() => onDialog({ id: customer.id })}>
+          <span className="ellipsis">
+            {[
+              customer.zip && `〒${customer.zip}`,
+              `${customer.prefecture ?? ''}${customer.address1 ?? ''}`,
+              customer.address2,
+              customer.contactName && `${customer.contactName} 様`,
+            ]
+              .filter(Boolean)
+              .join(' ') || '住所は登録されていません'}
+          </span>
+          <button
+            type="button"
+            className="btn-link nowrap"
+            onClick={() => onDialog({ id: customer.id })}
+          >
             取引先を直す
           </button>
         </p>
       ) : (
-        <p className="small muted">取引先を選ぶと、前回の{DOCUMENT_LABELS[draft.docType]}の内容を写します</p>
+        <p className="small muted">
+          取引先を選ぶと、前回の{DOCUMENT_LABELS[draft.docType]}の内容を写します
+        </p>
       )}
     </section>
   )
 }
 
-function Dates({ draft, onChange, onIssueDate }: { draft: DocumentDraft; onChange: Change; onIssueDate: (date: string | null) => void }) {
+function Dates({
+  draft,
+  onChange,
+  onIssueDate,
+}: {
+  draft: DocumentDraft
+  onChange: Change
+  onIssueDate: (date: string | null) => void
+}) {
   const names = DATE_NAMES[draft.docType]
-  const [split, setSplit] = useState(draft.docType === 'invoice' && draft.revenueRecognitionDate !== draft.issueDate)
+  const [split, setSplit] = useState(
+    draft.docType === 'invoice' && draft.revenueRecognitionDate !== draft.issueDate,
+  )
   return (
     <>
       <div className="doc-dates">
         <Field label="番号">
-          <input value={draft.docNo ?? ''} onChange={(e) => onChange((d) => ({ ...d, docNo: e.target.value }))} />
+          <input
+            value={draft.docNo ?? ''}
+            onChange={(e) => onChange((d) => ({ ...d, docNo: e.target.value }))}
+          />
         </Field>
         <Field label={names.date}>
           <DateInput value={draft.issueDate ?? ''} onChange={(date) => onIssueDate(date || null)} />
         </Field>
         {names.due && (
           <Field label={names.due}>
-            <DateInput value={draft.dueDate ?? ''} base={draft.issueDate ?? undefined} onChange={(date) => onChange((d) => ({ ...d, dueDate: date || null }))} />
+            <DateInput
+              value={draft.dueDate ?? ''}
+              base={draft.issueDate ?? undefined}
+              onChange={(date) => onChange((d) => ({ ...d, dueDate: date || null }))}
+            />
           </Field>
         )}
       </div>
@@ -298,9 +460,15 @@ function Dates({ draft, onChange, onIssueDate }: { draft: DocumentDraft; onChang
         (split ? (
           <div className="doc-dates">
             <Field label="取引日">
-              <DateInput value={draft.revenueRecognitionDate ?? ''} base={draft.issueDate ?? undefined} onChange={(date) => onChange((d) => withSaleDate(d, date || d.issueDate || null))} />
+              <DateInput
+                value={draft.revenueRecognitionDate ?? ''}
+                base={draft.issueDate ?? undefined}
+                onChange={(date) => onChange((d) => withSaleDate(d, date || d.issueDate || null))}
+              />
             </Field>
-            <p className="small muted sale-date">納品やサービスの提供を終えた日です。売上はこの日で計上します。</p>
+            <p className="small muted sale-date">
+              納品やサービスの提供を終えた日です。売上はこの日で計上します。
+            </p>
           </div>
         ) : (
           <p className="small muted">
@@ -314,18 +482,40 @@ function Dates({ draft, onChange, onIssueDate }: { draft: DocumentDraft; onChang
   )
 }
 
-function Lines({ draft, onChange, totals }: { draft: DocumentDraft; onChange: Change; totals: DocumentTotals | undefined }) {
+function Lines({
+  draft,
+  onChange,
+  totals,
+}: {
+  draft: DocumentDraft
+  onChange: Change
+  totals: DocumentTotals | undefined
+}) {
   const list = useRef<HTMLOListElement>(null)
-  const suggestions = useQuery('documentLines', draft.counterpartyId, () => api.documentLineSuggestions(draft.counterpartyId ?? null), true)
-  const known = useMemo(() => (suggestions.data ?? []).map((s) => ({ ...s, search: searchTarget(s.description) })), [suggestions.data])
-  const find = async (text: string) => (text.trim() === '' ? known.slice(0, 5) : known.filter((s) => matcher(text)(s.search)).slice(0, 8))
+  const suggestions = useQuery(
+    'documentLines',
+    draft.counterpartyId,
+    () => api.documentLineSuggestions(draft.counterpartyId ?? null),
+    true,
+  )
+  const known = useMemo(
+    () => (suggestions.data ?? []).map((s) => ({ ...s, search: searchTarget(s.description) })),
+    [suggestions.data],
+  )
+  const find = async (text: string) =>
+    text.trim() === ''
+      ? known.slice(0, 5)
+      : known.filter((s) => matcher(text)(s.search)).slice(0, 8)
 
   const { lines } = draft
   const saleDate = draft.revenueRecognitionDate ?? draft.issueDate
   const withheld = lines.some((l) => l.withholding)
-  const setLines = (update: (lines: readonly DraftLine[]) => DraftLine[]) => onChange((d) => ({ ...d, lines: update(d.lines) }))
-  const setLine = (key: number, update: (l: DraftLine) => DraftLine) => setLines((all) => all.map((l) => (l.key === key ? update(l) : l)))
-  const focusLine = (index: number) => requestAnimationFrame(() => list.current?.children[index]?.querySelector('input')?.focus())
+  const setLines = (update: (lines: readonly DraftLine[]) => DraftLine[]) =>
+    onChange((d) => ({ ...d, lines: update(d.lines) }))
+  const setLine = (key: number, update: (l: DraftLine) => DraftLine) =>
+    setLines((all) => all.map((l) => (l.key === key ? update(l) : l)))
+  const focusLine = (index: number) =>
+    requestAnimationFrame(() => list.current?.children[index]?.querySelector('input')?.focus())
   const addAfter = (index: number, line: DraftLine) => {
     setLines((all) => [...all.slice(0, index + 1), line, ...all.slice(index + 1)])
     focusLine(index + 1)
@@ -349,12 +539,23 @@ function Lines({ draft, onChange, totals }: { draft: DocumentDraft; onChange: Ch
                   onChange={(description) => patch({ description, itemId: null })}
                   whenEmpty
                   find={find}
-                  describe={(s) => ({ key: s.description, label: s.description, hint: s.unitPrice == null ? undefined : `${yenText(s.unitPrice)}${s.unit ? ` / ${s.unit}` : ''}` })}
+                  describe={(s) => ({
+                    key: s.description,
+                    label: s.description,
+                    hint:
+                      s.unitPrice == null
+                        ? undefined
+                        : `${yenText(s.unitPrice)}${s.unit ? ` / ${s.unit}` : ''}`,
+                  })}
                   onChoose={(s) => setLine(line.key, (l) => withSuggestion(l, s, saleDate))}
                 />
                 {withheld && (
                   <label className="check small nowrap">
-                    <input type="checkbox" checked={!!line.withholding} onChange={(e) => patch({ withholding: e.target.checked })} />
+                    <input
+                      type="checkbox"
+                      checked={!!line.withholding}
+                      onChange={(e) => patch({ withholding: e.target.checked })}
+                    />
                     源泉
                   </label>
                 )}
@@ -364,16 +565,47 @@ function Lines({ draft, onChange, totals }: { draft: DocumentDraft; onChange: Ch
                   align="right"
                   button={<Icon name="more" size={14} />}
                   items={[
-                    { label: '上へ動かす', icon: 'up', disabled: i === 0, onSelect: () => setLines((all) => moveLine(all, i, -1)) },
-                    { label: '下へ動かす', icon: 'down', disabled: i === lines.length - 1, onSelect: () => setLines((all) => moveLine(all, i, 1)) },
+                    {
+                      label: '上へ動かす',
+                      icon: 'up',
+                      disabled: i === 0,
+                      onSelect: () => setLines((all) => moveLine(all, i, -1)),
+                    },
+                    {
+                      label: '下へ動かす',
+                      icon: 'down',
+                      disabled: i === lines.length - 1,
+                      onSelect: () => setLines((all) => moveLine(all, i, 1)),
+                    },
                     { label: '複製', icon: 'copy', onSelect: () => addAfter(i, newLine(line)) },
-                    { label: '削除', icon: 'trash', danger: true, separated: true, onSelect: () => setLines((all) => (all.length > 1 ? all.filter((l) => l.key !== line.key) : [fresh()])) },
+                    {
+                      label: '削除',
+                      icon: 'trash',
+                      danger: true,
+                      separated: true,
+                      onSelect: () =>
+                        setLines((all) =>
+                          all.length > 1 ? all.filter((l) => l.key !== line.key) : [fresh()],
+                        ),
+                    },
                   ]}
                 />
               </div>
               <div className="row">
-                <DecimalInput className="qty" aria-label={`${at}数量`} digits={3} value={line.quantity ?? null} onChange={(quantity) => patch({ quantity })} />
-                <input className="unit" aria-label={`${at}単位`} placeholder="単位" value={line.unit ?? ''} onChange={(e) => patch({ unit: e.target.value || null })} />
+                <DecimalInput
+                  className="qty"
+                  aria-label={`${at}数量`}
+                  digits={3}
+                  value={line.quantity ?? null}
+                  onChange={(quantity) => patch({ quantity })}
+                />
+                <input
+                  className="unit"
+                  aria-label={`${at}単位`}
+                  placeholder="単位"
+                  value={line.unit ?? ''}
+                  onChange={(e) => patch({ unit: e.target.value || null })}
+                />
                 <span className="muted">×</span>
                 <MoneyInput
                   className="price"
@@ -389,9 +621,18 @@ function Lines({ draft, onChange, totals }: { draft: DocumentDraft; onChange: Ch
                     else if (line.unitPrice != null) addAfter(i, fresh())
                   }}
                 />
-                <select className="rate" aria-label={`${at}税率`} value={line.taxRate ?? ''} onChange={(e) => patch({ taxRate: e.target.value === '' ? null : Number(e.target.value) })}>
+                <select
+                  className="rate"
+                  aria-label={`${at}税率`}
+                  value={line.taxRate ?? ''}
+                  onChange={(e) =>
+                    patch({ taxRate: e.target.value === '' ? null : Number(e.target.value) })
+                  }
+                >
                   <option value={10}>10%</option>
-                  {(line.taxRate === 1 || (saleDate && inFoodRateCut(saleDate))) && <option value={1}>1% 飲食</option>}
+                  {(line.taxRate === 1 || (saleDate && inFoodRateCut(saleDate))) && (
+                    <option value={1}>1% 飲食</option>
+                  )}
                   <option value={8}>8% 軽減</option>
                   <option value={0}>輸出免税</option>
                   <option value="">対象外</option>
@@ -403,12 +644,22 @@ function Lines({ draft, onChange, totals }: { draft: DocumentDraft; onChange: Ch
         })}
       </ol>
       <div className="row between lines-foot">
-        <button type="button" className="btn btn-sm" onClick={() => addAfter(lines.length - 1, fresh())}>
+        <button
+          type="button"
+          className="btn btn-sm"
+          onClick={() => addAfter(lines.length - 1, fresh())}
+        >
           <Icon name="plus" size={13} />
           行を追加
         </button>
         <label className="check small">
-          <input type="checkbox" checked={withheld} onChange={(e) => setLines((all) => all.map((l) => ({ ...l, withholding: e.target.checked })))} />
+          <input
+            type="checkbox"
+            checked={withheld}
+            onChange={(e) =>
+              setLines((all) => all.map((l) => ({ ...l, withholding: e.target.checked })))
+            }
+          />
           源泉徴収税を差し引く
         </label>
       </div>
@@ -417,13 +668,23 @@ function Lines({ draft, onChange, totals }: { draft: DocumentDraft; onChange: Ch
   )
 }
 
-function Totals({ totals, docType }: { totals: DocumentTotals | undefined; docType: DocumentDraft['docType'] }) {
-  const taxes = (totals?.rates ?? []).filter((r) => r.rate).map((r): [string, number] => [`消費税 ${r.rate}%`, r.tax])
+function Totals({
+  totals,
+  docType,
+}: {
+  totals: DocumentTotals | undefined
+  docType: DocumentDraft['docType']
+}) {
+  const taxes = (totals?.rates ?? [])
+    .filter((r) => r.rate)
+    .map((r): [string, number] => [`消費税 ${r.rate}%`, r.tax])
   const rows: [string, number][] = [
     ['小計（税抜）', totals?.subtotal ?? 0],
     // 書き始めたときに下がずれないように、消費税の行は初めから出しておく
     ...(taxes.length > 0 ? taxes : ([['消費税', 0]] satisfies [string, number][])),
-    ...(totals && totals.withholdingTotal > 0 ? ([['源泉徴収税額', -totals.withholdingTotal]] satisfies [string, number][]) : []),
+    ...(totals && totals.withholdingTotal > 0
+      ? ([['源泉徴収税額', -totals.withholdingTotal]] satisfies [string, number][])
+      : []),
   ]
   return (
     <dl className="doc-totals">
@@ -435,7 +696,15 @@ function Totals({ totals, docType }: { totals: DocumentTotals | undefined; docTy
         </div>
       ))}
       <div className="sum">
-        <dt>{docType === 'invoice' ? 'ご請求金額' : docType === 'receipt' ? '領収金額' : totals && totals.withholdingTotal > 0 ? 'お支払額' : '合計（税込）'}</dt>
+        <dt>
+          {docType === 'invoice'
+            ? 'ご請求金額'
+            : docType === 'receipt'
+              ? '領収金額'
+              : totals && totals.withholdingTotal > 0
+                ? 'お支払額'
+                : '合計（税込）'}
+        </dt>
         <dd className="num">{yenText(totals?.receivable ?? 0)}</dd>
       </div>
     </dl>

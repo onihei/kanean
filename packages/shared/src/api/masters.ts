@@ -229,7 +229,17 @@ export interface RulePreview {
 }
 
 /** 条件に合った取込明細。counterAccount はいまの仕訳の相手科目（仕訳が無ければ null）。 */
-export type RuleExample = Pick<RawTransactionView, 'id' | 'txnDate' | 'description' | 'amount' | 'direction' | 'accountLabel' | 'counterAccount' | 'counterSubAccount'>
+export type RuleExample = Pick<
+  RawTransactionView,
+  | 'id'
+  | 'txnDate'
+  | 'description'
+  | 'amount'
+  | 'direction'
+  | 'accountLabel'
+  | 'counterAccount'
+  | 'counterSubAccount'
+>
 
 // --- 連携サービス（カタログ駆動の口座マスタ） ------------------------------
 
@@ -345,7 +355,13 @@ export interface CsvReadingResult {
   totalIn: number
   totalOut: number
   /** 先頭の数件。 */
-  rows: { txnDate: string; description: string; amount: number; direction: 'in' | 'out'; balance: number | null }[]
+  rows: {
+    txnDate: string
+    description: string
+    amount: number
+    direction: 'in' | 'out'
+    balance: number | null
+  }[]
   /** 読み取れなかった行。 */
   errors: ParseError[]
   errorCount: number

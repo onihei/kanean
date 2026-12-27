@@ -8,7 +8,11 @@ describe('リンクの行き先（desktop-app spec「外部サイトへのリン
   })
 
   it('国税庁のサイトは既定のブラウザで開く', () => {
-    for (const url of ['https://www.keisan.nta.go.jp/', 'https://www.invoice-kohyo.nta.go.jp/regno-search/detail?selRegNo=1', 'https://nta.go.jp/']) {
+    for (const url of [
+      'https://www.keisan.nta.go.jp/',
+      'https://www.invoice-kohyo.nta.go.jp/regno-search/detail?selRegNo=1',
+      'https://nta.go.jp/',
+    ]) {
       expect(linkTarget(url)).toBe('browser')
     }
   })

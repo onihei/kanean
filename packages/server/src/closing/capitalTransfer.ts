@@ -23,7 +23,11 @@ export function previewCapitalTransfer(db: DataDb, fiscalYearId: number): Capita
   // 期末残高（period 未指定＝開始残高＋当期 confirmed の累計）。
   const rows = accountAggregates(db, fiscalYearId)
   const total = (category: string, side: Side): Yen =>
-    yen(rows.filter((r) => r.categoryName === category).reduce((sum, r) => sum + (r.normalBalance === side ? r.balance : -r.balance), 0))
+    yen(
+      rows
+        .filter((r) => r.categoryName === category)
+        .reduce((sum, r) => sum + (r.normalBalance === side ? r.balance : -r.balance), 0),
+    )
 
   const priorMotoire = total('資本の部', 'credit')
   const ownerLoan = total('事業主借', 'credit')

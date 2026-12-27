@@ -4,7 +4,16 @@ import { giveToSub, shiftOpening } from '../opening.js'
 import { yen } from '../../lib/format.js'
 import { searchTarget } from '../../lib/kana.js'
 import { accountKey, parseAccountKey, useMasters } from '../../lib/masters.js'
-import { openingAccounts, sideOf, sideTotal, toSide, unsplitBanks, type OpeningAccount, type OpeningRow, type OpeningSide } from '../../lib/opening.js'
+import {
+  openingAccounts,
+  sideOf,
+  sideTotal,
+  toSide,
+  unsplitBanks,
+  type OpeningAccount,
+  type OpeningRow,
+  type OpeningSide,
+} from '../../lib/opening.js'
 import { useQuery } from '../../lib/query.js'
 import { useWorkspace } from '../../lib/workspace.js'
 import { formatHash } from '../../nav/route.js'
@@ -58,11 +67,26 @@ function Opening({ data }: { data: OpeningBalancesResponse }) {
     if (!amount) return attempt(async () => balance && api.deleteOpeningBalance(balance.id))
     const { account, rows } = accounts.find((a) => a.account.id === accountId)!
     // 補助科目なしの残高があるのに口座の額を入れたら、同じお金を分けている。足すと二重になるので、そこから移す。
-    const unsplit = subAccountId !== null && !balance ? (rows.find((r) => r.subAccountId === null)?.amount ?? 0) : 0
-    if (subAccountId !== null && (unsplit === amount || (difference === 0 && amount > 0 && amount < unsplit))) {
-      return shiftOpening(giveToSub(accountId, subAccountId, account.normalBalance === 'debit' ? amount : -amount), `補助科目なしの${yen(amount)}を、${row.label}に移しました`)
+    const unsplit =
+      subAccountId !== null && !balance
+        ? (rows.find((r) => r.subAccountId === null)?.amount ?? 0)
+        : 0
+    if (
+      subAccountId !== null &&
+      (unsplit === amount || (difference === 0 && amount > 0 && amount < unsplit))
+    ) {
+      return shiftOpening(
+        giveToSub(accountId, subAccountId, account.normalBalance === 'debit' ? amount : -amount),
+        `補助科目なしの${yen(amount)}を、${row.label}に移しました`,
+      )
     }
-    return attempt(() => api.upsertOpeningBalance({ accountId, subAccountId, ...toSide(amount, account.normalBalance) }))
+    return attempt(() =>
+      api.upsertOpeningBalance({
+        accountId,
+        subAccountId,
+        ...toSide(amount, account.normalBalance),
+      }),
+    )
   }
   const capital = accounts.find((a) => a.account.name === CAPITAL)?.rows[0]
   const previous = years.find((y) => y.year === year.year - 1)
@@ -81,8 +105,22 @@ function Opening({ data }: { data: OpeningBalancesResponse }) {
   return (
     <>
       {data.provisional && previous && (
-        <Callout actions={<a href={formatHash({ tab: 'settings', settingsSection: 'opening', year: previous.year })}>{previous.year}年度の開始残高</a>}>
-          {previous.year}年度を締めるまでは、{previous.year}年度の残高から自動で作っています。違っていたら、{previous.year}年度の仕訳か開始残高を直してください。
+        <Callout
+          actions={
+            <a
+              href={formatHash({
+                tab: 'settings',
+                settingsSection: 'opening',
+                year: previous.year,
+              })}
+            >
+              {previous.year}年度の開始残高
+            </a>
+          }
+        >
+          {previous.year}年度を締めるまでは、{previous.year}
+          年度の残高から自動で作っています。違っていたら、{previous.year}
+          年度の仕訳か開始残高を直してください。
         </Callout>
       )}
       <div className="opening">
@@ -96,13 +134,25 @@ function Opening({ data }: { data: OpeningBalancesResponse }) {
             kind="warn"
             actions={
               to && (
-                <button type="button" className="btn btn-sm" onClick={() => void shiftOpening(giveToSub(account.id, to.id, amount), `${account.name}の${yen(amount)}を、${to.name}に移しました`)}>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() =>
+                    void shiftOpening(
+                      giveToSub(account.id, to.id, amount),
+                      `${account.name}の${yen(amount)}を、${to.name}に移しました`,
+                    )
+                  }
+                >
                   {to.name}に移す
                 </button>
               )
             }
           >
-            {account.name}の{yen(amount)}が、どの口座のものか決まっていません。{to ? 'このままだと、口座の残高が明細と合いません。' : '口座の欄に額を入れると、ここから移します。'}
+            {account.name}の{yen(amount)}が、どの口座のものか決まっていません。
+            {to
+              ? 'このままだと、口座の残高が明細と合いません。'
+              : '口座の欄に額を入れると、ここから移します。'}
           </Callout>
         ))}
       {difference === 0 ? (
@@ -113,7 +163,11 @@ function Opening({ data }: { data: OpeningBalancesResponse }) {
           actions={
             !fixed &&
             capital && (
-              <button type="button" className="btn btn-sm" onClick={() => void save(capital, (capital.amount ?? 0) + difference)}>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => void save(capital, (capital.amount ?? 0) + difference)}
+              >
                 元入金を{yen((capital.amount ?? 0) + difference)}にする
               </button>
             )
@@ -158,7 +212,17 @@ function Part({
     setFocus(null)
   }, [focus, accounts])
   const input = (row: OpeningRow, label: string) =>
-    fixed ? <Money v={row.amount ?? 0} /> : <SavedMoney aria-label={`${label}の残高`} data-key={row.key} negative value={row.amount} onSave={(amount) => onSave(row, amount)} />
+    fixed ? (
+      <Money v={row.amount ?? 0} />
+    ) : (
+      <SavedMoney
+        aria-label={`${label}の残高`}
+        data-key={row.key}
+        negative
+        value={row.amount}
+        onSave={(amount) => onSave(row, amount)}
+      />
+    )
   return (
     <section className="panel" ref={box}>
       <table className="plain-table opening-table">
@@ -228,7 +292,17 @@ function Part({
 }
 
 /** 欄の出ていない科目・補助科目・取引先を足す。 */
-function AddRow({ side, data, shown, onAdd }: { side: OpeningSide; data: OpeningBalancesResponse; shown: ReadonlySet<string>; onAdd: (key: string) => void }) {
+function AddRow({
+  side,
+  data,
+  shown,
+  onAdd,
+}: {
+  side: OpeningSide
+  data: OpeningBalancesResponse
+  shown: ReadonlySet<string>
+  onAdd: (key: string) => void
+}) {
   const { counterparties, accounts: masters } = useMasters()
   const options = useMemo<ComboOption[]>(() => {
     const subsOf = Map.groupBy(data.subAccounts, (s) => s.accountId)
@@ -237,11 +311,25 @@ function AddRow({ side, data, shown, onAdd }: { side: OpeningSide; data: Opening
       .filter((a) => sideOf(a) === side)
       .flatMap((a) => {
         const subs = subsOf.get(a.id) ?? []
-        const customers = BY_CUSTOMER.includes(a.name) ? counterparties.filter((c: Counterparty) => !subs.some((s) => s.name === c.name)) : []
+        const customers = BY_CUSTOMER.includes(a.name)
+          ? counterparties.filter((c: Counterparty) => !subs.some((s) => s.name === c.name))
+          : []
         return [
-          { key: accountKey({ accountId: a.id, subAccountId: null }), label: a.name, search: searchTarget(a.name, reading.get(a.id)) },
-          ...subs.map((s) => ({ key: accountKey({ accountId: a.id, subAccountId: s.id }), label: `${a.name} ／ ${s.name}`, search: searchTarget(a.name, reading.get(a.id), s.name) })),
-          ...customers.map((c) => ({ key: `${a.id}/取引先/${c.id}`, label: `${a.name} ／ ${c.name}`, search: searchTarget(a.name, reading.get(a.id), c.name, c.nameKana) })),
+          {
+            key: accountKey({ accountId: a.id, subAccountId: null }),
+            label: a.name,
+            search: searchTarget(a.name, reading.get(a.id)),
+          },
+          ...subs.map((s) => ({
+            key: accountKey({ accountId: a.id, subAccountId: s.id }),
+            label: `${a.name} ／ ${s.name}`,
+            search: searchTarget(a.name, reading.get(a.id), s.name),
+          })),
+          ...customers.map((c) => ({
+            key: `${a.id}/取引先/${c.id}`,
+            label: `${a.name} ／ ${c.name}`,
+            search: searchTarget(a.name, reading.get(a.id), c.name, c.nameKana),
+          })),
         ]
       })
   }, [side, data, masters, counterparties])
@@ -250,9 +338,25 @@ function AddRow({ side, data, shown, onAdd }: { side: OpeningSide; data: Opening
     const [accountId, kind, counterpartyId] = key.split('/')
     if (kind !== '取引先') return onAdd(accountKey(parseAccountKey(key)))
     let subAccountId = 0
-    if (await attempt(async () => (subAccountId = await api.linkCounterpartySubAccount({ accountId: Number(accountId), counterpartyId: Number(counterpartyId) })))) {
+    if (
+      await attempt(
+        async () =>
+          (subAccountId = await api.linkCounterpartySubAccount({
+            accountId: Number(accountId),
+            counterpartyId: Number(counterpartyId),
+          })),
+      )
+    ) {
       onAdd(accountKey({ accountId: Number(accountId), subAccountId }))
     }
   }
-  return <Combo aria-label={`${side === 'assets' ? '資産' : '負債・資本'}の科目を足す`} placeholder="ほかの科目を足す" value={null} options={options.filter((o) => !shown.has(o.key))} onChange={(key) => void choose(key)} />
+  return (
+    <Combo
+      aria-label={`${side === 'assets' ? '資産' : '負債・資本'}の科目を足す`}
+      placeholder="ほかの科目を足す"
+      value={null}
+      options={options.filter((o) => !shown.has(o.key))}
+      onChange={(key) => void choose(key)}
+    />
+  )
 }

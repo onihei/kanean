@@ -79,7 +79,6 @@ export function policyPath(dir = dataDir()): string {
   return policyFile(dir)
 }
 
-
 export function getPolicy(dir = dataDir()): ClassificationPolicy {
   const file = policyPath(dir)
   if (fs.existsSync(file)) {

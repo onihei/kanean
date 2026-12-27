@@ -23,7 +23,10 @@ export const SAMPLE_LIMIT = 50
 /** 取込の前提不足（会計年度なし・連携サービス未登録・シード未投入）。route 層で 409＋安全なコードに対応づける。 */
 export class PreconditionError extends Error {
   code: 'no_open_fiscal_year' | 'unknown_source' | 'precondition_failed'
-  constructor(code: 'no_open_fiscal_year' | 'unknown_source' | 'precondition_failed', message: string) {
+  constructor(
+    code: 'no_open_fiscal_year' | 'unknown_source' | 'precondition_failed',
+    message: string,
+  ) {
     super(message)
     this.name = 'PreconditionError'
     this.code = code
@@ -33,7 +36,8 @@ export class PreconditionError extends Error {
 /** 取り込める期間＝開いている会計年度の範囲（無ければ 409 相当）。hint は次に何をすればよいかの案内。 */
 export function requireOpenPeriod(db: DataDb, hint: string): FiscalPeriod {
   const period = openFiscalPeriod(db)
-  if (!period) throw new PreconditionError('no_open_fiscal_year', `開いている会計年度がありません（${hint}）`)
+  if (!period)
+    throw new PreconditionError('no_open_fiscal_year', `開いている会計年度がありません（${hint}）`)
   return period
 }
 
@@ -43,7 +47,11 @@ export function requireLinkedSubAccount(
   accountRef: string,
   notFoundMessage: string,
 ): typeof subAccounts.$inferSelect {
-  const sub = db.select().from(subAccounts).where(eq(subAccounts.linkedAccountRef, accountRef)).all()[0]
+  const sub = db
+    .select()
+    .from(subAccounts)
+    .where(eq(subAccounts.linkedAccountRef, accountRef))
+    .all()[0]
   if (!sub) throw new PreconditionError('unknown_source', notFoundMessage)
   return sub
 }
@@ -51,6 +59,7 @@ export function requireLinkedSubAccount(
 /** 未確定勘定の科目 id（シード未投入なら 409 相当）。 */
 export function requireSuspenseAccount(db: DataDb): number {
   const id = findAccountIdByName(db, SUSPENSE_ACCOUNT)
-  if (id == null) throw new PreconditionError('precondition_failed', '未確定勘定が見つかりません（シード未投入）')
+  if (id == null)
+    throw new PreconditionError('precondition_failed', '未確定勘定が見つかりません（シード未投入）')
   return id
 }

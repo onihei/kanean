@@ -9,11 +9,23 @@ import {
   yen,
 } from '@kanean/shared'
 
-export type { DepartmentColumn, DepartmentMatrixRow, DepartmentPlSection, DepartmentProfitAndLoss, DepartmentTrialBalance }
+export type {
+  DepartmentColumn,
+  DepartmentMatrixRow,
+  DepartmentPlSection,
+  DepartmentProfitAndLoss,
+  DepartmentTrialBalance,
+}
 import { accountBalance } from '@kanean/core'
 import type { DataDb } from '../db/router.js'
 import { departments, journalEntries, journalLines } from '../db/data/schema.js'
-import { accountMetaById, assertValidPeriod, signed, type AccountMeta, type Period } from './base.js'
+import {
+  accountMetaById,
+  assertValidPeriod,
+  signed,
+  type AccountMeta,
+  type Period,
+} from './base.js'
 
 /** 部門別集計（部門別試算表・部門別損益計算書）。reports.ts（B3=#116）から分割。 */
 
@@ -39,7 +51,10 @@ function departmentAggregates(
   assertValidPeriod(period)
   const from = period?.from ?? null
   const to = period?.to ?? null
-  const conds = [eq(journalEntries.fiscalYearId, fiscalYearId), eq(journalEntries.status, 'confirmed')]
+  const conds = [
+    eq(journalEntries.fiscalYearId, fiscalYearId),
+    eq(journalEntries.status, 'confirmed'),
+  ]
   if (from) conds.push(gte(journalEntries.entryDate, from))
   if (to) conds.push(lte(journalEntries.entryDate, to))
   const lines = db
@@ -55,7 +70,8 @@ function departmentAggregates(
     .all()
 
   const deptMeta = new Map<number, { name: string; sortOrder: number }>()
-  for (const d of db.select().from(departments).all()) deptMeta.set(d.id, { name: d.name, sortOrder: d.sortOrder })
+  for (const d of db.select().from(departments).all())
+    deptMeta.set(d.id, { name: d.name, sortOrder: d.sortOrder })
 
   // 明細に現れた部門のみを列にする（空列を作らない）。未配賦（null）は末尾。
   let hasUnassigned = false
@@ -90,12 +106,13 @@ function departmentAggregates(
   return { departments: columns, cells }
 }
 
-
 type SortedRow = DepartmentMatrixRow & { sortOrder: number }
 
 /** 1科目の行。差し引く科目は負にして、縦に足せば区分の合計になるようにする。 */
 function matrixRow(m: AccountMeta, cells: DeptCell[]): SortedRow {
-  const byDept = cells.map((c) => signed(m, accountBalance(m.normalBalance, yen(c.debit), yen(c.credit))))
+  const byDept = cells.map((c) =>
+    signed(m, accountBalance(m.normalBalance, yen(c.debit), yen(c.credit))),
+  )
   return {
     accountId: m.accountId,
     accountName: m.accountName,
@@ -108,10 +125,16 @@ function matrixRow(m: AccountMeta, cells: DeptCell[]): SortedRow {
 }
 const sum = (values: readonly number[]): Yen => yen(values.reduce((s, v) => s + v, 0))
 const inOrder = (rows: SortedRow[]): DepartmentMatrixRow[] =>
-  rows.sort((a, b) => a.sortOrder - b.sortOrder || a.accountId - b.accountId).map(({ sortOrder: _sortOrder, ...r }) => r)
+  rows
+    .sort((a, b) => a.sortOrder - b.sortOrder || a.accountId - b.accountId)
+    .map(({ sortOrder: _sortOrder, ...r }) => r)
 
 /** 部門別試算表（全科目 × 部門の残高マトリクス・期中発生高ベース）。 */
-export function departmentTrialBalance(db: DataDb, fiscalYearId: number, period?: Period): DepartmentTrialBalance {
+export function departmentTrialBalance(
+  db: DataDb,
+  fiscalYearId: number,
+  period?: Period,
+): DepartmentTrialBalance {
   const { departments: cols, cells } = departmentAggregates(db, fiscalYearId, period)
   const metaById = accountMetaById(db)
   const known = [...cells].filter(([accountId]) => metaById.has(accountId))
@@ -136,15 +159,28 @@ export function departmentTrialBalance(db: DataDb, fiscalYearId: number, period?
  * 全部門（未配賦含む）の netIncome 合算は profitAndLoss(db, fy) の当期所得に一致する
  * （PL科目は開始残高を持たないため、部門別＝期中発生高の合算が全社PLと一致）。
  */
-export function departmentProfitAndLoss(db: DataDb, fiscalYearId: number, period?: Period): DepartmentProfitAndLoss {
+export function departmentProfitAndLoss(
+  db: DataDb,
+  fiscalYearId: number,
+  period?: Period,
+): DepartmentProfitAndLoss {
   const { departments: allCols, cells } = departmentAggregates(db, fiscalYearId, period)
   const metaById = accountMetaById(db)
   const pl = [...cells].filter(([accountId]) => metaById.get(accountId)?.reportType === 'PL')
 
   // PL明細が現れた部門列のみを残す（BS科目にしか現れない部門の「見出しだけの空列」を出さない）。
   // 落とす列は全PL科目で借貸とも0なので、PL集計・全社一致の不変条件には影響しない。
-  const keep = allCols.map((_, i) => i).filter((i) => pl.some(([, arr]) => arr[i].debit !== 0 || arr[i].credit !== 0))
-  const rows = inOrder(pl.map(([accountId, arr]) => matrixRow(metaById.get(accountId)!, keep.map((i) => arr[i]))))
+  const keep = allCols
+    .map((_, i) => i)
+    .filter((i) => pl.some(([, arr]) => arr[i].debit !== 0 || arr[i].credit !== 0))
+  const rows = inOrder(
+    pl.map(([accountId, arr]) =>
+      matrixRow(
+        metaById.get(accountId)!,
+        keep.map((i) => arr[i]),
+      ),
+    ),
+  )
 
   const section = (name: string): DepartmentPlSection => {
     const own = rows.filter((r) => r.section === name)
@@ -155,8 +191,12 @@ export function departmentProfitAndLoss(db: DataDb, fiscalYearId: number, period
   const costOfSales = section('売上原価')
   const expenses = section('経費')
   const otherIncome = section('その他')
-  const grossProfitByDept = keep.map((_, i) => yen(sales.totalByDept[i] - costOfSales.totalByDept[i]))
-  const netIncomeByDept = keep.map((_, i) => yen(grossProfitByDept[i] - expenses.totalByDept[i] + otherIncome.totalByDept[i]))
+  const grossProfitByDept = keep.map((_, i) =>
+    yen(sales.totalByDept[i] - costOfSales.totalByDept[i]),
+  )
+  const netIncomeByDept = keep.map((_, i) =>
+    yen(grossProfitByDept[i] - expenses.totalByDept[i] + otherIncome.totalByDept[i]),
+  )
   return {
     departments: keep.map((i) => allCols[i]),
     sales,

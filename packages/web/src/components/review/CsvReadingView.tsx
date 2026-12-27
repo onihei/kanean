@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, type ColumnRole, type CsvLayout, type CsvReading, type CsvReadingResult } from '../../api.js'
+import {
+  api,
+  type ColumnRole,
+  type CsvLayout,
+  type CsvReading,
+  type CsvReadingResult,
+} from '../../api.js'
 import { slashDate } from '../../lib/date.js'
 import { YenCol } from '../../ui/cols.js'
 import { Icon } from '../../ui/Icon.js'
@@ -40,7 +46,8 @@ export function useCsvReading(file: File) {
       try {
         const next = await api.readCsv(file, layout)
         // もとの表は、最初に読んだ行のまま動かさない。
-        if (mine === turn.current) setReading((r) => ({ ...next, sample: r?.sample ?? next.sample }))
+        if (mine === turn.current)
+          setReading((r) => ({ ...next, sample: r?.sample ?? next.sample }))
       } catch (e) {
         if (mine === turn.current) setError(e instanceof Error ? e.message : String(e))
       }
@@ -57,27 +64,58 @@ export function useCsvReading(file: File) {
   return { reading, error, change }
 }
 
-export function CsvReadingView({ reading, kind, onChange }: { reading: CsvReading; kind: Kind; onChange: (patch: Partial<CsvLayout>) => void }) {
+export function CsvReadingView({
+  reading,
+  kind,
+  onChange,
+}: {
+  reading: CsvReading
+  kind: Kind
+  onChange: (patch: Partial<CsvLayout>) => void
+}) {
   const { layout, sample, directions, lacking, result } = reading
   const { header, roles, outValues } = layout
   const columns = columnsOf(header, sample)
   const setRole = (at: number, role: ColumnRole | null) => {
-    const others = (c: number) => (role && !REPEATABLE.includes(role) && roles[c] === role ? null : (roles[c] ?? null))
-    onChange({ roles: columns.map((c) => (c === at ? role : others(c))), outValues: role === 'direction' ? [] : outValues })
+    const others = (c: number) =>
+      role && !REPEATABLE.includes(role) && roles[c] === role ? null : (roles[c] ?? null)
+    onChange({
+      roles: columns.map((c) => (c === at ? role : others(c))),
+      outValues: role === 'direction' ? [] : outValues,
+    })
   }
-  if (columns.length === 0) return <Callout kind="error">このファイルには、読み取れる行がありません。</Callout>
+  if (columns.length === 0)
+    return <Callout kind="error">このファイルには、読み取れる行がありません。</Callout>
   return (
     <>
       <section>
         <h3>選んだ CSV</h3>
         <p className="muted small">列の意味が違っていたら、列の上で選び直してください。</p>
-        <ColumnTable header={header} roles={roles} rows={sample} groups={[{ roles: rolesFor(kind) }]} onRole={setRole} />
+        <ColumnTable
+          header={header}
+          roles={roles}
+          rows={sample}
+          groups={[{ roles: rolesFor(kind) }]}
+          onRole={setRole}
+        />
         {directions.length > 0 && (
           <div className="row wrap csv-directions">
-            <span className="sub">「{header?.[roles.indexOf('direction')] ?? '区分'}」のうち、出金を表すもの</span>
+            <span className="sub">
+              「{header?.[roles.indexOf('direction')] ?? '区分'}」のうち、出金を表すもの
+            </span>
             {directions.map((v) => (
               <label key={v} className="check">
-                <input type="checkbox" checked={outValues.includes(v)} onChange={(e) => onChange({ outValues: e.target.checked ? [...outValues, v] : outValues.filter((o) => o !== v) })} />
+                <input
+                  type="checkbox"
+                  checked={outValues.includes(v)}
+                  onChange={(e) =>
+                    onChange({
+                      outValues: e.target.checked
+                        ? [...outValues, v]
+                        : outValues.filter((o) => o !== v),
+                    })
+                  }
+                />
                 {v}
               </label>
             ))}
@@ -86,14 +124,23 @@ export function CsvReadingView({ reading, kind, onChange }: { reading: CsvReadin
       </section>
       <section className="csv-result">
         <h3>読み取った明細</h3>
-        {result ? <Result result={result} ways={WAYS[kind]} /> : <Callout kind="warn">{columns.length === 1 ? '列が1つしかありません。明細の CSV を選んだか、確かめてください。' : `${lacking.join('と')}の列を選んでください。`}</Callout>}
+        {result ? (
+          <Result result={result} ways={WAYS[kind]} />
+        ) : (
+          <Callout kind="warn">
+            {columns.length === 1
+              ? '列が1つしかありません。明細の CSV を選んだか、確かめてください。'
+              : `${lacking.join('と')}の列を選んでください。`}
+          </Callout>
+        )}
       </section>
     </>
   )
 }
 
 function Result({ result: r, ways }: { result: CsvReadingResult; ways: (typeof WAYS)[Kind] }) {
-  if (r.count === 0) return <Callout kind="warn">この読み方では、取引を1件も読み取れませんでした。</Callout>
+  if (r.count === 0)
+    return <Callout kind="warn">この読み方では、取引を1件も読み取れませんでした。</Callout>
   const withBalance = r.balanceLinked !== null
   return (
     <>
@@ -116,10 +163,15 @@ function Result({ result: r, ways }: { result: CsvReadingResult; ways: (typeof W
           </span>
         )}
       </p>
-      {r.balanceLinked === false && <Callout kind="warn">残高がつながらない行があります。入金と出金の列が合っているか、確かめてください。</Callout>}
+      {r.balanceLinked === false && (
+        <Callout kind="warn">
+          残高がつながらない行があります。入金と出金の列が合っているか、確かめてください。
+        </Callout>
+      )}
       {r.errorCount > 0 && (
         <Callout kind="warn">
-          読み取れない行が{r.errorCount}件あります。{r.errors[0].rowNo}行目　{r.errors[0].message}
+          読み取れない行が{r.errorCount}件あります。{r.errors[0].rowNo}行目{'　'}
+          {r.errors[0].message}
         </Callout>
       )}
       <div className="tbl-wrap">
@@ -144,10 +196,14 @@ function Result({ result: r, ways }: { result: CsvReadingResult; ways: (typeof W
             {r.rows.map((t, i) => (
               <tr key={i}>
                 <td>{slashDate(t.txnDate)}</td>
-                <td title={t.description}>{t.description || <span className="muted">（空）</span>}</td>
+                <td title={t.description}>
+                  {t.description || <span className="muted">（空）</span>}
+                </td>
                 <td className="num">{t.direction === 'out' && <Money v={t.amount} />}</td>
                 <td className="num">{t.direction === 'in' && <Money v={t.amount} />}</td>
-                {withBalance && <td className="num">{t.balance !== null && <Money v={t.balance} />}</td>}
+                {withBalance && (
+                  <td className="num">{t.balance !== null && <Money v={t.balance} />}</td>
+                )}
               </tr>
             ))}
           </tbody>

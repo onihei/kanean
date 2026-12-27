@@ -1,10 +1,23 @@
-import type { AccountReconcile, BalanceDifference, OpeningCause, ReconcileGap, ReconcileReport } from '@kanean/shared'
+import type {
+  AccountReconcile,
+  BalanceDifference,
+  OpeningCause,
+  ReconcileGap,
+  ReconcileReport,
+} from '@kanean/shared'
 export type { AccountReconcile, BalanceDifference, ReconcileGap, ReconcileReport }
 import { and, asc, eq, isNotNull, isNull, lte } from 'drizzle-orm'
 import { isFirstOpenYear } from '../closing/openingBalances.js'
 import { openFiscalYears } from '../db/lookups.js'
 import type { DataDb } from '../db/router.js'
-import { accounts, journalEntries, journalLines, openingBalances, rawTransactions, subAccounts } from '../db/data/schema.js'
+import {
+  accounts,
+  journalEntries,
+  journalLines,
+  openingBalances,
+  rawTransactions,
+  subAccounts,
+} from '../db/data/schema.js'
 
 /**
  * 残高同期・突合（csv-format C-10 / roadmap Phase3・Exit基準3）。見るものは2つ:
@@ -34,7 +47,8 @@ import { accounts, journalEntries, journalLines, openingBalances, rawTransaction
  */
 
 /** 口座残高に対する符号付き増減（入金=+ / 出金=−）。 */
-const signedDelta = (direction: string, amount: number): number => (direction === 'in' ? amount : -amount)
+const signedDelta = (direction: string, amount: number): number =>
+  direction === 'in' ? amount : -amount
 
 interface Balanced {
   txnDate: string
@@ -58,7 +72,9 @@ const preOf = (r: Balanced): number => balanceOf(r) - signedDelta(r.direction, r
  * 1口座の明細（日付昇順）を残高でつなぐ（純関数）。
  * unrooted は直前の取引が見つからない行。endOfDay はその日の終わりの残高（取りこぼしで決まらない日は無い）。
  */
-export function linkBalances<T extends Balanced>(rows: readonly T[]): { unrooted: T[]; endOfDay: Map<string, number> } {
+export function linkBalances<T extends Balanced>(
+  rows: readonly T[],
+): { unrooted: T[]; endOfDay: Map<string, number> } {
   // 供給（直前取引の候補＝post 残高の多重集合）を**取引日昇順で逐次積み上げ**る。各取引日の行を
   // 突合する前にその日の post を供給へ加えることで、「日付的に後の取引を予測元にしない」を保証しつつ
   // 同日内は順序非依存（CSVの並び順・複数バッチに依存しない）に保つ。
@@ -66,7 +82,7 @@ export function linkBalances<T extends Balanced>(rows: readonly T[]): { unrooted
   const unrooted: T[] = []
   const endOfDay = new Map<string, number>()
   let previousEnd: number | undefined
-  for (let i = 0; i < rows.length; ) {
+  for (let i = 0; i < rows.length;) {
     const date = rows[i].txnDate
     const day: T[] = []
     // 同一取引日の post をまとめて供給へ（同日内は相互に直前取引になり得る）。
@@ -77,7 +93,8 @@ export function linkBalances<T extends Balanced>(rows: readonly T[]): { unrooted
     // 同一取引日の各行の pre を供給（=当日まで）へ結びつける。結べなければ未連結＝取りこぼしの疑い。
     for (const r of day) {
       const available = supply.get(preOf(r)) ?? 0
-      if (available > 0) supply.set(preOf(r), available - 1) // 直前取引が存在＝連結
+      if (available > 0)
+        supply.set(preOf(r), available - 1) // 直前取引が存在＝連結
       else unrooted.push(r)
     }
     // その日の中で次の取引の出発点にならなかった残高が、その日の終わり。1つも残らなければ、動いて元に戻った日。
@@ -94,19 +111,36 @@ function bookMovements(db: DataDb, year: BookYear, subAccountId: number) {
   const opening = db
     .select()
     .from(openingBalances)
-    .where(and(eq(openingBalances.fiscalYearId, year.id), eq(openingBalances.subAccountId, subAccountId)))
+    .where(
+      and(
+        eq(openingBalances.fiscalYearId, year.id),
+        eq(openingBalances.subAccountId, subAccountId),
+      ),
+    )
     .all()
     .reduce((s, o) => s + (o.side === 'debit' ? o.amount : -o.amount), 0)
   const moves = db
-    .select({ entryId: journalEntries.id, date: journalEntries.entryDate, description: journalEntries.description, status: journalEntries.status, side: journalLines.side, amount: journalLines.amount })
+    .select({
+      entryId: journalEntries.id,
+      date: journalEntries.entryDate,
+      description: journalEntries.description,
+      status: journalEntries.status,
+      side: journalLines.side,
+      amount: journalLines.amount,
+    })
     .from(journalLines)
     .innerJoin(journalEntries, eq(journalLines.entryId, journalEntries.id))
-    .where(and(eq(journalLines.subAccountId, subAccountId), eq(journalEntries.fiscalYearId, year.id)))
+    .where(
+      and(eq(journalLines.subAccountId, subAccountId), eq(journalEntries.fiscalYearId, year.id)),
+    )
     .all()
     .map((m) => ({ ...m, delta: m.side === 'debit' ? m.amount : -m.amount }))
   /** その日の終わりの残高。 */
   const balanceAt = (date: string, withDrafts: boolean): number =>
-    moves.reduce((s, m) => (m.date <= date && (withDrafts || m.status === 'confirmed') ? s + m.delta : s), opening)
+    moves.reduce(
+      (s, m) => (m.date <= date && (withDrafts || m.status === 'confirmed') ? s + m.delta : s),
+      opening,
+    )
   return { opening, moves, balanceAt }
 }
 
@@ -114,7 +148,11 @@ function bookMovements(db: DataDb, year: BookYear, subAccountId: number) {
  * 明細の残高と、確認待ちまで含めた帳簿の残高の差が、いつ生まれたか。
  * 振替の日付のずれのように、数日で打ち消し合う差は原因ではないので落とす。
  */
-function balanceDifferences(rows: readonly BalanceRow[], endOfDay: ReadonlyMap<string, number>, book: ReturnType<typeof bookMovements>): BalanceDifference[] {
+function balanceDifferences(
+  rows: readonly BalanceRow[],
+  endOfDay: ReadonlyMap<string, number>,
+  book: ReturnType<typeof bookMovements>,
+): BalanceDifference[] {
   const first = rows[0]
   const dayOfFirst = rows.filter((r) => r.txnDate === first.txnDate)
   const firstEnd = endOfDay.get(first.txnDate)
@@ -130,19 +168,35 @@ function balanceDifferences(rows: readonly BalanceRow[], endOfDay: ReadonlyMap<s
       differences.splice(opposite, 1)
       return
     }
-    const extra = book.moves.find((m) => m.date === date && m.delta === -amount && !imported.has(m.entryId))
-    const unbooked = rows.find((r) => r.txnDate === date && r.journalEntryId === null && signedDelta(r.direction, r.amount) === amount)
-    const cause = extra ? ({ kind: 'entry', id: extra.entryId, description: extra.description } as const) : unbooked ? ({ kind: 'raw', id: unbooked.id, description: unbooked.description } as const) : null
+    const extra = book.moves.find(
+      (m) => m.date === date && m.delta === -amount && !imported.has(m.entryId),
+    )
+    const unbooked = rows.find(
+      (r) =>
+        r.txnDate === date &&
+        r.journalEntryId === null &&
+        signedDelta(r.direction, r.amount) === amount,
+    )
+    const cause = extra
+      ? ({ kind: 'entry', id: extra.entryId, description: extra.description } as const)
+      : unbooked
+        ? ({ kind: 'raw', id: unbooked.id, description: unbooked.description } as const)
+        : null
     differences.push({ date, amount, cause })
   }
   if (firstEnd !== undefined) {
     const start = firstEnd - dayOfFirst.reduce((s, r) => s + signedDelta(r.direction, r.amount), 0)
-    const before = book.moves.reduce((s, m) => (m.date < first.txnDate ? s + m.delta : s), book.opening)
+    const before = book.moves.reduce(
+      (s, m) => (m.date < first.txnDate ? s + m.delta : s),
+      book.opening,
+    )
     note(null, start - before)
   }
   // 帳簿にだけある取引の日も見る。明細の無い日の残高は、直前の明細の日から変わらない。
   const last = rows[rows.length - 1].txnDate
-  const dates = [...new Set([...rows.map((r) => r.txnDate), ...book.moves.map((m) => m.date)])].filter((d) => d >= first.txnDate && d <= last).sort()
+  const dates = [...new Set([...rows.map((r) => r.txnDate), ...book.moves.map((m) => m.date)])]
+    .filter((d) => d >= first.txnDate && d <= last)
+    .sort()
   let statement: number | undefined
   for (const date of dates) {
     statement = endOfDay.get(date) ?? statement
@@ -155,18 +209,36 @@ function balanceDifferences(rows: readonly BalanceRow[], endOfDay: ReadonlyMap<s
  * 最初の明細より前から残高が違うときの、開始残高の直し方。
  * 最初の明細が年のはじめの月になければ、その前の明細を取り込んでいないかもしれないので、明細に合わせるとは言わない。
  */
-function openingCause(db: DataDb, year: BookYear, { accountId, books, amount, firstDate }: { accountId: number; books: number; amount: number; firstDate: string }): OpeningCause {
+function openingCause(
+  db: DataDb,
+  year: BookYear,
+  {
+    accountId,
+    books,
+    amount,
+    firstDate,
+  }: { accountId: number; books: number; amount: number; firstDate: string },
+): OpeningCause {
   const unsplit = db
     .select({ side: openingBalances.side, amount: openingBalances.amount })
     .from(openingBalances)
-    .where(and(eq(openingBalances.fiscalYearId, year.id), eq(openingBalances.accountId, accountId), isNull(openingBalances.subAccountId)))
+    .where(
+      and(
+        eq(openingBalances.fiscalYearId, year.id),
+        eq(openingBalances.accountId, accountId),
+        isNull(openingBalances.subAccountId),
+      ),
+    )
     .all()
     .reduce((sum, o) => sum + (o.side === 'debit' ? o.amount : -o.amount), 0)
   const fromStart = firstDate.slice(0, 7) === year.startDate.slice(0, 7)
-  const covers = unsplit === amount || (fromStart && Math.sign(unsplit) === Math.sign(amount) && Math.abs(unsplit) > Math.abs(amount))
+  const covers =
+    unsplit === amount ||
+    (fromStart && Math.sign(unsplit) === Math.sign(amount) && Math.abs(unsplit) > Math.abs(amount))
   // あとの年度の開始残高は、前の年度を締めるまで自動で作られる。
   const editable = openFiscalYears(db)[0]?.id === year.id
-  const fix = editable && covers ? 'unsplit' : fromStart && isFirstOpenYear(db, year.id) ? 'set' : null
+  const fix =
+    editable && covers ? 'unsplit' : fromStart && isFirstOpenYear(db, year.id) ? 'set' : null
   return { kind: 'opening', firstDate, books, statement: books + amount, fix }
 }
 
@@ -203,7 +275,13 @@ export function reconcileBalances(db: DataDb, year: BookYear): ReconcileReport {
   }
   const linked = new Map(
     db
-      .select({ ref: subAccounts.linkedAccountRef, subAccountId: subAccounts.id, name: subAccounts.name, accountId: accounts.id, accountName: accounts.name })
+      .select({
+        ref: subAccounts.linkedAccountRef,
+        subAccountId: subAccounts.id,
+        name: subAccounts.name,
+        accountId: accounts.id,
+        accountName: accounts.name,
+      })
       .from(subAccounts)
       .innerJoin(accounts, eq(subAccounts.accountId, accounts.id))
       .where(isNotNull(subAccounts.linkedAccountRef))
@@ -220,7 +298,13 @@ export function reconcileBalances(db: DataDb, year: BookYear): ReconcileReport {
     const gaps: ReconcileGap[] = unrooted
       .slice(1)
       .filter((r) => r.txnDate >= year.startDate)
-      .map((r) => ({ date: r.txnDate, description: r.description, expectedPrevBalance: preOf(r), balance: balanceOf(r), delta: signedDelta(r.direction, r.amount) }))
+      .map((r) => ({
+        date: r.txnDate,
+        description: r.description,
+        expectedPrevBalance: preOf(r),
+        balance: balanceOf(r),
+        delta: signedDelta(r.direction, r.amount),
+      }))
     const last = own[own.length - 1]
     const sub = linked.get(accountRef)
     const book = sub && bookMovements(db, year, sub.subAccountId)
@@ -234,15 +318,32 @@ export function reconcileBalances(db: DataDb, year: BookYear): ReconcileReport {
       lastDate: last.txnDate,
       lastBalance: endOfDay.get(last.txnDate) ?? balanceOf(last),
       bookBalance,
-      draftAmount: book && bookBalance !== null ? book.balanceAt(last.txnDate, true) - bookBalance : 0,
+      draftAmount:
+        book && bookBalance !== null ? book.balanceAt(last.txnDate, true) - bookBalance : 0,
       differences: book
-        ? balanceDifferences(own, endOfDay, book).map((d) => (d.date === null ? { ...d, cause: openingCause(db, year, { accountId: sub.accountId, books: book.opening, amount: d.amount, firstDate: own[0].txnDate }) } : d))
+        ? balanceDifferences(own, endOfDay, book).map((d) =>
+            d.date === null
+              ? {
+                  ...d,
+                  cause: openingCause(db, year, {
+                    accountId: sub.accountId,
+                    books: book.opening,
+                    amount: d.amount,
+                    firstDate: own[0].txnDate,
+                  }),
+                }
+              : d,
+          )
         : [],
       gaps,
       balanced: gaps.length === 0,
     })
   }
   // 口座を登録した順。連携を外した口座は後ろ。
-  reconciled.sort((a, b) => (a.subAccountId ?? Infinity) - (b.subAccountId ?? Infinity) || a.accountRef.localeCompare(b.accountRef))
+  reconciled.sort(
+    (a, b) =>
+      (a.subAccountId ?? Infinity) - (b.subAccountId ?? Infinity) ||
+      a.accountRef.localeCompare(b.accountRef),
+  )
   return { accounts: reconciled }
 }

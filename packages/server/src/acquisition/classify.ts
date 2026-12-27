@@ -1,7 +1,13 @@
 import crypto from 'node:crypto'
 import { and, eq, inArray } from 'drizzle-orm'
 import type { DataDb, DataTx } from '../db/router.js'
-import { accounts, journalEntries, journalLines, rawTransactions, subAccounts } from '../db/data/schema.js'
+import {
+  accounts,
+  journalEntries,
+  journalLines,
+  rawTransactions,
+  subAccounts,
+} from '../db/data/schema.js'
 import { SUSPENSE_ACCOUNT } from '../import/precondition.js'
 import { updateLineAccount } from '../journal/confirm.js'
 import { lookupEcClassification } from '../journal/ecClassifyService.js'
@@ -85,7 +91,11 @@ export function itemId(text: string): string {
 }
 
 function suspenseAccountId(db: DataDb): number {
-  const row = db.select({ id: accounts.id }).from(accounts).where(eq(accounts.name, SUSPENSE_ACCOUNT)).all()[0]
+  const row = db
+    .select({ id: accounts.id })
+    .from(accounts)
+    .where(eq(accounts.name, SUSPENSE_ACCOUNT))
+    .all()[0]
   if (!row) throw new NoSuspenseAccountError()
   return row.id
 }
@@ -104,7 +114,12 @@ function suspenseAccountId(db: DataDb): number {
  * スキル形式（オブジェクト）の場合は従来どおり相乗りも続ける — ignored→restore の再仕訳が
  * payload の proposedAccount を読むため（[import/ecImport.ts] / [import/bankImport.ts]）。
  */
-function recordProposal(db: DataDb | DataTx, entryId: number, accountId: number, answer: ClassifyAnswer): void {
+function recordProposal(
+  db: DataDb | DataTx,
+  entryId: number,
+  accountId: number,
+  answer: ClassifyAnswer,
+): void {
   const raw = db
     .select({ id: rawTransactions.id, rawPayload: rawTransactions.rawPayload })
     .from(rawTransactions)
@@ -171,12 +186,24 @@ function unclassifiedLines(
     .select({ entryId: journalLines.entryId, sourceType: subAccounts.importSourceType })
     .from(journalLines)
     .innerJoin(subAccounts, eq(journalLines.subAccountId, subAccounts.id))
-    .where(and(eq(journalLines.lineNo, 1), inArray(journalLines.entryId, rows.map((r) => r.entryId))))
+    .where(
+      and(
+        eq(journalLines.lineNo, 1),
+        inArray(
+          journalLines.entryId,
+          rows.map((r) => r.entryId),
+        ),
+      ),
+    )
     .all()
   const sourceByEntry = new Map(originRows.map((r) => [r.entryId, r.sourceType]))
 
   return rows
-    .map((r) => ({ ...r, text: (r.text ?? '').trim(), source: sourceByEntry.get(r.entryId) ?? null }))
+    .map((r) => ({
+      ...r,
+      text: (r.text ?? '').trim(),
+      source: sourceByEntry.get(r.entryId) ?? null,
+    }))
     .filter((r) => r.text !== '')
     .filter((r) => !source || r.source === source)
 }
@@ -203,7 +230,12 @@ export function listUnclassified(
   const all = [...byText.entries()]
     // 件数の多い順＝片付けたときの効きが大きい順
     .sort((a, b) => b[1].count - a[1].count || a[0].localeCompare(b[0]))
-    .map(([text, slot]) => ({ id: itemId(text), text, count: slot.count, sources: [...slot.sources] }))
+    .map(([text, slot]) => ({
+      id: itemId(text),
+      text,
+      count: slot.count,
+      sources: [...slot.sources],
+    }))
 
   const items = opts.limit != null ? all.slice(0, opts.limit) : all
 

@@ -13,7 +13,8 @@ export function useStartNextYear(): () => Promise<void> {
       body: (
         <>
           {latest}年度は開いたまま、{next}年1月1日からの取引を入力できるようになります。
-          {next}年度の開始残高は、{latest}年度を締めるまで{latest}年度の残高に合わせて自動で変わります。
+          {next}年度の開始残高は、{latest}年度を締めるまで{latest}
+          年度の残高に合わせて自動で変わります。
         </>
       ),
       okLabel: `${next}年度を始める`,

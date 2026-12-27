@@ -26,8 +26,16 @@ const BLANK_COUNT = 6
 const blanks = Array.from({ length: BLANK_COUNT }, (_, i) => `AOIRO.PL.EXP_BLANK_${i + 1}`)
 
 /** 損益計算書の金額欄（17行・等間隔・3列）。 */
-function amountFields(g: { top: number; height: number; left: Span; mid: Span; midLabel: Span; right: Span }) {
-  const row = (x: Span, i: number): FormRect => rect(x, [g.top + g.height * i, g.top + g.height * (i + 1)])
+function amountFields(g: {
+  top: number
+  height: number
+  left: Span
+  mid: Span
+  midLabel: Span
+  right: Span
+}) {
+  const row = (x: Span, i: number): FormRect =>
+    rect(x, [g.top + g.height * i, g.top + g.height * (i + 1)])
   const inOrder = (codes: readonly string[], x: Span, first = 0): [string, FormRect][] =>
     codes.map((code, i) => [code, row(x, first + i)])
   return {
@@ -103,8 +111,24 @@ function partnerGrid(
 }
 
 export type DepreciationCol =
-  | 'name' | 'era' | 'year' | 'month' | 'quantity' | 'cost' | 'basis' | 'method' | 'life' | 'rate'
-  | 'months' | 'amount' | 'special' | 'total' | 'ratio' | 'expense' | 'closing' | 'note'
+  | 'name'
+  | 'era'
+  | 'year'
+  | 'month'
+  | 'quantity'
+  | 'cost'
+  | 'basis'
+  | 'method'
+  | 'life'
+  | 'rate'
+  | 'months'
+  | 'amount'
+  | 'special'
+  | 'total'
+  | 'ratio'
+  | 'expense'
+  | 'closing'
+  | 'note'
 
 /** 「月」「日」の2つの枠。 */
 type MonthDay = readonly [FormRect, FormRect]
@@ -152,7 +176,9 @@ export interface AoiroLayout {
   /** 損益計算書以外で年分・氏名を書く見出し。様式によって3ページか4ページにある。 */
   heading: { page: 2 | 3; year: FormRect; name: FormRect }
   /** ページ4 貸借対照表。 */
-  sheet: GridDef<'assetLabel' | 'assetOpening' | 'assetClosing' | 'liabLabel' | 'liabOpening' | 'liabClosing'> & {
+  sheet: GridDef<
+    'assetLabel' | 'assetOpening' | 'assetClosing' | 'liabLabel' | 'liabOpening' | 'liabClosing'
+  > & {
     /** blueBalanceSheet の様式行（1..24）→ 印字行（0始まり）。 */
     rowOf: (row: number) => number
     totalRow: number
@@ -190,9 +216,17 @@ const R05: AoiroLayout = {
     periodFrom: monthDay([733.5, 805.5], [2502.5, 2609.5], [2609.5, 2716.5]),
     periodTo: monthDay([733.5, 805.5], [3058.5, 3165.5], [3165.5, 3272.5]),
   },
-  monthly: { cols: { sales: [380.5, 819.5], purchases: [916.5, 1354.5] }, rows: steps(378.5, 77.9, 16) },
+  monthly: {
+    cols: { sales: [380.5, 819.5], purchases: [916.5, 1354.5] },
+    rows: steps(378.5, 77.9, 16),
+  },
   salary: {
-    cols: { name: [1484.5, 1967.5], others: [1645, 1755], pay: [2181.5, 2448.5], total: [2706.5, 2973.5] },
+    cols: {
+      name: [1484.5, 1967.5],
+      others: [1645, 1755],
+      pay: [2181.5, 2448.5],
+      total: [2706.5, 2973.5],
+    },
     rows: steps(378.5, 77.5, 6),
   },
   family: {
@@ -203,8 +237,14 @@ const R05: AoiroLayout = {
     cols: { payee: [1387.5, 2395.5], paid: [2706.5, 3027.5], expense: [3027.5, 3348.5] },
     rows: [1507.5, 1624.5, 1741.5],
   },
-  reserve: { cols: { value: [969.5, 1354.5] }, rows: [1933.5, 2020.5, 2097.5, 2182.5, 2267.5, 2344.5] },
-  deduction: { cols: { value: [2973.5, 3348.5] }, rows: [1847.5, 1933.5, 2020.5, 2097.5, 2182.5, 2267.5, 2344.5] },
+  reserve: {
+    cols: { value: [969.5, 1354.5] },
+    rows: [1933.5, 2020.5, 2097.5, 2182.5, 2267.5, 2344.5],
+  },
+  deduction: {
+    cols: { value: [2973.5, 3348.5] },
+    rows: [1847.5, 1933.5, 2020.5, 2097.5, 2182.5, 2267.5, 2344.5],
+  },
   partners: (() => {
     const cols = {
       name: [242.5, 669.5],
@@ -214,7 +254,13 @@ const R05: AoiroLayout = {
     } as const
     return {
       sales: partnerGrid(cols, { top: 124.5, height: 112, count: 4, others: 630.5, total: 688.5 }),
-      purchase: partnerGrid(cols, { top: 744.5, height: 112, count: 4, others: 1251.5, total: 1309.5 }),
+      purchase: partnerGrid(cols, {
+        top: 744.5,
+        height: 112,
+        count: 4,
+        others: 1251.5,
+        total: 1309.5,
+      }),
     }
   })(),
   depreciation: {
@@ -242,11 +288,21 @@ const R05: AoiroLayout = {
     upper: 52,
   },
   interest: {
-    cols: { payee: [181.5, 852.5], outstanding: [852.5, 1157.5], paid: [1157.5, 1452.5], expense: [1452.5, 1757.5] },
+    cols: {
+      payee: [181.5, 852.5],
+      outstanding: [852.5, 1157.5],
+      paid: [1157.5, 1452.5],
+      expense: [1452.5, 1757.5],
+    },
     rows: [2309.5, 2364, 2418.5],
   },
   fees: {
-    cols: { payee: [1788.5, 2459.5], paid: [2459.5, 2764.5], expense: [2764.5, 3069.5], withholding: [3069.5, 3374.5] },
+    cols: {
+      payee: [1788.5, 2459.5],
+      paid: [2459.5, 2764.5],
+      expense: [2764.5, 3069.5],
+      withholding: [3069.5, 3374.5],
+    },
     rows: [2309.5, 2364, 2418.5],
   },
   specialNotes: rect([2367.5, 3374.5], [348.5, 1308.5]),
@@ -263,7 +319,11 @@ const R05: AoiroLayout = {
     rows: steps(508.5, 71.52, 25),
     rowOf: (row) => row - 1,
     totalRow: 24,
-    asOf: [rect([1874, 1948], [322, 362]), rect([1990, 2063], [322, 362]), rect([2100, 2182], [322, 362])],
+    asOf: [
+      rect([1874, 1948], [322, 362]),
+      rect([1990, 2063], [322, 362]),
+      rect([2100, 2182], [322, 362]),
+    ],
     dates: {
       assetOpening: monthDay([446, 498], [530, 578], [612, 658]),
       assetClosing: monthDay([446, 498], [890, 938], [972, 1020]),
@@ -297,10 +357,18 @@ const R08: AoiroLayout = {
   },
   monthly: {
     cols: { sales: [391.5, 825.5], purchases: [930.5, 1363.5] },
-    rows: [394.5, 465.5, 537.5, 608.5, 680.5, 751.5, 823.5, 893.5, 963.5, 1033.5, 1103.5, 1173.5, 1244, 1324.5, 1404.5, 1484.5, 1564.5],
+    rows: [
+      394.5, 465.5, 537.5, 608.5, 680.5, 751.5, 823.5, 893.5, 963.5, 1033.5, 1103.5, 1173.5, 1244,
+      1324.5, 1404.5, 1484.5, 1564.5,
+    ],
   },
   salary: {
-    cols: { name: [1502.5, 1976.5], others: [1655, 1765], pay: [2186.5, 2448.5], total: [2711.5, 2973.5] },
+    cols: {
+      name: [1502.5, 1976.5],
+      others: [1655, 1765],
+      pay: [2186.5, 2448.5],
+      total: [2711.5, 2973.5],
+    },
     rows: steps(394.5, 71.5, 6),
   },
   family: {
@@ -311,8 +379,14 @@ const R08: AoiroLayout = {
     cols: { payee: [1397.5, 2396.5], paid: [2711.5, 3026.5], expense: [3026.5, 3341.5] },
     rows: [1444.5, 1564.5, 1684.5],
   },
-  reserve: { cols: { value: [982.5, 1363.5] }, rows: [1883.5, 1974.5, 2056.5, 2144.5, 2232.5, 2314.5] },
-  deduction: { cols: { value: [2973.5, 3341.5] }, rows: [1795.5, 1883.5, 1974.5, 2056.5, 2144.5, 2232.5, 2314.5] },
+  reserve: {
+    cols: { value: [982.5, 1363.5] },
+    rows: [1883.5, 1974.5, 2056.5, 2144.5, 2232.5, 2314.5],
+  },
+  deduction: {
+    cols: { value: [2973.5, 3341.5] },
+    rows: [1795.5, 1883.5, 1974.5, 2056.5, 2144.5, 2232.5, 2314.5],
+  },
   partners: (() => {
     const cols = {
       name: [321.5, 727.5],
@@ -322,7 +396,13 @@ const R08: AoiroLayout = {
     } as const
     return {
       sales: partnerGrid(cols, { top: 287.5, height: 95, count: 3, others: 631.5, total: 692 }),
-      purchase: partnerGrid(cols, { top: 750.5, height: 95, count: 3, others: 1094.5, total: 1155 }),
+      purchase: partnerGrid(cols, {
+        top: 750.5,
+        height: 95,
+        count: 3,
+        others: 1094.5,
+        total: 1155,
+      }),
     }
   })(),
   depreciation: {
@@ -350,11 +430,21 @@ const R08: AoiroLayout = {
     upper: 55,
   },
   interest: {
-    cols: { payee: [263.5, 901.5], outstanding: [901.5, 1191.5], paid: [1191.5, 1481.5], expense: [1481.5, 1771.5] },
+    cols: {
+      payee: [263.5, 901.5],
+      outstanding: [901.5, 1191.5],
+      paid: [1191.5, 1481.5],
+      expense: [1481.5, 1771.5],
+    },
     rows: [2233.5, 2289.5, 2345.5],
   },
   fees: {
-    cols: { payee: [1800.5, 2438.5], paid: [2438.5, 2728.5], expense: [2728.5, 3018.5], withholding: [3018.5, 3308.5] },
+    cols: {
+      payee: [1800.5, 2438.5],
+      paid: [2438.5, 2728.5],
+      expense: [2728.5, 3018.5],
+      withholding: [3018.5, 3308.5],
+    },
     rows: [2233.5, 2289.5, 2345.5],
   },
   specialNotes: rect([2351.5, 3308.5], [477.5, 1154.5]),
@@ -372,7 +462,11 @@ const R08: AoiroLayout = {
     // 空欄行が2行少ない分だけ、末尾の固定行が上がる。
     rowOf: (row) => (row >= 22 ? row - 3 : row - 1),
     totalRow: 22,
-    asOf: [rect([1826, 1905], [325, 362]), rect([1941, 2020], [325, 362]), rect([2047, 2141], [325, 362])],
+    asOf: [
+      rect([1826, 1905], [325, 362]),
+      rect([1941, 2020], [325, 362]),
+      rect([2047, 2141], [325, 362]),
+    ],
     dates: {
       assetOpening: monthDay([450, 502], [516, 562], [591, 644]),
       assetClosing: monthDay([450, 502], [871, 917], [946, 999]),

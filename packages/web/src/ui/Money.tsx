@@ -6,7 +6,19 @@ import { yenText } from '../lib/format.js'
  * 赤くするのは、ふつうはマイナスにならない額がマイナスになったとき（赤字・残高不足）だけ。
  * 計算の途中で引く額と、もともと差し引く科目（減価償却累計額など）は、引く額を less で渡す。△ が付き、墨色のまま。
  */
-export function Money({ v, zero, unit = false, signed = false, less = false }: { v: number; zero?: string; unit?: boolean; signed?: boolean; less?: boolean }) {
+export function Money({
+  v,
+  zero,
+  unit = false,
+  signed = false,
+  less = false,
+}: {
+  v: number
+  zero?: string
+  unit?: boolean
+  signed?: boolean
+  less?: boolean
+}) {
   if (v === 0 && zero !== undefined) return <span className="muted">{zero}</span>
   return (
     <span className={v < 0 && !less ? 'num neg' : 'num'}>

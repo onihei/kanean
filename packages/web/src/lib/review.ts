@@ -9,7 +9,11 @@ export const SUSPENSE = '未確定勘定'
 /** choose＝科目を選ぶ、check＝推測なので確かめる、ready＝そのまま確定してよい。 */
 export type ReviewState = 'choose' | 'check' | 'ready'
 
-export const REVIEW_LABEL: Record<ReviewState, string> = { choose: '科目を選ぶ', check: '確かめる', ready: '確定できる' }
+export const REVIEW_LABEL: Record<ReviewState, string> = {
+  choose: '科目を選ぶ',
+  check: '確かめる',
+  ready: '確定できる',
+}
 
 /**
  * 1つの科目欄で直せる下書きの、取り込んだ口座の行と相手の行。
@@ -20,7 +24,8 @@ export function inlineLines(d: DraftView): { own: DraftLineView; counter: DraftL
   return { own: d.lines[0], counter: d.lines[1] }
 }
 
-export const isUndecided = (d: DraftView): boolean => d.lines.some((l) => l.accountName === SUSPENSE)
+export const isUndecided = (d: DraftView): boolean =>
+  d.lines.some((l) => l.accountName === SUSPENSE)
 
 export function reviewState(d: DraftView): ReviewState {
   if (d.suggestion) return 'check'
@@ -36,16 +41,26 @@ const FLOW_LABEL: Record<NonNullable<LinkedService['kind']>, Record<'in' | 'out'
   card: { in: '返金', out: '利用' },
   ec: { in: '返金', out: '購入' },
 }
-export const flowLabel = (flow: 'in' | 'out', kind: LinkedService['kind'] = 'bank'): string => FLOW_LABEL[kind][flow]
+export const flowLabel = (flow: 'in' | 'out', kind: LinkedService['kind'] = 'bank'): string =>
+  FLOW_LABEL[kind][flow]
 
 /** 摘要から、日付や番号のように毎回変わる部分を除いたもの（「デンキダイ 5ガツ」と「デンキダイ 6ガツ」を同じに見る）。 */
-const descriptionKey = (d: DraftView): string => foldText(d.description ?? '').replace(/[\d\s/.:*#-]+/g, '')
+const descriptionKey = (d: DraftView): string =>
+  foldText(d.description ?? '').replace(/[\d\s/.:*#-]+/g, '')
 
 /** 同じ相手の、同じ向きの取引。1件の科目を決めたとき、残りにもまとめて当てる。 */
 export function similarDrafts(target: DraftView, drafts: readonly DraftView[]): DraftView[] {
   const key = descriptionKey(target)
   if (key.length < 2) return []
-  return drafts.filter((d) => d.id !== target.id && !d.suggestion && !d.edited && inlineLines(d) && flowOf(d) === flowOf(target) && descriptionKey(d) === key)
+  return drafts.filter(
+    (d) =>
+      d.id !== target.id &&
+      !d.suggestion &&
+      !d.edited &&
+      inlineLines(d) &&
+      flowOf(d) === flowOf(target) &&
+      descriptionKey(d) === key,
+  )
 }
 
 /** この下書きの明細から作るルールの、最初の条件。摘要は、余分なところを利用者が削って使う。 */
@@ -53,12 +68,21 @@ export function ruleFor(d: DraftView): Partial<RuleInput> {
   const matchValue = (d.description ?? '').normalize('NFKC')
   const counter = inlineLines(d)?.counter
   if (!counter || isUndecided(d)) return { matchValue, direction: flowOf(d) }
-  return { matchValue, direction: flowOf(d), resultAccountId: counter.accountId, resultSubAccountId: counter.subAccountId }
+  return {
+    matchValue,
+    direction: flowOf(d),
+    resultAccountId: counter.accountId,
+    resultSubAccountId: counter.subAccountId,
+  }
 }
 
 /** 検索の文字に当たるか（摘要・科目・金額）。 */
 export function matchesText(d: DraftView, query: string): boolean {
   const terms = foldText(query).split(/\s+/).filter(Boolean)
-  const target = foldText([d.description, ...d.lines.flatMap((l) => [l.accountName, l.subAccountName, l.amount])].filter(Boolean).join(' '))
+  const target = foldText(
+    [d.description, ...d.lines.flatMap((l) => [l.accountName, l.subAccountName, l.amount])]
+      .filter(Boolean)
+      .join(' '),
+  )
   return terms.every((t) => target.includes(t.replace(/,/g, '')))
 }

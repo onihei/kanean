@@ -64,14 +64,20 @@ const BY_PARTNER = ['売掛金', '買掛金']
 const holdsAccounts = (a: Account): boolean => a.category === '現金及び預金' || a.name === '未払金'
 
 /** 名前から引く表。同じ名前とみなすものが2つあれば、先のもの。 */
-function lookup<T extends { name: string }>(rows: readonly T[], fold: (name: string) => string): (name: string) => T | undefined {
+function lookup<T extends { name: string }>(
+  rows: readonly T[],
+  fold: (name: string) => string,
+): (name: string) => T | undefined {
   const map = new Map<string, T>()
   for (const row of rows) if (!map.has(fold(row.name))) map.set(fold(row.name), row)
   return (name) => map.get(fold(name))
 }
 
 /** 帳簿にあるものを名前で引く。無ければ、はじめて出てきた書き方の名前で作ることにする。 */
-function refs<T extends { id: number; name: string }>(rows: readonly T[], fold: (name: string) => string) {
+function refs<T extends { id: number; name: string }>(
+  rows: readonly T[],
+  fold: (name: string) => string,
+) {
   const find = lookup(rows, fold)
   const fresh = new Map<string, Ref>()
   return {
@@ -98,36 +104,67 @@ export interface Names {
  * 科目の入れ先を決め、行を帳簿のものに直す関数を返す。入れ先が決まらない科目の行は null。
  * sharedTax は、税区分の列が借方と貸方に共通の形。
  */
-export function resolver(book: Book, plan: JournalImportPlan, lines: readonly ReadLine[], sharedTax: boolean) {
+export function resolver(
+  book: Book,
+  plan: JournalImportPlan,
+  lines: readonly ReadLine[],
+  sharedTax: boolean,
+) {
   const accountById = new Map(book.accounts.map((a) => [a.id, a]))
   const subsOf = (accountId: number) => book.subs.filter((s) => s.accountId === accountId)
-  const byName = lookup([...book.accounts].sort((a, b) => Number(b.isActive) - Number(a.isActive)), foldAccount)
+  const byName = lookup(
+    [...book.accounts].sort((a, b) => Number(b.isActive) - Number(a.isActive)),
+    foldAccount,
+  )
 
   const valid = (t: JournalAccountTarget | undefined): boolean => {
     if (!t) return false
     if (t.kind === 'new') return true
-    return accountById.has(t.accountId) && (t.kind === 'sub' || t.subAccountId === null || subsOf(t.accountId).some((s) => s.id === t.subAccountId))
+    return (
+      accountById.has(t.accountId) &&
+      (t.kind === 'sub' ||
+        t.subAccountId === null ||
+        subsOf(t.accountId).some((s) => s.id === t.subAccountId))
+    )
   }
   const guess = (name: string): Pick<JournalImportAccount, 'target' | 'by'> => {
-    const use = (a: Account, subAccountId: number | null = null) => ({ kind: 'use', accountId: a.id, subAccountId }) as const
+    const use = (a: Account, subAccountId: number | null = null) =>
+      ({ kind: 'use', accountId: a.id, subAccountId }) as const
     const same = byName(name)
     if (same) return { target: use(same), by: 'same' }
     const usual = byName(usualName(name) ?? '')
     if (usual) return { target: use(usual), by: 'word' }
     const shape = shapeOf(name)
     if (!shape) return { target: null, by: null }
-    if ('item' in shape) return { target: { kind: 'new', statementItemId: shape.item === 'expense' ? null : (byName(shape.item)?.statementItemId ?? null) }, by: 'guess' }
+    if ('item' in shape)
+      return {
+        target: {
+          kind: 'new',
+          statementItemId:
+            shape.item === 'expense' ? null : (byName(shape.item)?.statementItemId ?? null),
+        },
+        by: 'guess',
+      }
     const parent = byName(shape.sub)
     if (!parent) return { target: null, by: null }
     const sub = similarSub(name, subsOf(parent.id))
-    return { target: sub ? use(parent, sub.id) : { kind: 'sub', accountId: parent.id }, by: 'guess' }
+    return {
+      target: sub ? use(parent, sub.id) : { kind: 'sub', accountId: parent.id },
+      by: 'guess',
+    }
   }
 
   const accounts = new Map<string, JournalImportAccount>()
   for (const { account: name, side, amount } of lines) {
     if (!accounts.has(name)) {
       const chosen = plan.accounts?.[name]
-      accounts.set(name, { name, count: 0, debit: 0, credit: 0, ...(valid(chosen) ? { target: chosen!, by: 'chosen' } : guess(name)) })
+      accounts.set(name, {
+        name,
+        count: 0,
+        debit: 0,
+        credit: 0,
+        ...(valid(chosen) ? { target: chosen!, by: 'chosen' } : guess(name)),
+      })
     }
     const a = accounts.get(name)!
     a.count++
@@ -158,7 +195,17 @@ export function resolver(book: Book, plan: JournalImportPlan, lines: readonly Re
     if (!row) {
       const chosen = plan.subs?.[line.account]?.[line.sub]
       const usable = chosen === null || own.some((s) => s.id === chosen)
-      row = { account: line.account, name: line.sub, count: 0, accountId: account.id, subAccountId: usable ? chosen! : holdsAccounts(account) ? (similarSub(line.sub, own)?.id ?? null) : null }
+      row = {
+        account: line.account,
+        name: line.sub,
+        count: 0,
+        accountId: account.id,
+        subAccountId: usable
+          ? chosen!
+          : holdsAccounts(account)
+            ? (similarSub(line.sub, own)?.id ?? null)
+            : null,
+      }
       subs.set(key, row)
     }
     row.count++
@@ -168,7 +215,12 @@ export function resolver(book: Book, plan: JournalImportPlan, lines: readonly Re
 
   const taxOf = (line: ReadLine, account: Account | undefined, date: string): number | null => {
     if (line.tax === '') return null
-    if (sharedTax && account?.reportType === 'BS' && book.taxes.find((t) => t.id === account.defaultTaxCategoryId)?.code === 'OUT') return null
+    if (
+      sharedTax &&
+      account?.reportType === 'BS' &&
+      book.taxes.find((t) => t.id === account.defaultTaxCategoryId)?.code === 'OUT'
+    )
+      return null
     let row = taxes.get(line.tax)
     if (!row) {
       const code = taxCodeOf(line.tax)
@@ -189,7 +241,9 @@ export function resolver(book: Book, plan: JournalImportPlan, lines: readonly Re
     const account = target.kind === 'new' ? undefined : accountById.get(target.accountId)
     const byPartner = account !== undefined && BY_PARTNER.includes(account.name)
     // 売掛金の補助科目は得意先の名前なので、取引先としても登録する。
-    const who = line.partner || (byPartner && target.kind === 'use' && target.subAccountId === null ? line.sub : '')
+    const who =
+      line.partner ||
+      (byPartner && target.kind === 'use' && target.subAccountId === null ? line.sub : '')
     const partner = who === '' ? null : partnerRefs.of(who)
     const base = {
       side: line.side,
@@ -199,16 +253,32 @@ export function resolver(book: Book, plan: JournalImportPlan, lines: readonly Re
       department: line.department === '' ? null : departmentRefs.of(line.department),
       taxCategoryId: taxOf(line, account, date),
     }
-    if (target.kind === 'sub') return { ...base, sub: subRef(String(target.accountId), line.account, subsOf(target.accountId)) }
-    if (target.kind === 'new') return { ...base, sub: line.sub === '' ? null : subRef(`new\n${line.account}`, line.sub, []) }
+    if (target.kind === 'sub')
+      return {
+        ...base,
+        sub: subRef(String(target.accountId), line.account, subsOf(target.accountId)),
+      }
+    if (target.kind === 'new')
+      return { ...base, sub: line.sub === '' ? null : subRef(`new\n${line.account}`, line.sub, []) }
     if (target.subAccountId !== null) {
       const { id, name } = book.subs.find((s) => s.id === target.subAccountId)!
       return { ...base, sub: { id, name } }
     }
-    if (byPartner && partner && (line.sub === '' || foldName(line.sub) === foldName(partner.name))) {
+    if (
+      byPartner &&
+      partner &&
+      (line.sub === '' || foldName(line.sub) === foldName(partner.name))
+    ) {
       const own = subsOf(account.id)
-      const known = (partner.id === null ? undefined : own.find((s) => s.counterpartyId === partner.id)) ?? own.find((s) => foldName(s.name) === foldName(partner.name))
-      return { ...base, sub: known ? { id: known.id, name: known.name } : subRef(String(account.id), partner.name, own) }
+      const known =
+        (partner.id === null ? undefined : own.find((s) => s.counterpartyId === partner.id)) ??
+        own.find((s) => foldName(s.name) === foldName(partner.name))
+      return {
+        ...base,
+        sub: known
+          ? { id: known.id, name: known.name }
+          : subRef(String(account.id), partner.name, own),
+      }
     }
     return { ...base, sub: line.sub === '' ? null : subOf(line, account!) }
   }
@@ -230,5 +300,7 @@ function similarSub(name: string, subs: readonly SubAccount[]): SubAccount | und
     const own = foldBankText(s.name)
     return own.length >= 3 && text.length >= 3 && (own.includes(text) || text.includes(own))
   })
-  return hits.find((s) => foldBankText(s.name) === text) ?? (hits.length === 1 ? hits[0] : undefined)
+  return (
+    hits.find((s) => foldBankText(s.name) === text) ?? (hits.length === 1 ? hits[0] : undefined)
+  )
 }

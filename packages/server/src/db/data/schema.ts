@@ -1,5 +1,19 @@
-import type { BusinessCategory, FamilyWorkers, RuleDirection, RuleTextMatch, Salary } from '@kanean/shared'
-import { sqliteTable, text, integer, real, uniqueIndex, index, primaryKey } from 'drizzle-orm/sqlite-core'
+import type {
+  BusinessCategory,
+  FamilyWorkers,
+  RuleDirection,
+  RuleTextMatch,
+  Salary,
+} from '@kanean/shared'
+import {
+  sqliteTable,
+  text,
+  integer,
+  real,
+  uniqueIndex,
+  index,
+  primaryKey,
+} from 'drizzle-orm/sqlite-core'
 
 /**
  * Data plane（books/{book_id}.sqlite）。data-model §2。
@@ -60,9 +74,16 @@ export const fiscalYears = sqliteTable(
     // 青色申告特別控除の要件。限度額は年分ごとに core（blueDeductionLimits）が決める。
     // 既定はどちらも false＝保守的な額。事実認定は申告者/税理士の責任。
     // blue_deduction_e_tax: 期限内に e-Tax で提出する / blue_qualified_books: 優良な電子帳簿（届出済み）。
-    blueDeductionETax: integer('blue_deduction_e_tax', { mode: 'boolean' }).notNull().default(false),
-    blueQualifiedBooks: integer('blue_qualified_books', { mode: 'boolean' }).notNull().default(false),
-    taxMethod: text('tax_method').$type<'simplified' | 'general' | 'exempt'>().notNull().default('simplified'),
+    blueDeductionETax: integer('blue_deduction_e_tax', { mode: 'boolean' })
+      .notNull()
+      .default(false),
+    blueQualifiedBooks: integer('blue_qualified_books', { mode: 'boolean' })
+      .notNull()
+      .default(false),
+    taxMethod: text('tax_method')
+      .$type<'simplified' | 'general' | 'exempt'>()
+      .notNull()
+      .default('simplified'),
     /** 簡易課税の、既定の事業区分（1〜6）。 */
     taxBusinessCategory: integer('tax_business_category').$type<BusinessCategory>(),
     /** 年の途中で課税事業者になった日（インボイスの登録日など）。1年を通して同じなら null。 */
@@ -208,7 +229,9 @@ export const openingBalances = sqliteTable(
   // 同一(年度,科目,補助科目)の二重登録を防ぐ（accountAggregates は全行を合算するため
   // 重複行は開始残高の二重計上になる）。SQLite の UNIQUE は NULL を相異とみなすため、
   // 補助科目=NULL の科目レベル行の一意性はサービス層 upsert（isNull マッチ）が担保する。
-  (t) => [uniqueIndex('opening_balances_fy_acc_sub_uq').on(t.fiscalYearId, t.accountId, t.subAccountId)],
+  (t) => [
+    uniqueIndex('opening_balances_fy_acc_sub_uq').on(t.fiscalYearId, t.accountId, t.subAccountId),
+  ],
 )
 
 // 2.7.1 確定申告書の入力（帳簿から導出できない所得控除・予定納税。年度別・Phase4）
@@ -519,7 +542,10 @@ export const fixedAssets = sqliteTable('fixed_assets', {
   firstUsedMonth: text('first_used_month'),
   legalLife: integer('legal_life'),
   /** 任意償却で決めた、年ごとの償却額（{"2026": 100000}）。 */
-  chosenAmounts: text('chosen_amounts', { mode: 'json' }).$type<Record<string, number>>().notNull().default({}),
+  chosenAmounts: text('chosen_amounts', { mode: 'json' })
+    .$type<Record<string, number>>()
+    .notNull()
+    .default({}),
   purchaseEntryId: integer('purchase_entry_id').references(() => journalEntries.id),
   specialDepreciationAmount: integer('special_depreciation_amount'),
   /** 除却・売却した日と、売った代金。 */

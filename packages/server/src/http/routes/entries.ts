@@ -19,7 +19,8 @@ import {
 import { placeByPartner } from '../../masters/subAccounts.js'
 import { bookHelpers, intParam, parseEntriesFilter } from '../helpers.js'
 
-const isIds = (ids: unknown): ids is number[] => Array.isArray(ids) && ids.length > 0 && ids.every((id) => Number.isInteger(id) && id > 0)
+const isIds = (ids: unknown): ids is number[] =>
+  Array.isArray(ids) && ids.length > 0 && ids.every((id) => Number.isInteger(id) && id > 0)
 
 /**
  * 仕訳ルート（起票・確定・編集・削除・監査ログ）。
@@ -32,7 +33,11 @@ export function entriesRoutes(router: DbRouter): Hono<{ Variables: BookVariables
   app.patch('/lines/:lineId', async (c) => {
     const lineId = intParam(c, 'lineId')
     if (lineId == null) return c.json({ error: 'id が不正' }, 400)
-    const body = (await c.req.json().catch(() => null)) as { accountId?: number; subAccountId?: number | null; taxCategoryId?: number | null } | null
+    const body = (await c.req.json().catch(() => null)) as {
+      accountId?: number
+      subAccountId?: number | null
+      taxCategoryId?: number | null
+    } | null
     if (!body || typeof body !== 'object') return c.json({ error: 'JSON body が必要' }, 400)
     updateLineAccount(dbOf(c), lineId, body)
     return c.json({ ok: true })
@@ -40,10 +45,20 @@ export function entriesRoutes(router: DbRouter): Hono<{ Variables: BookVariables
 
   // 手入力・複合仕訳の起票（borrowN:creditM、貸借一致・期間ゲートは createManualEntry が検証）。
   app.post('/entries', async (c) => {
-    const body = (await c.req.json().catch(() => null)) as Omit<CreateManualEntryInput, 'fiscalYearId'> | null
-    if (!body || !Array.isArray(body.lines)) return c.json({ error: 'lines を含む JSON body が必要' }, 400)
+    const body = (await c.req.json().catch(() => null)) as Omit<
+      CreateManualEntryInput,
+      'fiscalYearId'
+    > | null
+    if (!body || !Array.isArray(body.lines))
+      return c.json({ error: 'lines を含む JSON body が必要' }, 400)
     const db = dbOf(c)
-    const id = db.transaction(() => createManualEntry(db, { ...body, lines: placeByPartner(db, body.lines), fiscalYearId: undefined }))
+    const id = db.transaction(() =>
+      createManualEntry(db, {
+        ...body,
+        lines: placeByPartner(db, body.lines),
+        fiscalYearId: undefined,
+      }),
+    )
     return c.json({ id }, 201)
   })
 
@@ -58,7 +73,8 @@ export function entriesRoutes(router: DbRouter): Hono<{ Variables: BookVariables
   app.post('/entries/confirm-batch', async (c) => {
     const body = (await c.req.json().catch(() => null)) as { ids?: unknown } | null
     const ids = body?.ids
-    if (!Array.isArray(ids) || ids.length === 0) return c.json({ error: 'ids（正整数の配列）が必要' }, 400)
+    if (!Array.isArray(ids) || ids.length === 0)
+      return c.json({ error: 'ids（正整数の配列）が必要' }, 400)
     if (ids.length > 500) return c.json({ error: 'ids は最大500件までです' }, 400)
     if (!ids.every((v): v is number => Number.isInteger(v) && (v as number) > 0))
       return c.json({ error: 'ids は正整数の配列で指定してください' }, 400)
@@ -107,7 +123,8 @@ export function entriesRoutes(router: DbRouter): Hono<{ Variables: BookVariables
     const id = intParam(c)
     if (id == null) return c.json({ error: 'id が不正' }, 400)
     const body = (await c.req.json().catch(() => null)) as UpdateEntryInput | null
-    if (!body || !Array.isArray(body.lines)) return c.json({ error: 'lines を含む JSON body が必要' }, 400)
+    if (!body || !Array.isArray(body.lines))
+      return c.json({ error: 'lines を含む JSON body が必要' }, 400)
     requireStandalone(dbOf(c), id)
     return c.json({ logId: updateEntry(dbOf(c), id, body) })
   })
@@ -116,7 +133,10 @@ export function entriesRoutes(router: DbRouter): Hono<{ Variables: BookVariables
   app.post('/entries/:id/unconfirm', async (c) => {
     const id = intParam(c)
     if (id == null) return c.json({ error: 'id が不正' }, 400)
-    const body = (await c.req.json().catch(() => null)) as { note?: string | null; asImported?: boolean } | null
+    const body = (await c.req.json().catch(() => null)) as {
+      note?: string | null
+      asImported?: boolean
+    } | null
     // 取り込んだ入金を請求書に充てた直後の「元に戻す」は、請求書も入金待ちに戻るので断らない。
     const asImported = body?.asImported === true
     if (!asImported) requireStandalone(dbOf(c), id)
@@ -136,13 +156,16 @@ export function entriesRoutes(router: DbRouter): Hono<{ Variables: BookVariables
 
   // 訂正・削除の記録。?targetId= なら1つの仕訳のもの、無ければ年度のもの。
   app.get('/audit-logs', (c) => {
-    const int = (key: string) => (/^\d+$/.test(c.req.query(key) ?? '') ? Number(c.req.query(key)) : undefined)
+    const int = (key: string) =>
+      /^\d+$/.test(c.req.query(key) ?? '') ? Number(c.req.query(key)) : undefined
     const targetId = int('targetId')
     if (targetId !== undefined) {
       const logs = listAuditLogs(dbOf(c), targetId)
       return c.json({ logs, total: logs.length } satisfies AuditLogPage)
     }
-    const page = withYearOrNull(c, (db, fyId) => auditLogPage(db, fyId, { offset: int('offset'), limit: int('limit') }))
+    const page = withYearOrNull(c, (db, fyId) =>
+      auditLogPage(db, fyId, { offset: int('offset'), limit: int('limit') }),
+    )
     return c.json((page ?? { logs: [], total: 0 }) satisfies AuditLogPage)
   })
 

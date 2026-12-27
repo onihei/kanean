@@ -1,4 +1,12 @@
-import { type AssetKind, type DepreciationMethod, type Yen, yen, applyRate, monthsBetween, rateFraction } from '@kanean/shared'
+import {
+  type AssetKind,
+  type DepreciationMethod,
+  type Yen,
+  yen,
+  applyRate,
+  monthsBetween,
+  rateFraction,
+} from '@kanean/shared'
 import {
   MEMO_VALUE,
   decliningBalanceRate,
@@ -54,11 +62,17 @@ export interface AssetYear extends DepreciationYear {
 const yearOf = (iso: string): number => Number(iso.slice(0, 4))
 
 /** 耐用年数などから償却率を決める。率を使わない方法・公示の表に無い耐用年数は null。 */
-export function resolveRates({ method, usefulLife, rate }: Pick<AssetTerms, 'method' | 'usefulLife' | 'rate'>): ResolvedRates | null {
+export function resolveRates({
+  method,
+  usefulLife,
+  rate,
+}: Pick<AssetTerms, 'method' | 'usefulLife' | 'rate'>): ResolvedRates | null {
   try {
     // 定率法は改定償却率と保証率も要るので、手で決めた率は使わない。
-    if (method === 'declining_balance') return usefulLife == null ? null : decliningBalanceRate(usefulLife)
-    if (method === 'old_straight_line') return usefulLife == null ? null : { rate: oldStraightLineRate(usefulLife) }
+    if (method === 'declining_balance')
+      return usefulLife == null ? null : decliningBalanceRate(usefulLife)
+    if (method === 'old_straight_line')
+      return usefulLife == null ? null : { rate: oldStraightLineRate(usefulLife) }
     if (method !== 'straight_line') return null
     if (rate == null) return usefulLife == null ? null : { rate: straightLineRate(usefulLife) }
     rateFraction(rate) // 公示の率の桁数を超える率は計算に使えない。
@@ -86,19 +100,40 @@ export function assetSchedule(terms: AssetTerms): AssetYear[] | null {
     case 'lump_sum': {
       const before = terms.lumpSumBefore ?? 0
       const third = Math.ceil((before + cost) / 3) - Math.ceil(before / 3)
-      return byAmounts(terms, [[start, third], [start + 1, third], [start + 2, Infinity]])
+      return byAmounts(terms, [
+        [start, third],
+        [start + 1, third],
+        [start + 2, Infinity],
+      ])
     }
     case 'minor_special':
       return byAmounts(terms, [[start, Infinity]])
     case 'voluntary':
-      return byAmounts(terms, Object.entries(terms.chosen ?? {}).map(([year, amount]): [number, number] => [Number(year), amount]))
+      return byAmounts(
+        terms,
+        Object.entries(terms.chosen ?? {}).map(([year, amount]): [number, number] => [
+          Number(year),
+          amount,
+        ]),
+      )
     default:
       return null
   }
 }
 
 /** 定額法・旧定額法・定率法。 */
-function byRate({ method, acquisitionCost, serviceStart, businessUseRatio, intangible = false, opening: known, disposedDate = null }: AssetTerms, rates: ResolvedRates): AssetYear[] {
+function byRate(
+  {
+    method,
+    acquisitionCost,
+    serviceStart,
+    businessUseRatio,
+    intangible = false,
+    opening: known,
+    disposedDate = null,
+  }: AssetTerms,
+  rates: ResolvedRates,
+): AssetYear[] {
   const residual = intangible ? yen(0) : MEMO_VALUE
   const start = yearOf(serviceStart)
   const first = known?.year ?? start
@@ -117,8 +152,15 @@ function byRate({ method, acquisitionCost, serviceStart, businessUseRatio, intan
         ? straightLineYear({ ...input, rate: rates.rate, residual })
         : method === 'old_straight_line'
           ? oldStraightLineYear({ ...input, rate: rates.rate })
-          : decliningBalanceYear({ ...input, rate: rates.rate, revisedRate: rates.revisedRate ?? null, guaranteeRate: rates.guaranteeRate ?? null, revisedBase })
-    if (year >= first) years.push({ year, months: monthsInService, openingBookValue: opening, ...y })
+          : decliningBalanceYear({
+              ...input,
+              rate: rates.rate,
+              revisedRate: rates.revisedRate ?? null,
+              guaranteeRate: rates.guaranteeRate ?? null,
+              revisedBase,
+            })
+    if (year >= first)
+      years.push({ year, months: monthsInService, openingBookValue: opening, ...y })
     revisedBase = base
     opening = y.closingBookValue
   }
@@ -126,16 +168,29 @@ function byRate({ method, acquisitionCost, serviceStart, businessUseRatio, intan
 }
 
 /** 礼金・権利金などを、効果の及ぶ期間（年数）で月割りにして同じ額ずつ償却する（所得税法施行令137条）。1円は残さない。 */
-function equalYears({ acquisitionCost, serviceStart, businessUseRatio, opening: known, disposedDate = null }: AssetTerms, period: number): AssetYear[] {
+function equalYears(
+  {
+    acquisitionCost,
+    serviceStart,
+    businessUseRatio,
+    opening: known,
+    disposedDate = null,
+  }: AssetTerms,
+  period: number,
+): AssetYear[] {
   const start = yearOf(serviceStart)
   const last = disposedDate ? yearOf(disposedDate) : start + period
   const years: AssetYear[] = []
   let opening = known?.bookValue ?? acquisitionCost
   for (let year = known?.year ?? start; year <= last && opening > 0; year++) {
     /** この年のはじめに、まだ償却していない月数。使い切る年に残りをすべて償却する。 */
-    const rest = period * 12 - Math.max(0, (year - start) * 12 - (Number(serviceStart.slice(5, 7)) - 1))
+    const rest =
+      period * 12 - Math.max(0, (year - start) * 12 - (Number(serviceStart.slice(5, 7)) - 1))
     const months = Math.min(depreciationMonthsInYear(serviceStart, disposedDate, year), rest)
-    const amount = months === rest ? opening : Math.min(applyRate(acquisitionCost, months, period * 12, 'ceil'), opening)
+    const amount =
+      months === rest
+        ? opening
+        : Math.min(applyRate(acquisitionCost, months, period * 12, 'ceil'), opening)
     const y = splitYear(opening, amount, businessUseRatio)
     years.push({ year, months, openingBookValue: opening, ...y })
     opening = y.closingBookValue
@@ -144,7 +199,10 @@ function equalYears({ acquisitionCost, serviceStart, businessUseRatio, opening: 
 }
 
 /** 年ごとの額が先に決まっている方法。残りより多い額は、残りまでにする。 */
-function byAmounts({ acquisitionCost, serviceStart, businessUseRatio, opening }: AssetTerms, amounts: [year: number, amount: number][]): AssetYear[] {
+function byAmounts(
+  { acquisitionCost, serviceStart, businessUseRatio, opening }: AssetTerms,
+  amounts: [year: number, amount: number][],
+): AssetYear[] {
   const from = opening?.year ?? yearOf(serviceStart)
   const years: AssetYear[] = []
   let rest = opening?.bookValue ?? acquisitionCost
@@ -159,7 +217,11 @@ function byAmounts({ acquisitionCost, serviceStart, businessUseRatio, opening }:
 }
 
 /** その年のはじめの未償却残高（償却が無い年にも答える）。 */
-export function openingBookValueOf(terms: AssetTerms, schedule: readonly AssetYear[], year: number): Yen {
+export function openingBookValueOf(
+  terms: AssetTerms,
+  schedule: readonly AssetYear[],
+  year: number,
+): Yen {
   const at = schedule.find((y) => y.year === year)
   if (at) return at.openingBookValue
   const before = schedule.filter((y) => y.year < year).at(-1)
@@ -168,7 +230,9 @@ export function openingBookValueOf(terms: AssetTerms, schedule: readonly AssetYe
 
 /** 私用で使っていた年数。6か月以上の端数は1年にし、6か月に満たない端数は捨てる。 */
 export function privateUseYears(acquiredDate: string, serviceStart: string): number {
-  const months = monthsBetween(acquiredDate, serviceStart) - (serviceStart.slice(8) < acquiredDate.slice(8) ? 1 : 0)
+  const months =
+    monthsBetween(acquiredDate, serviceStart) -
+    (serviceStart.slice(8) < acquiredDate.slice(8) ? 1 : 0)
   return Math.max(0, Math.floor((months + 6) / 12))
 }
 
@@ -176,9 +240,24 @@ export function privateUseYears(acquiredDate: string, serviceStart: string): num
  * 私用で使っていた物を、事業で使い始めた日の未償却残高（所得税法施行令135条・国税庁 No.2109）。
  * 法定耐用年数の1.5倍（1年未満切捨て）の旧定額法で、私用の年数ぶん減らす。旧定額法なので取得価額の5%は残る。
  */
-export function convertedBookValue({ acquisitionCost, usefulLife, acquiredDate, serviceStart }: { acquisitionCost: Yen; usefulLife: number; acquiredDate: string; serviceStart: string }): Yen {
+export function convertedBookValue({
+  acquisitionCost,
+  usefulLife,
+  acquiredDate,
+  serviceStart,
+}: {
+  acquisitionCost: Yen
+  usefulLife: number
+  acquiredDate: string
+  serviceStart: string
+}): Yen {
   const { num, den } = rateFraction(oldStraightLineRate(Math.floor(usefulLife * 1.5)))
-  const lost = applyRate(acquisitionCost, 9 * num * privateUseYears(acquiredDate, serviceStart), 10 * den, 'ceil')
+  const lost = applyRate(
+    acquisitionCost,
+    9 * num * privateUseYears(acquiredDate, serviceStart),
+    10 * den,
+    'ceil',
+  )
   return yen(Math.max(acquisitionCost - lost, oldResidual(acquisitionCost)))
 }
 
@@ -213,13 +292,18 @@ const manYen = (amount: number): string => `${(amount / 10_000).toLocaleString('
  * その償却のしかたを選べない理由。選べるなら null。建物とその設備・無形固定資産は定額法だけ、開業費は任意償却だけ、
  * 礼金・権利金などは均等償却だけ。金額の基準は、1台・1組ごとの値段に当てる（所得税基本通達49-39）。
  */
-export function methodRefusal(method: DepreciationMethod, { kind, acquisitionCost, quantity, acquiredDate, privateUse, minorSpecial }: AssetFacts): string | null {
+export function methodRefusal(
+  method: DepreciationMethod,
+  { kind, acquisitionCost, quantity, acquiredDate, privateUse, minorSpecial }: AssetFacts,
+): string | null {
   const units = kind === 'building' ? 1 : Math.max(1, Math.floor(quantity))
   const cost = acquisitionCost / units
-  if (method === 'voluntary') return kind === 'deferred' ? null : '任意償却は、開業費などの繰延資産だけです'
+  if (method === 'voluntary')
+    return kind === 'deferred' ? null : '任意償却は、開業費などの繰延資産だけです'
   if (kind === 'deferred') return '開業費などの繰延資産は、任意償却にします'
   if (kind === 'prepaid') {
-    if (acquisitionCost < PREPAID_THRESHOLD) return `${manYen(PREPAID_THRESHOLD)}未満の礼金などは、その年の経費（地代家賃など）にします`
+    if (acquisitionCost < PREPAID_THRESHOLD)
+      return `${manYen(PREPAID_THRESHOLD)}未満の礼金などは、その年の経費（地代家賃など）にします`
     return method === 'equal' ? null : '礼金・権利金などは、均等償却にします'
   }
   if (method === 'equal') return '均等償却は、礼金・権利金などだけです'
@@ -228,29 +312,45 @@ export function methodRefusal(method: DepreciationMethod, { kind, acquisitionCos
       ? '10万円未満の物は固定資産にせず、その年の経費（消耗品費など）にします'
       : `1つが${Math.floor(cost).toLocaleString('ja-JP')}円なので固定資産にせず、その年の経費（消耗品費など）にします。1組で使う物なら、数量を1にしてください`
   }
-  if (privateUse && (method === 'minor_special' || method === 'lump_sum')) return '家で使っていた物は、減った分を引いた残りを、定額法か定率法で償却します'
+  if (privateUse && (method === 'minor_special' || method === 'lump_sum'))
+    return '家で使っていた物は、減った分を引いた残りを、定額法か定率法で償却します'
   switch (method) {
     case 'minor_special': {
       if (minorSpecial === null) return '少額特例は、青色申告の人だけが使えます'
       const limit = minorAssetLimit(acquiredDate)
       if (cost >= limit) return `少額特例は${manYen(limit)}未満の物だけです`
-      return acquisitionCost > minorSpecial.cap - minorSpecial.used ? capRefusal(minorSpecial) : null
+      return acquisitionCost > minorSpecial.cap - minorSpecial.used
+        ? capRefusal(minorSpecial)
+        : null
     }
     case 'lump_sum':
-      return cost < LUMP_SUM_LIMIT ? null : `一括償却は${LUMP_SUM_LIMIT / 10_000}万円未満の物だけです`
+      return cost < LUMP_SUM_LIMIT
+        ? null
+        : `一括償却は${LUMP_SUM_LIMIT / 10_000}万円未満の物だけです`
     case 'old_straight_line':
-      return acquiredDate < NEW_METHODS_FROM ? null : '旧定額法は、2007年3月までに取得した物だけです'
+      return acquiredDate < NEW_METHODS_FROM
+        ? null
+        : '旧定額法は、2007年3月までに取得した物だけです'
     case 'straight_line':
-      return acquiredDate < NEW_METHODS_FROM ? '2007年3月までに取得した物は、旧定額法で償却します' : null
+      return acquiredDate < NEW_METHODS_FROM
+        ? '2007年3月までに取得した物は、旧定額法で償却します'
+        : null
     case 'declining_balance':
       if (kind === 'intangible') return '無形固定資産は、定額法だけです'
-      if (kind === 'building') return acquiredDate < BUILDING_STRAIGHT_FROM ? '2016年3月までに取得した建物の設備の定率法は、このアプリでは扱えません' : '建物とその設備は、定額法だけです'
-      return acquiredDate < DECLINING_200_FROM ? '2012年3月までに取得した物の定率法は、このアプリでは扱えません' : null
+      if (kind === 'building')
+        return acquiredDate < BUILDING_STRAIGHT_FROM
+          ? '2016年3月までに取得した建物の設備の定率法は、このアプリでは扱えません'
+          : '建物とその設備は、定額法だけです'
+      return acquiredDate < DECLINING_200_FROM
+        ? '2012年3月までに取得した物の定率法は、このアプリでは扱えません'
+        : null
   }
 }
 
 /** 少額特例の1年の枠を超える理由。開業した年は、枠が月割りになる。 */
 function capRefusal({ used, cap }: { used: Yen; cap: Yen }): string {
   const left = `残り${Math.max(0, cap - used).toLocaleString('ja-JP')}円`
-  return cap === minorAssetAnnualCap(12) ? `少額特例は1年に${manYen(cap)}までです（${left}）` : `開業した年の少額特例は、月割りで${manYen(cap)}までです（${left}）`
+  return cap === minorAssetAnnualCap(12)
+    ? `少額特例は1年に${manYen(cap)}までです（${left}）`
+    : `開業した年の少額特例は、月割りで${manYen(cap)}までです（${left}）`
 }

@@ -25,7 +25,12 @@ export type DataTx = Parameters<Parameters<DataDb['transaction']>[0]>[0]
 // 生成済みマイグレーション = packages/server/migrations。
 // src 実行(src/db/router.ts)・dist 実行(dist/db/router.js)とも ../../migrations で一致。
 // 本番は deploy.sh が migrations/ を配布する。
-const migrationsRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'migrations')
+const migrationsRoot = path.join(
+  path.dirname(fileURLToPath(import.meta.url)),
+  '..',
+  '..',
+  'migrations',
+)
 export const CONTROL_MIGRATIONS = path.join(migrationsRoot, 'control')
 export const DATA_MIGRATIONS = path.join(migrationsRoot, 'data')
 
@@ -36,8 +41,12 @@ export function openSqlite(file: string): Database.Database {
   sqlite.pragma('journal_mode = WAL')
   sqlite.pragma('foreign_keys = ON')
   // SQLite に無い関数。fold は検索（db/like.ts）、sha256 はマイグレーションの SQL が使う。
-  sqlite.function('fold', { deterministic: true }, (text) => (text === null ? null : foldText(String(text))))
-  sqlite.function('sha256', { deterministic: true }, (text) => (text === null ? null : createHash('sha256').update(String(text)).digest('hex')))
+  sqlite.function('fold', { deterministic: true }, (text) =>
+    text === null ? null : foldText(String(text)),
+  )
+  sqlite.function('sha256', { deterministic: true }, (text) =>
+    text === null ? null : createHash('sha256').update(String(text)).digest('hex'),
+  )
   return sqlite
 }
 

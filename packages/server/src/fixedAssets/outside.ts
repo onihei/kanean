@@ -1,7 +1,13 @@
 import { and, asc, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm'
 import { yen, type OutsideDepreciation } from '@kanean/shared'
 import { GENERATED_SOURCES } from '../closing/entries.js'
-import { depreciationEntries, fiscalYears, journalEntries, journalLines, openingBalances } from '../db/data/schema.js'
+import {
+  depreciationEntries,
+  fiscalYears,
+  journalEntries,
+  journalLines,
+  openingBalances,
+} from '../db/data/schema.js'
 import { findAccountIdByName, openFiscalYears } from '../db/lookups.js'
 import type { DataDb } from '../db/router.js'
 import { setRecordMethod } from '../masters/businessSettings.js'
@@ -30,7 +36,14 @@ export function outsideDepreciation(db: DataDb, fiscalYearId: number): OutsideEn
     .selectDistinct({ id: journalEntries.id })
     .from(journalEntries)
     .innerJoin(journalLines, eq(journalLines.entryId, journalEntries.id))
-    .where(and(eq(journalEntries.fiscalYearId, fiscalYearId), eq(journalEntries.status, 'confirmed'), eq(journalLines.accountId, expenseId), notInArray(journalEntries.source, [...GENERATED_SOURCES])))
+    .where(
+      and(
+        eq(journalEntries.fiscalYearId, fiscalYearId),
+        eq(journalEntries.status, 'confirmed'),
+        eq(journalLines.accountId, expenseId),
+        notInArray(journalEntries.source, [...GENERATED_SOURCES]),
+      ),
+    )
     .all()
     .map((r) => r.id)
   if (ids.length === 0) return []
@@ -40,13 +53,28 @@ export function outsideDepreciation(db: DataDb, fiscalYearId: number): OutsideEn
   const assets = assetAccounts(db)
   const entries = new Map<number, OutsideEntry>()
   for (const l of db
-    .select({ id: journalEntries.id, date: journalEntries.entryDate, description: journalEntries.description, side: journalLines.side, accountId: journalLines.accountId, amount: journalLines.amount })
+    .select({
+      id: journalEntries.id,
+      date: journalEntries.entryDate,
+      description: journalEntries.description,
+      side: journalLines.side,
+      accountId: journalLines.accountId,
+      amount: journalLines.amount,
+    })
     .from(journalLines)
     .innerJoin(journalEntries, eq(journalLines.entryId, journalEntries.id))
     .where(inArray(journalEntries.id, ids))
     .orderBy(asc(journalEntries.entryDate), asc(journalEntries.id), asc(journalLines.lineNo))
     .all()) {
-    const entry = entries.get(l.id) ?? { id: l.id, date: l.date, description: l.description, amount: yen(0), only: true, total: 0, credited: [] }
+    const entry = entries.get(l.id) ?? {
+      id: l.id,
+      date: l.date,
+      description: l.description,
+      amount: yen(0),
+      only: true,
+      total: 0,
+      credited: [],
+    }
     const debit = l.side === 'debit' ? l.amount : -l.amount
     if (l.accountId === expenseId) entry.amount = yen(entry.amount + debit)
     else if (l.accountId === accumulatedId || assets.has(l.accountId)) {
@@ -66,17 +94,28 @@ export function adoptDirectMethod(db: DataDb): boolean {
   if (recordMethodOf(db) === 'direct') return false
   const accumulatedId = findAccountIdByName(db, ACCUMULATED)
   if (accumulatedId !== null) {
-    const used = (table: typeof journalLines | typeof openingBalances) => db.select({ id: table.id }).from(table).where(eq(table.accountId, accumulatedId)).limit(1).get() !== undefined
+    const used = (table: typeof journalLines | typeof openingBalances) =>
+      db
+        .select({ id: table.id })
+        .from(table)
+        .where(eq(table.accountId, accumulatedId))
+        .limit(1)
+        .get() !== undefined
     if (used(journalLines) || used(openingBalances)) return false
   }
   const assets = assetAccounts(db)
   const tangible = (id: number) => ['equipment', 'building'].includes(assets.get(id)!.kind)
-  const direct = db.select({ id: fiscalYears.id }).from(fiscalYears).all().some((y) => outsideDepreciation(db, y.id).some((e) => e.credited.some(tangible)))
+  const direct = db
+    .select({ id: fiscalYears.id })
+    .from(fiscalYears)
+    .all()
+    .some((y) => outsideDepreciation(db, y.id).some((e) => e.credited.some(tangible)))
   if (direct) setRecordMethod(db, 'direct')
   return direct
 }
 
-const sum = <T>(rows: readonly T[], of: (row: T) => number): number => rows.reduce((total, row) => total + of(row), 0)
+const sum = <T>(rows: readonly T[], of: (row: T) => number): number =>
+  rows.reduce((total, row) => total + of(row), 0)
 
 interface Planned {
   assetId: number
@@ -97,33 +136,74 @@ export interface OutsideMatch {
  * 台帳の償却と、外から入れた仕訳を組にする。端数処理はソフトによって違うので、1件につき1円までの差は同じとみなす。
  * 1件ずつ組にできなければ、合計どうしで比べる（1本の仕訳にまとめたり、家事分を別の仕訳で引いたりするソフトがある）。
  */
-export function matchOutside(planned: readonly Planned[], entries: readonly OutsideEntry[]): OutsideMatch[] {
+export function matchOutside(
+  planned: readonly Planned[],
+  entries: readonly OutsideEntry[],
+): OutsideMatch[] {
   const left = [...entries]
   const matches: OutsideMatch[] = []
   const rest: Planned[] = []
   const near = (a: number, b: number, slack: number): boolean => Math.abs(a - b) <= slack
   for (const p of planned) {
-    const fits = (slack: number) => (e: OutsideEntry) => e.amount > 0 && near(e.amount, p.expense, slack) && near(e.total, p.total, slack)
+    const fits = (slack: number) => (e: OutsideEntry) =>
+      e.amount > 0 && near(e.amount, p.expense, slack) && near(e.total, p.total, slack)
     const own = (e: OutsideEntry) => p.accountId !== null && e.credited.includes(p.accountId)
-    const at = [(e: OutsideEntry) => fits(0)(e) && own(e), fits(0), (e: OutsideEntry) => fits(1)(e) && own(e), fits(1)].map((test) => left.findIndex(test)).find((i) => i >= 0)
+    const at = [
+      (e: OutsideEntry) => fits(0)(e) && own(e),
+      fits(0),
+      (e: OutsideEntry) => fits(1)(e) && own(e),
+      fits(1),
+    ]
+      .map((test) => left.findIndex(test))
+      .find((i) => i >= 0)
     if (at === undefined) {
       rest.push(p)
       continue
     }
     const [entry] = left.splice(at, 1)
-    matches.push({ assetId: p.assetId, entryId: entry.id, expense: entry.amount, total: entry.total })
+    matches.push({
+      assetId: p.assetId,
+      entryId: entry.id,
+      expense: entry.amount,
+      total: entry.total,
+    })
   }
 
   const expense = sum(left, (e) => e.amount)
-  if (rest.length === 0 || left.length === 0 || expense <= 0 || !near(expense, sum(rest, (p) => p.expense), rest.length)) return matches
+  if (
+    rest.length === 0 ||
+    left.length === 0 ||
+    expense <= 0 ||
+    !near(
+      expense,
+      sum(rest, (p) => p.expense),
+      rest.length,
+    )
+  )
+    return matches
   const total = sum(left, (e) => e.total)
   // 合計の端数の差は、いちばん額の大きい資産に寄せる。
   const largest = rest.reduce((a, b) => (b.total > a.total ? b : a))
-  const spare = { expense: expense - sum(rest, (p) => p.expense), total: near(total, sum(rest, (p) => p.total), rest.length) ? total - sum(rest, (p) => p.total) : 0 }
+  const spare = {
+    expense: expense - sum(rest, (p) => p.expense),
+    total: near(
+      total,
+      sum(rest, (p) => p.total),
+      rest.length,
+    )
+      ? total - sum(rest, (p) => p.total)
+      : 0,
+  }
   for (const p of rest) {
-    const entry = left.find((e) => p.accountId !== null && e.credited.includes(p.accountId)) ?? left[0]
+    const entry =
+      left.find((e) => p.accountId !== null && e.credited.includes(p.accountId)) ?? left[0]
     const extra = p === largest ? spare : { expense: 0, total: 0 }
-    matches.push({ assetId: p.assetId, entryId: entry.id, expense: p.expense + extra.expense, total: p.total + extra.total })
+    matches.push({
+      assetId: p.assetId,
+      entryId: entry.id,
+      expense: p.expense + extra.expense,
+      total: p.total + extra.total,
+    })
   }
   return matches
 }
@@ -141,9 +221,24 @@ export function syncOutsideDepreciation(db: DataDb): void {
 
 function syncYear(db: DataDb, fiscalYearId: number, year: number): void {
   // 結び付けていた仕訳が消えたら、その償却の記録も要らない。
-  db.delete(depreciationEntries).where(and(eq(depreciationEntries.fiscalYearId, fiscalYearId), isNull(depreciationEntries.journalEntryId))).run()
+  db.delete(depreciationEntries)
+    .where(
+      and(
+        eq(depreciationEntries.fiscalYearId, fiscalYearId),
+        isNull(depreciationEntries.journalEntryId),
+      ),
+    )
+    .run()
   const rows = db
-    .select({ id: depreciationEntries.id, assetId: depreciationEntries.fixedAssetId, entryId: depreciationEntries.journalEntryId, total: depreciationEntries.depreciationAmount, expense: depreciationEntries.businessAmount, opening: depreciationEntries.openingBookValue, outside: sql<number>`${journalEntries.source} not in ${[...GENERATED_SOURCES]}` })
+    .select({
+      id: depreciationEntries.id,
+      assetId: depreciationEntries.fixedAssetId,
+      entryId: depreciationEntries.journalEntryId,
+      total: depreciationEntries.depreciationAmount,
+      expense: depreciationEntries.businessAmount,
+      opening: depreciationEntries.openingBookValue,
+      outside: sql<number>`${journalEntries.source} not in ${[...GENERATED_SOURCES]}`,
+    })
     .from(depreciationEntries)
     .innerJoin(journalEntries, eq(depreciationEntries.journalEntryId, journalEntries.id))
     .where(eq(depreciationEntries.fiscalYearId, fiscalYearId))
@@ -156,27 +251,57 @@ function syncYear(db: DataDb, fiscalYearId: number, year: number): void {
   const booked = new Set(rows.filter((r) => !r.outside).map((r) => r.assetId))
   const plans = new Map(
     listAssetRows(db)
-      .filter((asset) => !booked.has(asset.id) && (!isGoneBy(asset, year) || keepsDepreciating(asset)))
+      .filter(
+        (asset) => !booked.has(asset.id) && (!isGoneBy(asset, year) || keepsDepreciating(asset)),
+      )
       .flatMap((asset) => {
         const plan = assetYears(db, asset, { planned: year })?.years.find((y) => y.year === year)
         return plan ? [[asset.id, { asset, plan }] as const] : []
       }),
   )
   const matches = matchOutside(
-    [...plans.values()].filter(({ plan }) => plan.businessAmount > 0).map(({ asset, plan }) => ({ assetId: asset.id, accountId: asset.accountId, expense: plan.businessAmount, total: plan.depreciationAmount })),
+    [...plans.values()]
+      .filter(({ plan }) => plan.businessAmount > 0)
+      .map(({ asset, plan }) => ({
+        assetId: asset.id,
+        accountId: asset.accountId,
+        expense: plan.businessAmount,
+        total: plan.depreciationAmount,
+      })),
     entries,
   )
   const opening = (m: OutsideMatch) => plans.get(m.assetId)!.plan.openingBookValue
-  const keyOf = (r: { assetId: number; entryId: number | null; expense: number; total: number }, at: number): string => [r.assetId, r.entryId, r.expense, r.total, at].join('/')
+  const keyOf = (
+    r: { assetId: number; entryId: number | null; expense: number; total: number },
+    at: number,
+  ): string => [r.assetId, r.entryId, r.expense, r.total, at].join('/')
   const wanted = new Set(matches.map((m) => keyOf(m, opening(m))))
-  if (linked.length === matches.length && linked.every((r) => wanted.has(keyOf(r, r.opening)))) return
+  if (linked.length === matches.length && linked.every((r) => wanted.has(keyOf(r, r.opening))))
+    return
 
   db.transaction((tx) => {
-    if (linked.length > 0) tx.delete(depreciationEntries).where(inArray(depreciationEntries.id, linked.map((r) => r.id))).run()
+    if (linked.length > 0)
+      tx.delete(depreciationEntries)
+        .where(
+          inArray(
+            depreciationEntries.id,
+            linked.map((r) => r.id),
+          ),
+        )
+        .run()
     for (const m of matches) {
       const { plan } = plans.get(m.assetId)!
       tx.insert(depreciationEntries)
-        .values({ fixedAssetId: m.assetId, fiscalYearId, openingBookValue: plan.openingBookValue, depreciationAmount: m.total, businessAmount: m.expense, closingBookValue: plan.openingBookValue - m.total, businessUseRatio: plan.businessUseRatio, journalEntryId: m.entryId })
+        .values({
+          fixedAssetId: m.assetId,
+          fiscalYearId,
+          openingBookValue: plan.openingBookValue,
+          depreciationAmount: m.total,
+          businessAmount: m.expense,
+          closingBookValue: plan.openingBookValue - m.total,
+          businessUseRatio: plan.businessUseRatio,
+          journalEntryId: m.entryId,
+        })
         .run()
     }
   })
@@ -188,15 +313,29 @@ export function unmatchedOutside(db: DataDb, fiscalYearId: number): OutsideDepre
   const matched = matchedOutside(db, fiscalYearId)
   if (sum(entries, (e) => e.amount) === sum(matched, (m) => m.amount)) return []
   const linked = new Set(matched.map((m) => m.entryId))
-  return entries.filter((e) => !linked.has(e.id)).map(({ id, date, description, amount, only }) => ({ id, date, description, amount, only }))
+  return entries
+    .filter((e) => !linked.has(e.id))
+    .map(({ id, date, description, amount, only }) => ({ id, date, description, amount, only }))
 }
 
 /** 台帳に結び付いている、外から入れた償却。 */
-export function matchedOutside(db: DataDb, fiscalYearId: number): { assetId: number; entryId: number; amount: number }[] {
+export function matchedOutside(
+  db: DataDb,
+  fiscalYearId: number,
+): { assetId: number; entryId: number; amount: number }[] {
   return db
-    .select({ assetId: depreciationEntries.fixedAssetId, entryId: journalEntries.id, amount: depreciationEntries.businessAmount })
+    .select({
+      assetId: depreciationEntries.fixedAssetId,
+      entryId: journalEntries.id,
+      amount: depreciationEntries.businessAmount,
+    })
     .from(depreciationEntries)
     .innerJoin(journalEntries, eq(depreciationEntries.journalEntryId, journalEntries.id))
-    .where(and(eq(depreciationEntries.fiscalYearId, fiscalYearId), notInArray(journalEntries.source, [...GENERATED_SOURCES])))
+    .where(
+      and(
+        eq(depreciationEntries.fiscalYearId, fiscalYearId),
+        notInArray(journalEntries.source, [...GENERATED_SOURCES]),
+      ),
+    )
     .all()
 }

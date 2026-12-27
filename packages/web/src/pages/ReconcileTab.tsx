@@ -48,12 +48,24 @@ function AccountPanel({ account: a }: { account: AccountReconcile }) {
       title={name ?? parent}
       note={
         <span className={ok ? 'badge ok' : 'badge warn'}>
-          {ok ? (a.draftAmount === 0 ? '合っています' : '確認待ちを確定すると合います') : '合っていません'}
+          {ok
+            ? a.draftAmount === 0
+              ? '合っています'
+              : '確認待ちを確定すると合います'
+            : '合っていません'}
         </span>
       }
       actions={
         a.accountId !== null && (
-          <a className="btn btn-sm" aria-label={`${name ?? parent}の元帳を見る`} href={formatHash({ tab: 'ledger', ledgerAccountId: a.accountId, ledgerSubId: a.subAccountId ?? undefined })}>
+          <a
+            className="btn btn-sm"
+            aria-label={`${name ?? parent}の元帳を見る`}
+            href={formatHash({
+              tab: 'ledger',
+              ledgerAccountId: a.accountId,
+              ledgerSubId: a.subAccountId ?? undefined,
+            })}
+          >
             元帳を見る
           </a>
         )
@@ -75,20 +87,37 @@ function AccountPanel({ account: a }: { account: AccountReconcile }) {
 }
 
 /** @param flow 入金と出金を差し引きした額。出金が多いだけなので、マイナスでも赤くしない。 */
-const Figure = ({ label, value, strong = false, flow = false }: { label: string; value: number | null; strong?: boolean; flow?: boolean }) => (
+const Figure = ({
+  label,
+  value,
+  strong = false,
+  flow = false,
+}: {
+  label: string
+  value: number | null
+  strong?: boolean
+  flow?: boolean
+}) => (
   <div>
     <dt>{label}</dt>
-    <dd className={strong && value !== 0 ? 'warn-text' : undefined}>{value === null ? '—' : flow ? <Money v={-value} less /> : <Money v={value} />}</dd>
+    <dd className={strong && value !== 0 ? 'warn-text' : undefined}>
+      {value === null ? '—' : flow ? <Money v={-value} less /> : <Money v={value} />}
+    </dd>
   </div>
 )
 
 /** 帳簿の側で何が起きていそうか。 */
 function causeOf(d: BalanceDifference): string {
-  const name = d.cause && 'description' in d.cause && d.cause.description ? `「${d.cause.description}」` : ''
-  if (d.cause?.kind === 'entry') return `明細に無い仕訳${name}が、帳簿にあります（二重の記帳か、別の口座の取引）`
+  const name =
+    d.cause && 'description' in d.cause && d.cause.description ? `「${d.cause.description}」` : ''
+  if (d.cause?.kind === 'entry')
+    return `明細に無い仕訳${name}が、帳簿にあります（二重の記帳か、別の口座の取引）`
   if (d.cause?.kind === 'raw') return `明細${name}が、仕訳になっていません`
-  if (d.cause?.kind === 'opening') return `最初の明細（${monthDay(d.cause.firstDate)}）より前の取引が帳簿に無いか、開始残高が違います`
-  return d.amount < 0 ? '入金の仕訳が重複しているか、出金の仕訳が足りません' : '出金の仕訳が重複しているか、入金の仕訳が足りません'
+  if (d.cause?.kind === 'opening')
+    return `最初の明細（${monthDay(d.cause.firstDate)}）より前の取引が帳簿に無いか、開始残高が違います`
+  return d.amount < 0
+    ? '入金の仕訳が重複しているか、出金の仕訳が足りません'
+    : '出金の仕訳が重複しているか、入金の仕訳が足りません'
 }
 
 /** 古い差から直すと後ろの差も消えることが多いので、はじめは先頭だけを出す。 */
@@ -100,7 +129,11 @@ function Differences({ account: a }: { account: AccountReconcile }) {
   const [, setRawView] = useKept('raw', RAW_VIEW)
   const [all, setAll] = useState(false)
   const [openId, setOpenId] = useState<number | null>(null)
-  const ledger = formatHash({ tab: 'ledger', ledgerAccountId: a.accountId ?? undefined, ledgerSubId: a.subAccountId ?? undefined })
+  const ledger = formatHash({
+    tab: 'ledger',
+    ledgerAccountId: a.accountId ?? undefined,
+    ledgerSubId: a.subAccountId ?? undefined,
+  })
   const shown = all ? a.differences : a.differences.slice(0, FIRST)
   const fix = openingFix(a)
   return (
@@ -132,19 +165,34 @@ function Differences({ account: a }: { account: AccountReconcile }) {
                         {fix.action}
                       </button>
                     ) : cause?.kind === 'entry' ? (
-                      <button type="button" className="btn-link small" onClick={() => setOpenId(cause.id)}>
+                      <button
+                        type="button"
+                        className="btn-link small"
+                        onClick={() => setOpenId(cause.id)}
+                      >
                         仕訳を見る
                       </button>
                     ) : cause?.kind === 'raw' ? (
-                      <a className="btn-link small" href={formatHash({ tab: 'raw' })} onClick={() => setRawView({ ...RAW_VIEW, q: cause.description ?? '' })}>
+                      <a
+                        className="btn-link small"
+                        href={formatHash({ tab: 'raw' })}
+                        onClick={() => setRawView({ ...RAW_VIEW, q: cause.description ?? '' })}
+                      >
                         明細を見る
                       </a>
                     ) : d.date ? (
-                      <a className="btn-link small" href={ledger} onClick={() => setPeriod({ month: d.date!.slice(0, 7), upTo: false })}>
+                      <a
+                        className="btn-link small"
+                        href={ledger}
+                        onClick={() => setPeriod({ month: d.date!.slice(0, 7), upTo: false })}
+                      >
                         元帳の{Number(d.date.slice(5, 7))}月を見る
                       </a>
                     ) : (
-                      <a className="btn-link small" href={formatHash({ tab: 'settings', settingsSection: 'opening' })}>
+                      <a
+                        className="btn-link small"
+                        href={formatHash({ tab: 'settings', settingsSection: 'opening' })}
+                      >
                         開始残高を見る
                       </a>
                     )}
@@ -172,7 +220,9 @@ function Gaps({ account: a }: { account: AccountReconcile }) {
       <h3>
         <Icon name="warn" size={14} /> 取り込んでいない取引がありそうなところ
       </h3>
-      <p className="sub small">次の明細の前に、まだ取り込んでいない取引があります。その期間の明細をもう一度取り込んでください（取込済みの分は重複しません）。</p>
+      <p className="sub small">
+        次の明細の前に、まだ取り込んでいない取引があります。その期間の明細をもう一度取り込んでください（取込済みの分は重複しません）。
+      </p>
       <div className="tbl-wrap">
         <table className="tbl">
           <thead>

@@ -61,7 +61,8 @@ export async function exportBookData(
   outPath: string,
 ): Promise<ExportBookResult> {
   assertValidBookId(bookId)
-  const bookName = router.controlDb().select().from(books).where(eq(books.id, bookId)).all()[0]?.name ?? null
+  const bookName =
+    router.controlDb().select().from(books).where(eq(books.id, bookId)).all()[0]?.name ?? null
   // data plane を開いておく（未作成でも migrate＋seed 済みの正規 DB を確実に持つ）。
   router.bookDb(bookId)
 
@@ -106,7 +107,11 @@ export async function exportBookData(
         sha256: sha256File(tmpDb),
         byteSize: fs.statSync(tmpDb).size,
       },
-      attachments: { count: attachments.length, totalBytes: attachmentBytes, skipped: skippedAttachments },
+      attachments: {
+        count: attachments.length,
+        totalBytes: attachmentBytes,
+        skipped: skippedAttachments,
+      },
       fileCount,
     }
 

@@ -1,6 +1,12 @@
 import { describe, it, expect } from 'vitest'
 import { yen } from '@kanean/shared'
-import { annualizeIncome, estimateResidentTax, estimateBusinessTax, estimateDonationLimit, nextYearPrepayment } from '../forecast.js'
+import {
+  annualizeIncome,
+  estimateResidentTax,
+  estimateBusinessTax,
+  estimateDonationLimit,
+  nextYearPrepayment,
+} from '../forecast.js'
 
 describe('annualizeIncome — 期中実績の年換算（×12/経過月・floor）', () => {
   it('6ヶ月で300万 → 600万（×2）', () => {
@@ -30,11 +36,19 @@ describe('annualizeIncome — 期中実績の年換算（×12/経過月・floor�
 
 describe('estimateResidentTax — 住民税概算（所得割10%＋均等割5,000円）', () => {
   const of = (totalIncome: number, otherDeductions = 0) =>
-    estimateResidentTax({ year: 2026, totalIncome: yen(totalIncome), otherDeductions: yen(otherDeductions) })
+    estimateResidentTax({
+      year: 2026,
+      totalIncome: yen(totalIncome),
+      otherDeductions: yen(otherDeductions),
+    })
 
   it('基礎控除は住民税の43万円で計算する（所得税の104万円ではない）', () => {
     // 4,000,000 − 600,000 − 430,000 ＝ 2,970,000 → 所得割 297,000 ＋ 均等割 5,000
-    expect(of(4_000_000, 600_000)).toEqual({ taxableIncome: 2_970_000, incomeLevy: 297_000, total: 302_000 })
+    expect(of(4_000_000, 600_000)).toEqual({
+      taxableIncome: 2_970_000,
+      incomeLevy: 297_000,
+      total: 302_000,
+    })
   })
 
   it('課税所得は千円未満切捨て', () => {
@@ -63,11 +77,20 @@ describe('estimateDonationLimit — ふるさと納税の上限の目安', () =>
 
 describe('ふるさと納税は、住民税では税額から引く', () => {
   const resident = (amount: number) =>
-    estimateResidentTax({ year: 2026, totalIncome: yen(4_000_000), otherDeductions: yen(600_000), donation: { amount: yen(amount), incomeTaxTaxable: yen(2_360_000) } })
+    estimateResidentTax({
+      year: 2026,
+      totalIncome: yen(4_000_000),
+      otherDeductions: yen(600_000),
+      donation: { amount: yen(amount), incomeTaxTaxable: yen(2_360_000) },
+    })
 
   it('上限までなら、所得税で戻る分と合わせて自己負担が2,000円になる', () => {
     // 74,000 × 10% ＝ 7,400、74,000 × 79.79% ＝ 59,044（所得割の20% ＝ 59,400 以内）
-    expect(resident(76_000)).toEqual({ taxableIncome: 2_970_000, incomeLevy: 297_000, total: 302_000 - 7_400 - 59_044 })
+    expect(resident(76_000)).toEqual({
+      taxableIncome: 2_970_000,
+      incomeLevy: 297_000,
+      total: 302_000 - 7_400 - 59_044,
+    })
     // 所得税で戻る 74,000 × 10.21% ＝ 7,555 と合わせて 73,999
     expect(7_400 + 59_044 + 7_555).toBe(73_999)
   })
@@ -113,6 +136,8 @@ describe('estimateBusinessTax — 個人事業税概算（事業主控除290万�
 
   // 東京都の事業主控除の表: 1か月 242,000・5か月 1,209,000・9か月 2,175,000（千円未満は切上げ）
   it('年の途中で開業した年は、事業主控除が月割りになる', () => {
-    expect([1, 3, 5, 9].map((months) => estimateBusinessTax(yen(3_242_000), months))).toEqual([150_000, 125_850, 101_650, 53_350])
+    expect([1, 3, 5, 9].map((months) => estimateBusinessTax(yen(3_242_000), months))).toEqual([
+      150_000, 125_850, 101_650, 53_350,
+    ])
   })
 })

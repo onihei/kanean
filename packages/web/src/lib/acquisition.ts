@@ -9,7 +9,8 @@ const POLL_MS = 1500
 /** 進み具合の問い合わせがこの回数続けて失敗したら諦める（アプリの再起動で仕事ごと消えた場合など）。 */
 const MAX_FAILURES = 4
 
-export const isRunning = (job: AcquisitionJob | undefined): boolean => job?.state === 'starting' || job?.state === 'awaiting_login' || job?.state === 'fetching'
+export const isRunning = (job: AcquisitionJob | undefined): boolean =>
+  job?.state === 'starting' || job?.state === 'awaiting_login' || job?.state === 'fetching'
 
 export interface Acquisition {
   /** アプリが明細を取りに行けるサービスなら、その対象。ブラウザで開いているときは無い。 */
@@ -21,8 +22,16 @@ export interface Acquisition {
 
 /** アプリが明細を取りに行けるサービスか。ブラウザで開いている（server 単体の）ときは、このルートが無い。 */
 export function useTargetOf(): Acquisition['targetOf'] {
-  const targets = useQuery('acquisitionTargets', null, () => api.acquisitionTargets().catch(() => null), true).data
-  return (key) => (targets?.crawlerAvailable ? targets.targets.find((t) => t.source === key && t.hasCrawler) : undefined)
+  const targets = useQuery(
+    'acquisitionTargets',
+    null,
+    () => api.acquisitionTargets().catch(() => null),
+    true,
+  ).data
+  return (key) =>
+    targets?.crawlerAvailable
+      ? targets.targets.find((t) => t.source === key && t.hasCrawler)
+      : undefined
 }
 
 /** @param onDone 取込が終わったとき（画面を開く前に終わっていた分では呼ばない）。 */
@@ -62,14 +71,17 @@ export function useAcquisition(onDone: (job: AcquisitionJob) => void): Acquisiti
           if (++failures < MAX_FAILURES) return
           clearInterval(timer)
           take([])
-          toastError('取込の進み具合を確認できなくなりました。アプリを起動し直したときは、もう一度「取り込む」から始めてください')
+          toastError(
+            '取込の進み具合を確認できなくなりました。アプリを起動し直したときは、もう一度「取り込む」から始めてください',
+          )
         },
       )
     }, POLL_MS)
     return () => clearInterval(timer)
   }, [running, take])
 
-  const replace = (job: AcquisitionJob) => take([job, ...latest.current.jobs.filter((j) => j.source !== job.source)])
+  const replace = (job: AcquisitionJob) =>
+    take([job, ...latest.current.jobs.filter((j) => j.source !== job.source)])
   return {
     targetOf,
     jobOf: (key) => jobs.find((j) => j.source === key),

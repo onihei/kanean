@@ -8,7 +8,11 @@ import { seedDataPlane } from '../../db/data/seed.js'
 import { accounts, fiscalYears, taxCategories } from '../../db/data/schema.js'
 import { createManualEntry } from '../../journal/manualEntry.js'
 import { updateBusinessSettings } from '../../masters/businessSettings.js'
-import { buildConsumptionTaxReturn, collectTaxableSales, saveConsumptionInputs } from '../consumptionTax.js'
+import {
+  buildConsumptionTaxReturn,
+  collectTaxableSales,
+  saveConsumptionInputs,
+} from '../consumptionTax.js'
 import { updateTaxProfile } from '../profile.js'
 
 let tmp: string
@@ -34,9 +38,27 @@ function setup(...years: number[]): { db: DataDb; fyIds: number[] } {
 }
 
 /** 普通預金と売上高の仕訳を、税区分を付けて計上する。 */
-function post(db: DataDb, fyId: number, code: string, amount: number, side: 'debit' | 'credit' = 'credit', year = 2026, accountName = '売上高', day = '06-01') {
-  const account = (name: string) => db.select().from(accounts).all().find((a) => a.name === name)!.id
-  const category = db.select().from(taxCategories).all().find((c) => c.code === code)!.id
+function post(
+  db: DataDb,
+  fyId: number,
+  code: string,
+  amount: number,
+  side: 'debit' | 'credit' = 'credit',
+  year = 2026,
+  accountName = '売上高',
+  day = '06-01',
+) {
+  const account = (name: string) =>
+    db
+      .select()
+      .from(accounts)
+      .all()
+      .find((a) => a.name === name)!.id
+  const category = db
+    .select()
+    .from(taxCategories)
+    .all()
+    .find((c) => c.code === code)!.id
   createManualEntry(db, {
     fiscalYearId: fyId,
     entryDate: `${year}-${day}`,
@@ -53,7 +75,12 @@ describe('buildConsumptionTaxReturn — 帳簿から申告額を作る', () => {
     updateTaxProfile(db, fyIds[0], { taxMethod: 'simplified', taxBusinessCategory: 5 })
     post(db, fyIds[0], 'SALE_10', 11_000_000)
     const r = buildConsumptionTaxReturn(db, fyIds[0])
-    expect(r).toMatchObject({ year: 2026, businessCategory: 5, businessCategorySet: true, note: null })
+    expect(r).toMatchObject({
+      year: 2026,
+      businessCategory: 5,
+      businessCategorySet: true,
+      note: null,
+    })
     expect(r.calc).toMatchObject({ nationalTax: 390_000, localTax: 110_000, payable: 500_000 })
   })
 
@@ -84,7 +111,12 @@ describe('buildConsumptionTaxReturn — 帳簿から申告額を作る', () => {
     post(db, fyIds[0], 'SALE_1', 20_200_000, 'credit', 2027)
     post(db, fyIds[0], 'SALE_10', 3_300_000, 'credit', 2027)
     const { calc } = buildConsumptionTaxReturn(db, fyIds[0])
-    expect(calc?.taxableSales).toEqual({ food: 20_000_000, reduced: 0, standard: 3_000_000, total: 23_000_000 })
+    expect(calc?.taxableSales).toEqual({
+      food: 20_000_000,
+      reduced: 0,
+      standard: 3_000_000,
+      total: 23_000_000,
+    })
     expect(calc?.payable).toBe(60_000)
   })
 
@@ -127,9 +159,15 @@ describe('buildConsumptionTaxReturn — 帳簿から申告額を作る', () => {
     const { db, fyIds } = setup()
     post(db, fyIds[0], 'SALE_10', 11_000_000)
     updateTaxProfile(db, fyIds[0], { taxMethod: 'exempt' })
-    expect(buildConsumptionTaxReturn(db, fyIds[0])).toMatchObject({ calc: null, note: expect.stringContaining('免税') })
+    expect(buildConsumptionTaxReturn(db, fyIds[0])).toMatchObject({
+      calc: null,
+      note: expect.stringContaining('免税'),
+    })
     updateTaxProfile(db, fyIds[0], { taxMethod: 'general' })
-    expect(buildConsumptionTaxReturn(db, fyIds[0])).toMatchObject({ calc: null, note: expect.stringContaining('一般課税') })
+    expect(buildConsumptionTaxReturn(db, fyIds[0])).toMatchObject({
+      calc: null,
+      note: expect.stringContaining('一般課税'),
+    })
   })
 })
 
@@ -138,11 +176,19 @@ describe('buildConsumptionTaxReturn — 2割特例・3割特例', () => {
     const { db, fyIds } = setup()
     updateTaxProfile(db, fyIds[0], { taxMethod: 'simplified', taxBusinessCategory: 5 })
     post(db, fyIds[0], 'SALE_10', 11_000_000)
-    expect(buildConsumptionTaxReturn(db, fyIds[0]).alternative).toEqual({ method: 'special20', payable: 200_000 })
+    expect(buildConsumptionTaxReturn(db, fyIds[0]).alternative).toEqual({
+      method: 'special20',
+      payable: 200_000,
+    })
 
     saveConsumptionInputs(db, fyIds[0], { specialRelief: true, basePeriodSales: yen(8_000_000) })
     const r = buildConsumptionTaxReturn(db, fyIds[0])
-    expect(r.calc).toMatchObject({ method: 'special20', nationalTax: 156_000, localTax: 44_000, payable: 200_000 })
+    expect(r.calc).toMatchObject({
+      method: 'special20',
+      nationalTax: 156_000,
+      localTax: 44_000,
+      payable: 200_000,
+    })
     expect(r.specialRelief).toEqual({ rate: 20, applied: true, withinSalesLimit: true })
     expect(r.alternative).toEqual({ method: 'simplified', payable: 500_000 })
   })
@@ -152,7 +198,10 @@ describe('buildConsumptionTaxReturn — 2割特例・3割特例', () => {
     updateTaxProfile(db, fyIds[0], { taxMethod: 'general' })
     post(db, fyIds[0], 'SALE_10', 11_000_000)
     saveConsumptionInputs(db, fyIds[0], { specialRelief: true })
-    expect(buildConsumptionTaxReturn(db, fyIds[0])).toMatchObject({ calc: { method: 'special20', payable: 200_000 }, alternative: null })
+    expect(buildConsumptionTaxReturn(db, fyIds[0])).toMatchObject({
+      calc: { method: 'special20', payable: 200_000 },
+      alternative: null,
+    })
   })
 
   it('2027年分は3割特例、2029年分は特例なし', () => {
@@ -161,8 +210,14 @@ describe('buildConsumptionTaxReturn — 2割特例・3割特例', () => {
       updateTaxProfile(db, id, { taxMethod: 'general' })
       saveConsumptionInputs(db, id, { specialRelief: true })
     }
-    expect(buildConsumptionTaxReturn(db, fyIds[0]).specialRelief).toMatchObject({ rate: 30, applied: true })
-    expect(buildConsumptionTaxReturn(db, fyIds[1])).toMatchObject({ specialRelief: null, calc: null })
+    expect(buildConsumptionTaxReturn(db, fyIds[0]).specialRelief).toMatchObject({
+      rate: 30,
+      applied: true,
+    })
+    expect(buildConsumptionTaxReturn(db, fyIds[1])).toMatchObject({
+      specialRelief: null,
+      calc: null,
+    })
   })
 
   it('基準期間の課税売上高は、入力が無ければ帳簿の前々年から求める', () => {
@@ -174,7 +229,12 @@ describe('buildConsumptionTaxReturn — 2割特例・3割特例', () => {
       specialRelief: { withinSalesLimit: false },
     })
     saveConsumptionInputs(db, fyIds[1], { basePeriodSales: yen(9_000_000) })
-    expect(buildConsumptionTaxReturn(db, fyIds[1]).basePeriod).toEqual({ year: 2024, sales: 9_000_000, source: 'input', untaxed: null })
+    expect(buildConsumptionTaxReturn(db, fyIds[1]).basePeriod).toEqual({
+      year: 2024,
+      sales: 9_000_000,
+      source: 'input',
+      untaxed: null,
+    })
   })
 })
 
@@ -198,17 +258,41 @@ describe('buildConsumptionTaxReturn — 免税だった年と、課税事業者�
     updateTaxProfile(db, fyIds[0], { taxableFrom: '2024-10-01' })
     post(db, fyIds[0], 'SALE_10', 7_500_000, 'credit', 2024, '売上高', '09-30')
     post(db, fyIds[0], 'SALE_10', 3_300_000, 'credit', 2024, '売上高', '10-01')
-    expect(buildConsumptionTaxReturn(db, fyIds[1]).basePeriod).toEqual({ year: 2024, sales: 10_500_000, source: 'book', untaxed: 'part' })
+    expect(buildConsumptionTaxReturn(db, fyIds[1]).basePeriod).toEqual({
+      year: 2024,
+      sales: 10_500_000,
+      source: 'book',
+      untaxed: 'part',
+    })
   })
 
   it('年の途中で課税事業者になった年は、その日からの売上だけで計算する（月55万円・7月から・2割特例 → 60,000円）', () => {
     const { db, fyIds } = setup()
-    updateTaxProfile(db, fyIds[0], { taxMethod: 'simplified', taxBusinessCategory: 5, taxableFrom: '2026-07-01' })
-    for (let month = 1; month <= 12; month++) post(db, fyIds[0], 'SALE_10', 550_000, 'credit', 2026, '売上高', `${String(month).padStart(2, '0')}-20`)
+    updateTaxProfile(db, fyIds[0], {
+      taxMethod: 'simplified',
+      taxBusinessCategory: 5,
+      taxableFrom: '2026-07-01',
+    })
+    for (let month = 1; month <= 12; month++)
+      post(
+        db,
+        fyIds[0],
+        'SALE_10',
+        550_000,
+        'credit',
+        2026,
+        '売上高',
+        `${String(month).padStart(2, '0')}-20`,
+      )
     saveConsumptionInputs(db, fyIds[0], { specialRelief: true, basePeriodSales: yen(6_000_000) })
     const r = buildConsumptionTaxReturn(db, fyIds[0])
     expect(r.taxableFrom).toBe('2026-07-01')
-    expect(r.calc).toMatchObject({ nationalTax: 46_800, localTax: 13_200, payable: 60_000, periodSales: 3_000_000 })
+    expect(r.calc).toMatchObject({
+      nationalTax: 46_800,
+      localTax: 13_200,
+      payable: 60_000,
+      periodSales: 3_000_000,
+    })
   })
 
   it('輸出の免税売上は課税売上高に入り、特例を使えるかの判定にも入る（国内880万円＋海外400万円 → 1,200万円）', () => {
@@ -217,8 +301,15 @@ describe('buildConsumptionTaxReturn — 免税だった年と、課税事業者�
     post(db, fyIds[0], 'SALE_10', 8_800_000, 'credit', 2024)
     post(db, fyIds[0], 'SALE_0', 4_100_000, 'credit', 2024)
     post(db, fyIds[0], 'SALE_0_RET', 100_000, 'debit', 2024)
-    expect(buildConsumptionTaxReturn(db, fyIds[0]).calc).toMatchObject({ payable: 400_000, periodSales: 12_000_000 })
-    expect(collectTaxableSales(db, fyIds[0], 5)).toMatchObject({ exports: 4_100_000, exportReturns: 100_000, nonTaxable: 0 })
+    expect(buildConsumptionTaxReturn(db, fyIds[0]).calc).toMatchObject({
+      payable: 400_000,
+      periodSales: 12_000_000,
+    })
+    expect(collectTaxableSales(db, fyIds[0], 5)).toMatchObject({
+      exports: 4_100_000,
+      exportReturns: 100_000,
+      nonTaxable: 0,
+    })
     const next = buildConsumptionTaxReturn(db, fyIds[1])
     expect(next.basePeriod.sales).toBe(12_000_000)
     expect(next.specialRelief?.withinSalesLimit).toBe(false)
@@ -235,7 +326,9 @@ describe('buildConsumptionTaxReturn — 設定の方式を使えない年', () =
     saveConsumptionInputs(db, fyIds[0], { basePeriodSales: yen(50_000_000) })
     expect(problem(db, fyIds[0])).toBeNull()
     saveConsumptionInputs(db, fyIds[0], { basePeriodSales: yen(50_000_001) })
-    expect(problem(db, fyIds[0])).toBe('2024年の課税売上が5,000万円を超えているので、2026年分は簡易課税を使えません')
+    expect(problem(db, fyIds[0])).toBe(
+      '2024年の課税売上が5,000万円を超えているので、2026年分は簡易課税を使えません',
+    )
   })
 
   it('2割特例は、前々年の課税売上が1,000万円を超えると使えない（使わない設定なら言わない）', () => {
@@ -273,7 +366,10 @@ describe('saveConsumptionInputs', () => {
     const { db, fyIds } = setup()
     updateTaxProfile(db, fyIds[0], { taxMethod: 'simplified', taxBusinessCategory: 5 })
     post(db, fyIds[0], 'SALE_10', 22_000_000)
-    saveConsumptionInputs(db, fyIds[0], { interimNational: yen(300_000), interimLocal: yen(84_600) })
+    saveConsumptionInputs(db, fyIds[0], {
+      interimNational: yen(300_000),
+      interimLocal: yen(84_600),
+    })
     const r = buildConsumptionTaxReturn(db, fyIds[0])
     expect(r.calc?.payable).toBe(1_000_000 - 384_600)
     expect(r.nextYearInterimCount).toBe(1) // 差引税額 780,000 は48万円超・400万円以下
@@ -293,7 +389,9 @@ describe('saveConsumptionInputs', () => {
 
   it('マイナスや、百円単位でない中間納付額は受け付けない', () => {
     const { db, fyIds } = setup()
-    expect(() => saveConsumptionInputs(db, fyIds[0], { interimNational: yen(150) })).toThrow('100円単位')
+    expect(() => saveConsumptionInputs(db, fyIds[0], { interimNational: yen(150) })).toThrow(
+      '100円単位',
+    )
     expect(() => saveConsumptionInputs(db, fyIds[0], { basePeriodSales: yen(-1) })).toThrow('0以上')
   })
 })

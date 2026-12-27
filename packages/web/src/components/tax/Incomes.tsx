@@ -18,7 +18,10 @@ const HIGH_SALARY = 8_500_000
 export function Incomes({ report }: { report: IncomeTaxReturn }) {
   const { readOnly } = useWorkspace()
   const [open, setOpen] = useState<'salary' | 'losses' | null>(null)
-  const fold = (key: 'salary' | 'losses') => ({ open: open === key, onToggle: () => setOpen(open === key ? null : key) })
+  const fold = (key: 'salary' | 'losses') => ({
+    open: open === key,
+    onToggle: () => setOpen(open === key ? null : key),
+  })
   const { salary, losses, otherIncome } = report
   return (
     <ul className="deductions no-box folds">
@@ -33,7 +36,11 @@ export function Incomes({ report }: { report: IncomeTaxReturn }) {
       <FoldRow
         {...fold('salary')}
         label="給与"
-        detail={salary.slips.length > 0 ? salary.slips.map((s) => `${s.payer} ${yen(s.revenue)}`).join('・') : '勤め先やアルバイト先から給与をもらった年は、源泉徴収票の額を入れます'}
+        detail={
+          salary.slips.length > 0
+            ? salary.slips.map((s) => `${s.payer} ${yen(s.revenue)}`).join('・')
+            : '勤め先やアルバイト先から給与をもらった年は、源泉徴収票の額を入れます'
+        }
         filled={salary.slips.length > 0}
         amount={<Money v={salary.income} zero={salary.slips.length > 0 ? '0' : '—'} />}
       >
@@ -65,12 +72,21 @@ function OtherIncome({ saved, disabled }: { saved: boolean; disabled: boolean })
       <label className="deduction-head">
         <Label
           tone={checked ? 'warn-text' : 'muted'}
-          detail={checked ? 'この帳簿では計算しません。右の税額に入っていないので、申告書を作る画面で足してください' : '年金・株式・不動産・保険の満期金などがある年は、印を付けておきます'}
+          detail={
+            checked
+              ? 'この帳簿では計算しません。右の税額に入っていないので、申告書を作る画面で足してください'
+              : '年金・株式・不動産・保険の満期金などがある年は、印を付けておきます'
+          }
         >
           そのほかの所得
         </Label>
         <span className="check">
-          <input type="checkbox" disabled={disabled} checked={checked} onChange={(e) => void change(e.target.checked)} />
+          <input
+            type="checkbox"
+            disabled={disabled}
+            checked={checked}
+            onChange={(e) => void change(e.target.checked)}
+          />
           ある
         </span>
       </label>
@@ -80,10 +96,20 @@ function OtherIncome({ saved, disabled }: { saved: boolean; disabled: boolean })
 
 function lossDetail(years: readonly CarriedLossYear[]): string {
   const some = years.filter((y) => y.amount > 0)
-  return some.length > 0 ? some.map((y) => `${y.year}年の赤字 ${yen(y.amount)}`).join('・') : '青色申告の年に出た赤字は、翌年から3年間、所得から引けます'
+  return some.length > 0
+    ? some.map((y) => `${y.year}年の赤字 ${yen(y.amount)}`).join('・')
+    : '青色申告の年に出た赤字は、翌年から3年間、所得から引けます'
 }
 
-function Label({ detail, tone = 'muted', children }: { detail: string; tone?: 'muted' | 'sub' | 'warn-text'; children: ReactNode }) {
+function Label({
+  detail,
+  tone = 'muted',
+  children,
+}: {
+  detail: string
+  tone?: 'muted' | 'sub' | 'warn-text'
+  children: ReactNode
+}) {
   return (
     <span className="grow">
       {children}
@@ -92,7 +118,23 @@ function Label({ detail, tone = 'muted', children }: { detail: string; tone?: 'm
   )
 }
 
-function FoldRow({ label, detail, filled, amount, open, onToggle, children }: { label: string; detail: string; filled: boolean; amount: ReactNode; open: boolean; onToggle: () => void; children: ReactNode }) {
+function FoldRow({
+  label,
+  detail,
+  filled,
+  amount,
+  open,
+  onToggle,
+  children,
+}: {
+  label: string
+  detail: string
+  filled: boolean
+  amount: ReactNode
+  open: boolean
+  onToggle: () => void
+  children: ReactNode
+}) {
   return (
     <li className={open ? 'open' : undefined}>
       <button type="button" className="deduction-head" aria-expanded={open} onClick={onToggle}>
@@ -116,7 +158,11 @@ function Slips({ report: { salary } }: { report: IncomeTaxReturn }) {
   const save = (next: Salary[]) => attempt(() => api.setTaxReturnInputs({ salaries: next }))
   const remove = async (index: number) => {
     const { payer } = slips[index]
-    if (await save(slips.filter((_, i) => i !== index))) toast(`${payer}の源泉徴収票を消しました`, { label: '元に戻す', onSelect: () => void save(slips) })
+    if (await save(slips.filter((_, i) => i !== index)))
+      toast(`${payer}の源泉徴収票を消しました`, {
+        label: '元に戻す',
+        onSelect: () => void save(slips),
+      })
   }
   return (
     <>
@@ -149,10 +195,20 @@ function Slips({ report: { salary } }: { report: IncomeTaxReturn }) {
                 </td>
                 {!readOnly && (
                   <td className="row-actions">
-                    <button type="button" className="btn-link" aria-label={`${s.payer}の源泉徴収票を直す`} onClick={() => setEditing(i)}>
+                    <button
+                      type="button"
+                      className="btn-link"
+                      aria-label={`${s.payer}の源泉徴収票を直す`}
+                      onClick={() => setEditing(i)}
+                    >
                       直す
                     </button>
-                    <button type="button" className="btn-link" aria-label={`${s.payer}の源泉徴収票を消す`} onClick={() => void remove(i)}>
+                    <button
+                      type="button"
+                      className="btn-link"
+                      aria-label={`${s.payer}の源泉徴収票を消す`}
+                      onClick={() => void remove(i)}
+                    >
                       消す
                     </button>
                   </td>
@@ -164,9 +220,12 @@ function Slips({ report: { salary } }: { report: IncomeTaxReturn }) {
       )}
       {slips.length > 0 && (
         <p className="small sub">
-          収入 {yen(salary.revenue)} − 給与所得控除 {yen(salary.revenue - salary.income)} ＝ 所得 {yen(salary.income)}。源泉徴収と社会保険料は、税額と所得控除に入っています。
-          {slips.some((s) => s.adjusted) && '年末調整で受けた生命保険料や扶養などの控除は、下の「所得控除」にもう一度入れてください。'}
-          {salary.revenue > HIGH_SALARY && '23歳未満の扶養親族か特別障害者がいる人は、所得金額調整控除で所得が少し減りますが、ここでは計算していません。'}
+          収入 {yen(salary.revenue)} − 給与所得控除 {yen(salary.revenue - salary.income)} ＝ 所得{' '}
+          {yen(salary.income)}。源泉徴収と社会保険料は、税額と所得控除に入っています。
+          {slips.some((s) => s.adjusted) &&
+            '年末調整で受けた生命保険料や扶養などの控除は、下の「所得控除」にもう一度入れてください。'}
+          {salary.revenue > HIGH_SALARY &&
+            '23歳未満の扶養親族か特別障害者がいる人は、所得金額調整控除で所得が少し減りますが、ここでは計算していません。'}
         </p>
       )}
       {!readOnly && (
@@ -178,7 +237,13 @@ function Slips({ report: { salary } }: { report: IncomeTaxReturn }) {
       {editing !== null && (
         <SalaryDialog
           slip={editing === 'new' ? null : slips[editing]}
-          onSave={(slip) => save(editing === 'new' ? [...slips, slip] : slips.map((s, i) => (i === editing ? slip : s)))}
+          onSave={(slip) =>
+            save(
+              editing === 'new'
+                ? [...slips, slip]
+                : slips.map((s, i) => (i === editing ? slip : s)),
+            )
+          }
           onClose={() => setEditing(null)}
         />
       )}
@@ -189,7 +254,9 @@ function Slips({ report: { salary } }: { report: IncomeTaxReturn }) {
 /** 前の3年の赤字。帳簿に年度があれば計算して出し、無い年と、違うときだけ入れる。 */
 function Losses({ report: { year, losses } }: { report: IncomeTaxReturn }) {
   const { readOnly } = useWorkspace()
-  const typed = losses.years.filter((y) => y.source === 'input' && y.booked > 0 && y.booked !== y.amount)
+  const typed = losses.years.filter(
+    (y) => y.source === 'input' && y.booked > 0 && y.booked !== y.amount,
+  )
   return (
     <>
       <table className="loss-years">
@@ -212,7 +279,9 @@ function Losses({ report: { year, losses } }: { report: IncomeTaxReturn }) {
                     disabled={readOnly}
                     placeholder="0"
                     value={y.source === 'input' ? y.amount : y.booked || null}
-                    onSave={(v) => attempt(() => api.setTaxReturnInputs({ carriedLosses: { [y.year]: v } }))}
+                    onSave={(v) =>
+                      attempt(() => api.setTaxReturnInputs({ carriedLosses: { [y.year]: v } }))
+                    }
                   />
                   円
                 </span>
@@ -222,7 +291,12 @@ function Losses({ report: { year, losses } }: { report: IncomeTaxReturn }) {
               </td>
               <td className="num">
                 <Money v={y.left} zero="—" />
-                {y.left > 0 && y.year === year - 3 && <span className="warn-text small">　{year}年で期限切れ</span>}
+                {y.left > 0 && y.year === year - 3 && (
+                  <span className="warn-text small">
+                    {'　'}
+                    {year}年で期限切れ
+                  </span>
+                )}
               </td>
             </tr>
           ))}
@@ -233,29 +307,44 @@ function Losses({ report: { year, losses } }: { report: IncomeTaxReturn }) {
           {y.year}年は、帳簿の計算では{yen(y.booked)}です。欄を空にすると、この額に戻ります。
         </p>
       ))}
-      <p className="small sub">この帳簿にある年は、自動で計算しています。帳簿を始める前の年の赤字が残っていれば、前の年の申告書の第四表に書いた「翌年以後に繰り越す損失額」を入れてください。</p>
-      <p className="small sub">引けるのは、赤字の年から毎年続けて申告しているときです。繰戻し還付で税金を返してもらった分は除きます。</p>
+      <p className="small sub">
+        この帳簿にある年は、自動で計算しています。帳簿を始める前の年の赤字が残っていれば、前の年の申告書の第四表に書いた「翌年以後に繰り越す損失額」を入れてください。
+      </p>
+      <p className="small sub">
+        引けるのは、赤字の年から毎年続けて申告しているときです。繰戻し還付で税金を返してもらった分は除きます。
+      </p>
     </>
   )
 }
 
 /** 赤字の年と、前の年からの赤字を引ききれない年に、することを知らせる。 */
-export function LossNotice({ report: { year, totalIncome, losses }, blue }: { report: IncomeTaxReturn; blue: boolean }) {
+export function LossNotice({
+  report: { year, totalIncome, losses },
+  blue,
+}: {
+  report: IncomeTaxReturn
+  blue: boolean
+}) {
   if (!losses.lossForm) return null
-  const form = '申告書に第四表（損失申告用）が要ります。確定申告書等作成コーナーでは、自動で作られます。'
+  const form =
+    '申告書に第四表（損失申告用）が要ります。確定申告書等作成コーナーでは、自動で作られます。'
   if (totalIncome >= 0) {
     return (
       <Callout kind="info">
         <b>前の年からの赤字が、{year}年の所得より多くなっています。</b>
         <br />
-        {losses.next > 0 ? `引ききれない${yen(losses.next)}は、申告すると翌年へ繰り越せます。` : `引ききれない分は${year}年で期限が切れ、翌年へは繰り越せません。`}
+        {losses.next > 0
+          ? `引ききれない${yen(losses.next)}は、申告すると翌年へ繰り越せます。`
+          : `引ききれない分は${year}年で期限が切れ、翌年へは繰り越せません。`}
         {form}
       </Callout>
     )
   }
   return (
     <Callout kind="info">
-      <b>{year}年の所得は、合わせて{yen(-totalIncome)}の赤字です。</b>
+      <b>
+        {year}年の所得は、合わせて{yen(-totalIncome)}の赤字です。
+      </b>
       <br />
       {blue ? (
         <>

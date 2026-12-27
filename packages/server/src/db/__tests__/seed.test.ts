@@ -5,7 +5,13 @@ import path from 'node:path'
 import { eq } from 'drizzle-orm'
 import { DbRouter } from '../router.js'
 import { seedDataPlane } from '../data/seed.js'
-import { accountCategories, statementItems, accounts, subAccounts, taxCategories } from '../data/schema.js'
+import {
+  accountCategories,
+  statementItems,
+  accounts,
+  subAccounts,
+  taxCategories,
+} from '../data/schema.js'
 
 let tmp: string
 
@@ -45,7 +51,8 @@ describe('seedAccountChart（標準勘定科目）', () => {
 
   it('normal_balance: 評価勘定・事業主貸・消費税の向き', () => {
     const db = seeded()
-    const nb = (name: string) => db.select().from(accounts).where(eq(accounts.name, name)).all()[0]?.normalBalance
+    const nb = (name: string) =>
+      db.select().from(accounts).where(eq(accounts.name, name)).all()[0]?.normalBalance
     expect(nb('普通預金')).toBe('debit')
     expect(nb('売上高')).toBe('credit')
     expect(nb('減価償却累計額')).toBe('credit') // 資産の評価勘定
@@ -62,7 +69,11 @@ describe('seedAccountChart（標準勘定科目）', () => {
     const code = (accName: string) => {
       const a = db.select().from(accounts).where(eq(accounts.name, accName)).all()[0]
       if (!a?.defaultTaxCategoryId) return null
-      return db.select().from(taxCategories).where(eq(taxCategories.id, a.defaultTaxCategoryId)).all()[0]?.code
+      return db
+        .select()
+        .from(taxCategories)
+        .where(eq(taxCategories.id, a.defaultTaxCategoryId))
+        .all()[0]?.code
     }
     expect(code('売上高')).toBe('SALE_10')
     expect(code('水道光熱費')).toBe('PUR_10')
@@ -70,14 +81,20 @@ describe('seedAccountChart（標準勘定科目）', () => {
 
   it('福利厚生費の決算書科目に2勘定科目（福利厚生費/法定福利費）', () => {
     const db = seeded()
-    const item = db.select().from(statementItems).where(eq(statementItems.name, '福利厚生費')).all()[0]
+    const item = db
+      .select()
+      .from(statementItems)
+      .where(eq(statementItems.name, '福利厚生費'))
+      .all()[0]
     const accs = db.select().from(accounts).where(eq(accounts.statementItemId, item.id)).all()
     expect(accs.map((a) => a.name).sort()).toEqual(['法定福利費', '福利厚生費'].sort())
   })
 
   it('statement_line_code: 主要決算書科目に AOIRO.PL.* を付与（3段集計の宛先）', () => {
     const db = seeded()
-    const lc = (name: string) => db.select().from(statementItems).where(eq(statementItems.name, name)).all()[0]?.statementLineCode
+    const lc = (name: string) =>
+      db.select().from(statementItems).where(eq(statementItems.name, name)).all()[0]
+        ?.statementLineCode
     expect(lc('売上（収入）金額')).toBe('AOIRO.PL.SALES')
     expect(lc('仕入金額')).toBe('AOIRO.PL.PURCHASE')
     expect(lc('期末商品（製品）棚卸高')).toBe('AOIRO.PL.CLOSE_STOCK')
@@ -91,7 +108,9 @@ describe('seedAccountChart（標準勘定科目）', () => {
 
   it('statement_line_code: 空欄行候補（車両費・繰延資産償却 等）は NULL のまま（集計側で動的割当）', () => {
     const db = seeded()
-    const lc = (name: string) => db.select().from(statementItems).where(eq(statementItems.name, name)).all()[0]?.statementLineCode
+    const lc = (name: string) =>
+      db.select().from(statementItems).where(eq(statementItems.name, name)).all()[0]
+        ?.statementLineCode
     expect(lc('車両費')).toBeNull()
     expect(lc('繰延資産償却')).toBeNull()
     expect(lc('固定資産除却損')).toBeNull()

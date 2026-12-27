@@ -14,7 +14,9 @@ export function JournalImportPanel() {
   return (
     <Panel title="ほかの会計ソフトの仕訳帳を取り込む">
       <div className="stack">
-        <p className="sub">ほかの会計ソフトで書き出した仕訳帳（CSV）を、いま開いている帳簿に入れます。科目の入れ先は、取り込む前に見比べて直せます。</p>
+        <p className="sub">
+          ほかの会計ソフトで書き出した仕訳帳（CSV）を、いま開いている帳簿に入れます。科目の入れ先は、取り込む前に見比べて直せます。
+        </p>
         <JournalDrop onImported={() => void reloadYears()} />
         {imports.length > 0 && <Imports imports={imports} />}
       </div>
@@ -30,9 +32,14 @@ function Imports({ imports }: { imports: readonly JournalImportView[] }) {
       body: (
         <div className="stack">
           <p>
-            「{i.fileName}」から取り込んだ{i.count.toLocaleString()}件の仕訳を消します。このために作った年度・科目・取引先も、ほかで使っていなければ消します。開始残高を手で入れた年度は残します。
+            「{i.fileName}」から取り込んだ{i.count.toLocaleString()}
+            件の仕訳を消します。このために作った年度・科目・取引先も、ほかで使っていなければ消します。開始残高を手で入れた年度は残します。
           </p>
-          {i.edited > 0 && <p className="warn-text">取り込んだあとに直した仕訳が{i.edited.toLocaleString()}件あります。それも消えます。</p>}
+          {i.edited > 0 && (
+            <p className="warn-text">
+              取り込んだあとに直した仕訳が{i.edited.toLocaleString()}件あります。それも消えます。
+            </p>
+          )}
         </div>
       ),
       okLabel: '取り消す',
@@ -42,7 +49,9 @@ function Imports({ imports }: { imports: readonly JournalImportView[] }) {
     if (!ok) return
     await attempt(async () => {
       const { removed, kept } = await api.undoJournalImport(i.id)
-      toast(`${removed.toLocaleString()}件の仕訳を消しました${kept > 0 ? `。証憑を付けた${kept}件は残しました` : ''}`)
+      toast(
+        `${removed.toLocaleString()}件の仕訳を消しました${kept > 0 ? `。証憑を付けた${kept}件は残しました` : ''}`,
+      )
       await reloadYears()
     })
   }
@@ -78,7 +87,12 @@ function Imports({ imports }: { imports: readonly JournalImportView[] }) {
                     締め済み
                   </span>
                 ) : (
-                  <button type="button" className="btn btn-sm" aria-label={`「${i.fileName}」の取り込みを取り消す`} onClick={() => void undo(i)}>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    aria-label={`「${i.fileName}」の取り込みを取り消す`}
+                    onClick={() => void undo(i)}
+                  >
                     取り消す
                   </button>
                 )}

@@ -5,7 +5,13 @@ import path from 'node:path'
 import { eq } from 'drizzle-orm'
 import { DbRouter, type DataDb } from '../../db/router.js'
 import { seedDataPlane } from '../../db/data/seed.js'
-import { fiscalYears, accounts, subAccounts, journalEntries, rawTransactions } from '../../db/data/schema.js'
+import {
+  fiscalYears,
+  accounts,
+  subAccounts,
+  journalEntries,
+  rawTransactions,
+} from '../../db/data/schema.js'
 import { importRows } from '../importer.js'
 import { parseBankUfj } from '../parsers/banks.js'
 import { journalizeBatch } from '../../journal/journalize.js'
@@ -37,9 +43,30 @@ function setup(journalize = true): { db: DataDb; router: DbRouter; batchId: numb
   const router = new DbRouter()
   const db = router.bookDb(USER)
   seedDataPlane(db)
-  db.insert(fiscalYears).values({ startDate: '2026-01-01', endDate: '2026-12-31', status: 'open', createdAt: '2026-01-01T00:00:00Z' }).run()
-  db.insert(subAccounts).values({ accountId: accId(db, '普通預金'), name: 'UFJ普通', linkedAccountRef: 'ufj-1234', isActive: true, sortOrder: 0, createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z' }).run()
-  const batch = importRows(router, USER, { sourceType: 'bank_ufj', accountRef: 'ufj-1234', rows: parseBankUfj(csv).rows })
+  db.insert(fiscalYears)
+    .values({
+      startDate: '2026-01-01',
+      endDate: '2026-12-31',
+      status: 'open',
+      createdAt: '2026-01-01T00:00:00Z',
+    })
+    .run()
+  db.insert(subAccounts)
+    .values({
+      accountId: accId(db, '普通預金'),
+      name: 'UFJ普通',
+      linkedAccountRef: 'ufj-1234',
+      isActive: true,
+      sortOrder: 0,
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt: '2026-01-01T00:00:00Z',
+    })
+    .run()
+  const batch = importRows(router, USER, {
+    sourceType: 'bank_ufj',
+    accountRef: 'ufj-1234',
+    rows: parseBankUfj(csv).rows,
+  })
   if (journalize) journalizeBatch(db, batch.batchId)
   return { db, router, batchId: batch.batchId }
 }
@@ -58,7 +85,9 @@ describe('取込明細の状態ライフサイクル（ignored 退避・Phase3�
     const after = rawByAmount(db, 8000)
     expect(after.status).toBe('ignored')
     expect(after.journalEntryId).toBeNull()
-    expect(db.select().from(journalEntries).where(eq(journalEntries.id, entryId)).all()).toHaveLength(0)
+    expect(
+      db.select().from(journalEntries).where(eq(journalEntries.id, entryId)).all(),
+    ).toHaveLength(0)
   })
 
   it('pending（未仕訳）の明細も ignore できる（仕訳が無い）', () => {
@@ -93,7 +122,11 @@ describe('取込明細の状態ライフサイクル（ignored 退避・Phase3�
     const restored = rawByAmount(db, 8000)
     expect(restored.status).toBe('journalized')
     expect(restored.journalEntryId).not.toBeNull()
-    const e = db.select().from(journalEntries).where(eq(journalEntries.id, restored.journalEntryId!)).all()[0]
+    const e = db
+      .select()
+      .from(journalEntries)
+      .where(eq(journalEntries.id, restored.journalEntryId!))
+      .all()[0]
     expect(e.status).toBe('draft')
   })
 
@@ -115,7 +148,12 @@ describe('取込明細の状態ライフサイクル（ignored 退避・Phase3�
   it('一覧: 仕訳の相手科目・残高・口座の名前を添える', () => {
     const { db } = setup()
     const [sale] = listRawTransactions(db, { q: '330,000' }).rawTransactions
-    expect(sale).toMatchObject({ balance: 430000, accountLabel: 'UFJ普通', entryStatus: 'draft', transfer: false })
+    expect(sale).toMatchObject({
+      balance: 430000,
+      accountLabel: 'UFJ普通',
+      entryStatus: 'draft',
+      transfer: false,
+    })
     expect(sale.counterAccount).toBe('未確定勘定')
   })
 
@@ -123,11 +161,23 @@ describe('取込明細の状態ライフサイクル（ignored 退避・Phase3�
     const { db } = setup()
     confirmEntry(db, rawByAmount(db, 8000).journalEntryId!)
     const all = listRawTransactions(db)
-    expect(all).toMatchObject({ total: 2, totalIn: 330000, totalOut: 8000, counts: { draft: 1, confirmed: 1, ignored: 0, pending: 0 } })
+    expect(all).toMatchObject({
+      total: 2,
+      totalIn: 330000,
+      totalOut: 8000,
+      counts: { draft: 1, confirmed: 1, ignored: 0, pending: 0 },
+    })
     // 件数は、状態で絞り込んでも変わらない（切り替え先に何件あるかを見せるため）
-    expect(listRawTransactions(db, { status: 'confirmed' })).toMatchObject({ total: 1, totalIn: 0, totalOut: 8000, counts: all.counts })
+    expect(listRawTransactions(db, { status: 'confirmed' })).toMatchObject({
+      total: 1,
+      totalIn: 0,
+      totalOut: 8000,
+      counts: all.counts,
+    })
     expect(listRawTransactions(db, { status: 'journalized' }).total).toBe(2)
-    expect(listRawTransactions(db, { q: 'コンビニ' }).rawTransactions.map((r) => r.amount)).toEqual([8000])
+    expect(listRawTransactions(db, { q: 'コンビニ' }).rawTransactions.map((r) => r.amount)).toEqual(
+      [8000],
+    )
     expect(listRawTransactions(db, { from: '2026-06-01', to: '2026-06-30' }).total).toBe(1)
     expect(listRawTransactions(db, { accountRef: 'ほか' }).total).toBe(0)
     const page = listRawTransactions(db, { limit: 1, offset: 1 })
@@ -154,7 +204,16 @@ describe('取込明細の状態ライフサイクル（ignored 退避・Phase3�
     const { db, batchId } = setup(false) // pending 2件
     for (let i = 0; i < 501; i++) {
       db.insert(rawTransactions)
-        .values({ batchId, txnDate: '2026-02-01', amount: 100 + i, direction: 'out', description: `x${i}`, dedupHash: `h${i}`, accountRef: 'ufj-1234', status: 'pending' })
+        .values({
+          batchId,
+          txnDate: '2026-02-01',
+          amount: 100 + i,
+          direction: 'out',
+          description: `x${i}`,
+          dedupHash: `h${i}`,
+          accountRef: 'ufj-1234',
+          status: 'pending',
+        })
         .run()
     }
     const res = listRawTransactions(db, { status: 'pending' })
@@ -175,8 +234,18 @@ describe('取込明細の状態ライフサイクル（ignored 退避・Phase3�
 
 /** 2026 を closed にして 2027 を open にする（繰越後の状態。opening_balances は本題でないので作らない）。 */
 function rollTo2027(db: DataDb): void {
-  db.update(fiscalYears).set({ status: 'closed' }).where(eq(fiscalYears.startDate, '2026-01-01')).run()
-  db.insert(fiscalYears).values({ startDate: '2027-01-01', endDate: '2027-12-31', status: 'open', createdAt: '2027-01-01T00:00:00Z' }).run()
+  db.update(fiscalYears)
+    .set({ status: 'closed' })
+    .where(eq(fiscalYears.startDate, '2026-01-01'))
+    .run()
+  db.insert(fiscalYears)
+    .values({
+      startDate: '2027-01-01',
+      endDate: '2027-12-31',
+      status: 'open',
+      createdAt: '2027-01-01T00:00:00Z',
+    })
+    .run()
 }
 
 describe('繰越後の取込明細（会計期間ゲート・年スコープ）', () => {
@@ -197,7 +266,16 @@ describe('繰越後の取込明細（会計期間ゲート・年スコープ）'
     rollTo2027(db)
     // 2027（当期）の明細を1件足す。範囲外の2件は飛ばし、範囲内の1件だけ仕訳化されること。
     db.insert(rawTransactions)
-      .values({ batchId, txnDate: '2027-03-01', amount: 4200, direction: 'out', description: '当期分', dedupHash: 'h2027', accountRef: 'ufj-1234', status: 'pending' })
+      .values({
+        batchId,
+        txnDate: '2027-03-01',
+        amount: 4200,
+        direction: 'out',
+        description: '当期分',
+        dedupHash: 'h2027',
+        accountRef: 'ufj-1234',
+        status: 'pending',
+      })
       .run()
 
     const summary = journalizeBatch(db, batchId)
@@ -211,7 +289,16 @@ describe('繰越後の取込明細（会計期間ゲート・年スコープ）'
     const { db, batchId } = setup(false) // 2026 の pending 2件
     rollTo2027(db)
     db.insert(rawTransactions)
-      .values({ batchId, txnDate: '2027-03-01', amount: 4200, direction: 'out', description: '当期分', dedupHash: 'h2027', accountRef: 'ufj-1234', status: 'pending' })
+      .values({
+        batchId,
+        txnDate: '2027-03-01',
+        amount: 4200,
+        direction: 'out',
+        description: '当期分',
+        dedupHash: 'h2027',
+        accountRef: 'ufj-1234',
+        status: 'pending',
+      })
       .run()
 
     const scoped = listRawTransactions(db, { status: 'pending' })
@@ -239,7 +326,16 @@ describe('繰越後の取込明細（会計期間ゲート・年スコープ）'
     ignoreRawTransaction(db, rawByAmount(db, 8000).id) // 2026 の1件を ignored に
     rollTo2027(db)
     db.insert(rawTransactions)
-      .values({ batchId, txnDate: '2027-03-01', amount: 4200, direction: 'out', description: '当期分', dedupHash: 'h2027', accountRef: 'ufj-1234', status: 'pending' })
+      .values({
+        batchId,
+        txnDate: '2027-03-01',
+        amount: 4200,
+        direction: 'out',
+        description: '当期分',
+        dedupHash: 'h2027',
+        accountRef: 'ufj-1234',
+        status: 'pending',
+      })
       .run()
 
     expect(listRawTransactions(db, { status: 'pending' }).outOfYearTotal).toBe(1) // 2026 の pending 1件

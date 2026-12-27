@@ -13,11 +13,17 @@ import { Section } from './layout.js'
 export function DataSection() {
   const { book } = useWorkspace()
   return (
-    <Section title="データの保管" lead="会計データと証憑は、すべてこのパソコンの中に保存しています。">
+    <Section
+      title="データの保管"
+      lead="会計データと証憑は、すべてこのパソコンの中に保存しています。"
+    >
       <BackupPanel />
       <Panel title="書き出す">
         <div className="row between">
-          <p className="sub">「{book.name}」の会計データと証憑を、1つの zip ファイルにします。別のパソコンへ移すときに使います。</p>
+          <p className="sub">
+            「{book.name}」の会計データと証憑を、1つの zip
+            ファイルにします。別のパソコンへ移すときに使います。
+          </p>
           {/* 大きくなるので、画面のメモリに載せずにそのまま保存させる */}
           <a className="btn" href={`/api/export${bookQuery()}`} download>
             <Icon name="download" />
@@ -39,7 +45,10 @@ function ImportPanel() {
   return (
     <Panel title="書き出した帳簿を取り込む">
       <div className="stack">
-        <p className="sub">「すべて書き出す」で作った zip から、帳簿をその時の内容に戻したり、別のパソコンの帳簿を移したりできます。</p>
+        <p className="sub">
+          「すべて書き出す」で作った zip
+          から、帳簿をその時の内容に戻したり、別のパソコンの帳簿を移したりできます。
+        </p>
         <BookDrop
           mode={mode}
           onImported={async (r) => {
@@ -84,7 +93,10 @@ function LoginsPanel() {
   return (
     <Panel title="取込サービスのログイン">
       <div className="row between">
-        <p className="sub">明細を取り込むために、銀行・カード・通販サイトにログインした状態を残しています。パスワードは保存していません。書き出した zip にも入りません。</p>
+        <p className="sub">
+          明細を取り込むために、銀行・カード・通販サイトにログインした状態を残しています。パスワードは保存していません。書き出した
+          zip にも入りません。
+        </p>
         <button type="button" className="btn" onClick={() => void forget()}>
           ログイン状態を消す
         </button>

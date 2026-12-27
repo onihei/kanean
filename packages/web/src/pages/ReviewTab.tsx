@@ -13,7 +13,14 @@ import { WithheldSaleDialog } from '../components/tax/WithheldSaleDialog.js'
 import { useAcquisition } from '../lib/acquisition.js'
 import { slipOf } from '../lib/entry.js'
 import { useKept, useQuery } from '../lib/query.js'
-import { flowOf, matchesText, REVIEW_LABEL, reviewState, ruleFor, type ReviewState } from '../lib/review.js'
+import {
+  flowOf,
+  matchesText,
+  REVIEW_LABEL,
+  reviewState,
+  ruleFor,
+  type ReviewState,
+} from '../lib/review.js'
 import { useWorkspace } from '../lib/workspace.js'
 import { formatHash, navigate } from '../nav/route.js'
 import { Icon } from '../ui/Icon.js'
@@ -46,7 +53,9 @@ export function ReviewTab({ serviceId }: { serviceId?: number }) {
   const acquisition = useAcquisition((job) => {
     const name = services.data?.find((s) => s.serviceKey === job.source)?.name ?? ''
     const count = job.counts?.accepted ?? 0
-    toast(count > 0 ? `${name}から${count}件を取り込みました` : `${name}に新しい明細はありませんでした`)
+    toast(
+      count > 0 ? `${name}から${count}件を取り込みました` : `${name}に新しい明細はありませんでした`,
+    )
   })
   const select = (id: number | undefined) => navigate({ tab: 'services', serviceSubId: id })
 
@@ -64,7 +73,13 @@ export function ReviewTab({ serviceId }: { serviceId?: number }) {
       <Loaded query={services}>
         {(list) => (
           <>
-            <ServiceCards services={list} selectedId={serviceId} jobOf={acquisition.jobOf} onSelect={select} onImport={(service, file) => setImporting({ service, file })} />
+            <ServiceCards
+              services={list}
+              selectedId={serviceId}
+              jobOf={acquisition.jobOf}
+              onSelect={select}
+              onImport={(service, file) => setImporting({ service, file })}
+            />
             <Loaded query={review.query}>
               {() =>
                 list.length === 0 && review.drafts.length === 0 ? (
@@ -75,7 +90,13 @@ export function ReviewTab({ serviceId }: { serviceId?: number }) {
                     </button>
                   </Empty>
                 ) : (
-                  <ReviewList review={review} services={list} serviceId={serviceId} onImport={(service) => setImporting({ service })} onAddCard={(card) => setAdding({ card })} />
+                  <ReviewList
+                    review={review}
+                    services={list}
+                    serviceId={serviceId}
+                    onImport={(service) => setImporting({ service })}
+                    onAddCard={(card) => setAdding({ card })}
+                  />
                 )
               }
             </Loaded>
@@ -92,7 +113,14 @@ export function ReviewTab({ serviceId }: { serviceId?: number }) {
           }}
         />
       )}
-      {importing && <ImportDialog service={importing.service} file={importing.file} acquisition={acquisition} onClose={() => setImporting(null)} />}
+      {importing && (
+        <ImportDialog
+          service={importing.service}
+          file={importing.file}
+          acquisition={acquisition}
+          onClose={() => setImporting(null)}
+        />
+      )}
     </Page>
   )
 }
@@ -117,19 +145,31 @@ function ReviewList({
   const [openId, setOpenId] = useState<number | null>(null)
   const [ruleFrom, setRuleFrom] = useState<DraftView | null>(null)
   /** 科目を分けて入れる画面。slip は、科目も自由に変えられる伝票。 */
-  const [splitting, setSplitting] = useState<{ draft: DraftView; how: 'withheld' | 'again' | 'slip'; lines: readonly SplitLine[] } | null>(null)
+  const [splitting, setSplitting] = useState<{
+    draft: DraftView
+    how: 'withheld' | 'again' | 'slip'
+    lines: readonly SplitLine[]
+  } | null>(null)
 
   const waiting = (d: DraftView) => !review.done.has(d.id)
   // いまここで直した行・片づけた行は、条件から外れても、絞り込み直すまでは同じ場所に残す。
   const kept = (d: DraftView) => review.touched.has(d.id) || !waiting(d)
-  const inService = serviceId === undefined ? review.drafts : review.drafts.filter((d) => d.lines[0]?.subAccountId === serviceId)
+  const inService =
+    serviceId === undefined
+      ? review.drafts
+      : review.drafts.filter((d) => d.lines[0]?.subAccountId === serviceId)
   const months = [...new Set(inService.map((d) => d.entryDate.slice(0, 7)))].sort()
   const month = view.month && months.includes(view.month) ? view.month : null
-  const found = inService.filter((d) => kept(d) || ((!month || d.entryDate.startsWith(month)) && matchesText(d, view.q)))
+  const found = inService.filter(
+    (d) => kept(d) || ((!month || d.entryDate.startsWith(month)) && matchesText(d, view.q)),
+  )
   const left = found.filter(waiting)
-  const countOf = (s: View['state']) => (s === 'all' ? left : left.filter((d) => reviewState(d) === s)).length
+  const countOf = (s: View['state']) =>
+    (s === 'all' ? left : left.filter((d) => reviewState(d) === s)).length
   const direction = view.order === 'asc' ? 1 : -1
-  const shown = found.filter((d) => view.state === 'all' || kept(d) || reviewState(d) === view.state).sort((a, b) => direction * (a.entryDate.localeCompare(b.entryDate) || a.id - b.id))
+  const shown = found
+    .filter((d) => view.state === 'all' || kept(d) || reviewState(d) === view.state)
+    .sort((a, b) => direction * (a.entryDate.localeCompare(b.entryDate) || a.id - b.id))
   const start = offset < shown.length ? offset : 0
   const page = shown.slice(start, start + PAGE_SIZE)
   const ready = shown.filter((d) => waiting(d) && reviewState(d) === 'ready')
@@ -162,7 +202,10 @@ function ReviewList({
       )
     }
     return (
-      <Empty icon="ok" title={service ? `${service.name}の確認待ちはありません` : '確認待ちの仕訳はありません'}>
+      <Empty
+        icon="ok"
+        title={service ? `${service.name}の確認待ちはありません` : '確認待ちの仕訳はありません'}
+      >
         <a className="btn" href={formatHash({ tab: 'journal' })}>
           仕訳帳を見る
         </a>
@@ -192,10 +235,20 @@ function ReviewList({
             />
             <span className="search" style={{ flex: '1 1 110px', maxWidth: 200 }}>
               <Icon name="search" />
-              <input type="search" value={view.q} placeholder="摘要・科目・金額" aria-label="確認待ちを検索" onChange={(e) => patch({ q: e.target.value })} />
+              <input
+                type="search"
+                value={view.q}
+                placeholder="摘要・科目・金額"
+                aria-label="確認待ちを検索"
+                onChange={(e) => patch({ q: e.target.value })}
+              />
             </span>
             {months.length > 1 && (
-              <select aria-label="月" value={month ?? ''} onChange={(e) => patch({ month: e.target.value || null })}>
+              <select
+                aria-label="月"
+                value={month ?? ''}
+                onChange={(e) => patch({ month: e.target.value || null })}
+              >
                 <option value="">すべての月</option>
                 {months.map((m) => (
                   <option key={m} value={m}>
@@ -206,7 +259,11 @@ function ReviewList({
               </select>
             )}
             {ready.length > 0 && (
-              <button type="button" className="btn btn-primary end" onClick={() => void review.acceptAll(ready)}>
+              <button
+                type="button"
+                className="btn btn-primary end"
+                onClick={() => void review.acceptAll(ready)}
+              >
                 確定できる{ready.length}件を確定
               </button>
             )}
@@ -236,10 +293,20 @@ function ReviewList({
             year={year.year}
             oneAccount={serviceId !== undefined}
             checked={checked}
-            onCheck={(ids, on) => setChecked(new Set(on ? [...checked, ...ids] : [...checked].filter((id) => !ids.includes(id))))}
+            onCheck={(ids, on) =>
+              setChecked(
+                new Set(on ? [...checked, ...ids] : [...checked].filter((id) => !ids.includes(id))),
+              )
+            }
             onOpen={setOpenId}
             onRule={setRuleFrom}
-            onSplit={(draft, how) => setSplitting({ draft, how, lines: draft.suggestion?.kind === 'split' ? draft.suggestion.lines : [] })}
+            onSplit={(draft, how) =>
+              setSplitting({
+                draft,
+                how,
+                lines: draft.suggestion?.kind === 'split' ? draft.suggestion.lines : [],
+              })
+            }
             onAddCard={onAddCard}
           />
           <div className="list-foot">
@@ -248,7 +315,14 @@ function ReviewList({
         </>
       )}
       {ruleFrom && <RuleDialog initial={ruleFor(ruleFrom)} onClose={() => setRuleFrom(null)} />}
-      {openId != null && <EntryDrawer id={openId} ids={page.filter(waiting).map((d) => d.id)} onMove={setOpenId} onClose={() => setOpenId(null)} />}
+      {openId != null && (
+        <EntryDrawer
+          id={openId}
+          ids={page.filter(waiting).map((d) => d.id)}
+          onMove={setOpenId}
+          onClose={() => setOpenId(null)}
+        />
+      )}
       {splitting?.how === 'withheld' && (
         <WithheldSaleDialog
           deposit={splitting.draft}
@@ -268,7 +342,14 @@ function ReviewList({
       )}
       {splitting?.how === 'slip' && (
         <Dialog variant="modal wide" title="科目を分けて入れる" onClose={() => setSplitting(null)}>
-          <EntryForm initial={slipOf(splitting.draft, splitting.lines)} entryId={splitting.draft.id} wasDraft imported onCancel={() => setSplitting(null)} onSaved={() => setSplitting(null)} />
+          <EntryForm
+            initial={slipOf(splitting.draft, splitting.lines)}
+            entryId={splitting.draft.id}
+            wasDraft
+            imported
+            onCancel={() => setSplitting(null)}
+            onSaved={() => setSplitting(null)}
+          />
         </Dialog>
       )}
     </>
@@ -282,7 +363,9 @@ function useUndoKey(undo: () => Promise<void>) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'z' || !(e.metaKey || e.ctrlKey) || e.shiftKey || e.defaultPrevented) return
-      const typing = (e.target as Element).closest('dialog, textarea, input:not([type="checkbox"], [role="combobox"][aria-expanded="false"])')
+      const typing = (e.target as Element).closest(
+        'dialog, textarea, input:not([type="checkbox"], [role="combobox"][aria-expanded="false"])',
+      )
       if (typing) return
       e.preventDefault()
       void latest.current()
@@ -293,7 +376,15 @@ function useUndoKey(undo: () => Promise<void>) {
 }
 
 /** 選んだ行をまとめて片づける。 */
-function Selection({ drafts, review, onClear }: { drafts: Review['drafts']; review: Review; onClear: () => void }) {
+function Selection({
+  drafts,
+  review,
+  onClear,
+}: {
+  drafts: Review['drafts']
+  review: Review
+  onClear: () => void
+}) {
   const accounts = useFlowAccounts()
   const flow = drafts.every((d) => flowOf(d) === 'in') ? 'in' : 'out'
   const undecided = drafts.filter((d) => reviewState(d) === 'choose').length
@@ -323,7 +414,9 @@ function Selection({ drafts, review, onClear }: { drafts: Review['drafts']; revi
         選択を外す
       </button>
       <span className="spacer" />
-      {undecided > 0 && <span className="sub small">科目が決まっていない仕訳が{undecided}件あります</span>}
+      {undecided > 0 && (
+        <span className="sub small">科目が決まっていない仕訳が{undecided}件あります</span>
+      )}
       <button
         type="button"
         className="btn btn-primary"

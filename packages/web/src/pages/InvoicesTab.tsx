@@ -27,7 +27,14 @@ export function InvoicesTab({ route }: { route: Route }) {
     shown.current = newDocument ? visit : null
     return () => void (shown.current = null)
   }, [newDocument, visit])
-  if (documentId != null) return <DocumentPage key={startedIn.get(documentId) ?? documentId} slot={startedIn.get(documentId) ?? String(documentId)} id={documentId} />
+  if (documentId != null)
+    return (
+      <DocumentPage
+        key={startedIn.get(documentId) ?? documentId}
+        slot={startedIn.get(documentId) ?? String(documentId)}
+        id={documentId}
+      />
+    )
   if (!newDocument) return <DocumentList docType={route.documentType ?? 'invoice'} />
   return (
     <DocumentPage
@@ -44,8 +51,22 @@ export function InvoicesTab({ route }: { route: Route }) {
 }
 
 /** 書類1件。書きかけなら編集、発行してあれば控えとこれからの手順。 */
-function DocumentPage({ slot, id, from, onCreated }: { slot: string; id?: number; from?: NewDocument; onCreated?: (id: number) => void }) {
-  const query = useQuery<OpenedDocument | DocumentPrefill>(null, null, () => (id === undefined ? api.prefillDocument(from!.docType, { fromId: from!.fromId }) : api.document(id)))
+function DocumentPage({
+  slot,
+  id,
+  from,
+  onCreated,
+}: {
+  slot: string
+  id?: number
+  from?: NewDocument
+  onCreated?: (id: number) => void
+}) {
+  const query = useQuery<OpenedDocument | DocumentPrefill>(null, null, () =>
+    id === undefined
+      ? api.prefillDocument(from!.docType, { fromId: from!.fromId })
+      : api.document(id),
+  )
   return (
     <Loaded query={query}>
       {(opened) => {
@@ -68,7 +89,13 @@ function DocumentPage({ slot, id, from, onCreated }: { slot: string; id?: number
           <>
             <BackToList docType={doc.docType} />
             <Empty icon="trash" title={`この${DOCUMENT_LABELS[doc.docType]}は削除しました`}>
-              <button type="button" className="btn" onClick={() => void attempt(() => api.restoreDocument(doc.id), '下書きに戻しました')}>
+              <button
+                type="button"
+                className="btn"
+                onClick={() =>
+                  void attempt(() => api.restoreDocument(doc.id), '下書きに戻しました')
+                }
+              >
                 元に戻す
               </button>
             </Empty>

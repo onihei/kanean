@@ -12,16 +12,36 @@ const LIMIT = 200
  */
 export function suggestLines(db: DataDb, counterpartyId: number | null): DocumentLineSuggestion[] {
   const written = db
-    .select({ counterpartyId: documents.counterpartyId, itemId: documentLines.itemId, description: documentLines.description, unitPrice: documentLines.unitPrice, unit: documentLines.unit, taxRate: documentLines.taxRate, withholding: documentLines.withholding })
+    .select({
+      counterpartyId: documents.counterpartyId,
+      itemId: documentLines.itemId,
+      description: documentLines.description,
+      unitPrice: documentLines.unitPrice,
+      unit: documentLines.unit,
+      taxRate: documentLines.taxRate,
+      withholding: documentLines.withholding,
+    })
     .from(documentLines)
     .innerJoin(documents, eq(documentLines.documentId, documents.id))
     .where(and(ne(documents.status, 'void'), isNotNull(documentLines.description)))
     .orderBy(desc(documents.issueDate), desc(documents.id), documentLines.lineNo)
     .limit(1000)
     .all()
-  const items = listItems(db).map((i) => ({ counterpartyId: null, itemId: i.id, description: i.name, unitPrice: i.unitPrice, unit: i.unit, taxRate: i.taxRate, withholding: i.withholding }))
-  const theirs = written.filter((l) => counterpartyId !== null && l.counterpartyId === counterpartyId)
-  const others = written.filter((l) => counterpartyId === null || l.counterpartyId !== counterpartyId)
+  const items = listItems(db).map((i) => ({
+    counterpartyId: null,
+    itemId: i.id,
+    description: i.name,
+    unitPrice: i.unitPrice,
+    unit: i.unit,
+    taxRate: i.taxRate,
+    withholding: i.withholding,
+  }))
+  const theirs = written.filter(
+    (l) => counterpartyId !== null && l.counterpartyId === counterpartyId,
+  )
+  const others = written.filter(
+    (l) => counterpartyId === null || l.counterpartyId !== counterpartyId,
+  )
   const byName = new Map<string, DocumentLineSuggestion>()
   for (const { counterpartyId: _, description, ...line } of [...theirs, ...items, ...others]) {
     if (description && !byName.has(description)) byName.set(description, { ...line, description })

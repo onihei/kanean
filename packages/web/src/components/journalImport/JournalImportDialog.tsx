@@ -12,7 +12,15 @@ import { targetOf, useJournalReading } from './useJournalReading.js'
  * ほかの会計ソフトの仕訳帳を取り込む。読み取った中身と科目の入れ先を確かめてから入れ、入れたあとは同じ窓で次にすることを案内する。
  * 年度の無い帳簿でも使うので、開いている年度には触れない。
  */
-export function JournalImportDialog({ file, onReady, onClose }: { file: File; /** 読み終えて、窓を出したとき。 */ onReady: () => void; /** imported は、仕訳を取り込んだか。 */ onClose: (imported: boolean) => void }) {
+export function JournalImportDialog({
+  file,
+  onReady,
+  onClose,
+}: {
+  file: File
+  /** 読み終えて、窓を出したとき。 */ onReady: () => void
+  /** imported は、仕訳を取り込んだか。 */ onClose: (imported: boolean) => void
+}) {
   const { preview, error, plan, targets, setTarget, change } = useJournalReading(file)
   const masters = useMasters()
   const [busy, setBusy] = useState(false)
@@ -33,7 +41,11 @@ export function JournalImportDialog({ file, onReady, onClose }: { file: File; /*
         variant="modal wide"
         onClose={close}
         foot={
-          <button type="button" className={result.years.some((y) => y.filed) ? 'btn' : 'btn btn-primary'} onClick={close}>
+          <button
+            type="button"
+            className={result.years.some((y) => y.filed) ? 'btn' : 'btn btn-primary'}
+            onClick={close}
+          >
             閉じる
           </button>
         }
@@ -63,12 +75,25 @@ export function JournalImportDialog({ file, onReady, onClose }: { file: File; /*
       onClose={cancel}
       foot={
         <>
-          {undecided > 0 && <span className="grow sub small">入れ先の決まっていない科目が{undecided}つあります</span>}
+          {undecided > 0 && (
+            <span className="grow sub small">
+              入れ先の決まっていない科目が{undecided}つあります
+            </span>
+          )}
           <button type="button" className="btn" onClick={cancel}>
             やめる
           </button>
-          <button type="submit" form="journal-import" className="btn btn-primary" disabled={blocked}>
-            {busy ? '取り込んでいます…' : reading?.count ? `${reading.count.toLocaleString()}件を取り込む` : '取り込む'}
+          <button
+            type="submit"
+            form="journal-import"
+            className="btn btn-primary"
+            disabled={blocked}
+          >
+            {busy
+              ? '取り込んでいます…'
+              : reading?.count
+                ? `${reading.count.toLocaleString()}件を取り込む`
+                : '取り込む'}
           </button>
         </>
       }
@@ -84,8 +109,22 @@ export function JournalImportDialog({ file, onReady, onClose }: { file: File; /*
         {error && <Callout kind="error">{error}</Callout>}
         {preview && (
           <>
-            {reading && <ReadingView file={file} reading={reading} plan={plan} targets={targets} onTarget={setTarget} onChange={change} />}
-            <Columns layout={plan.layout ?? preview.layout} sample={preview.sample} lacking={preview.lacking} onChange={(layout) => change({ layout })} />
+            {reading && (
+              <ReadingView
+                file={file}
+                reading={reading}
+                plan={plan}
+                targets={targets}
+                onTarget={setTarget}
+                onChange={change}
+              />
+            )}
+            <Columns
+              layout={plan.layout ?? preview.layout}
+              sample={preview.sample}
+              lacking={preview.lacking}
+              onChange={(layout) => change({ layout })}
+            />
           </>
         )}
       </form>

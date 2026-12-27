@@ -1,8 +1,19 @@
 import { Hono } from 'hono'
-import { FILING_TAX_KINDS, FILING_METHODS, isDate, type FilingTaxKind, type FilingMethod } from '@kanean/shared'
+import {
+  FILING_TAX_KINDS,
+  FILING_METHODS,
+  isDate,
+  type FilingTaxKind,
+  type FilingMethod,
+} from '@kanean/shared'
 import type { DbRouter } from '../../db/router.js'
 import type { BookVariables } from '../../books/middleware.js'
-import { addFilingAttachment, createFilingRecord, deleteFilingRecord, listFilingRecords } from '../../filing/records.js'
+import {
+  addFilingAttachment,
+  createFilingRecord,
+  deleteFilingRecord,
+  listFilingRecords,
+} from '../../filing/records.js'
 import { buildFilingSheet, filingPrecheck } from '../../filing/service.js'
 import { bookHelpers, intParam } from '../helpers.js'
 
@@ -51,12 +62,16 @@ export function filingRoutes(router: DbRouter): Hono<{ Variables: BookVariables 
       memo?: unknown
     } | null
     if (!body || typeof body !== 'object') return c.json({ error: 'JSON body が必要' }, 400)
-    if (!isTaxKind(body.taxKind)) return c.json({ error: `taxKind は ${FILING_TAX_KINDS.join(' / ')} のいずれか` }, 400)
-    if (!isMethod(body.method)) return c.json({ error: `method は ${FILING_METHODS.join(' / ')} のいずれか` }, 400)
-    if (!isDate(body.submittedOn)) return c.json({ error: '提出した日を YYYY-MM-DD で指定してください' }, 400)
+    if (!isTaxKind(body.taxKind))
+      return c.json({ error: `taxKind は ${FILING_TAX_KINDS.join(' / ')} のいずれか` }, 400)
+    if (!isMethod(body.method))
+      return c.json({ error: `method は ${FILING_METHODS.join(' / ')} のいずれか` }, 400)
+    if (!isDate(body.submittedOn))
+      return c.json({ error: '提出した日を YYYY-MM-DD で指定してください' }, 400)
     const receiptNumber = body.receiptNumber == null ? null : String(body.receiptNumber)
     const memo = body.memo == null ? null : String(body.memo)
-    if (receiptNumber && receiptNumber.length > 100) return c.json({ error: 'receiptNumber が長すぎます' }, 400)
+    if (receiptNumber && receiptNumber.length > 100)
+      return c.json({ error: 'receiptNumber が長すぎます' }, 400)
     if (memo && memo.length > 1000) return c.json({ error: 'memo が長すぎます' }, 400)
     const { db, fyId } = requireYear(c)
     const record = createFilingRecord(db, fyId, {
@@ -89,7 +104,11 @@ export function filingRoutes(router: DbRouter): Hono<{ Variables: BookVariables 
     const contentType = c.req.header('content-type') ?? ''
     const bytes = Buffer.from(await c.req.arrayBuffer())
     try {
-      const attachment = addFilingAttachment(dbOf(c), c.get('bookId'), id, { fileName, contentType, bytes })
+      const attachment = addFilingAttachment(dbOf(c), c.get('bookId'), id, {
+        fileName,
+        contentType,
+        bytes,
+      })
       return c.json({ attachment })
     } catch (err) {
       const message = (err as Error).message

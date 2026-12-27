@@ -56,17 +56,24 @@ const DIGIT_SIZE = 10.5
 
 /** 印字済みの 0 と食い違う金額は、書かずに例外にする。 */
 function assertMultiple(value: number, zeros: number): void {
-  if (value % 10 ** zeros !== 0) throw new Error(`${value}円は ${10 ** zeros}円単位の欄に記入できません`)
+  if (value % 10 ** zeros !== 0)
+    throw new Error(`${value}円は ${10 ** zeros}円単位の欄に記入できません`)
 }
 
 /** 「月」「日」の2つの枠に、日付（YYYY-MM-DD）の月と日を書く。 */
-export function monthDay(page: FormPage, rects: readonly [FormRect, FormRect], date: string, opts: TextOptions = { align: 'center', size: 11, pad: 2 }): void {
+export function monthDay(
+  page: FormPage,
+  rects: readonly [FormRect, FormRect],
+  date: string,
+  opts: TextOptions = { align: 'center', size: 11, pad: 2 },
+): void {
   page.text(rects[0], String(Number(date.slice(5, 7))), opts)
   page.text(rects[1], String(Number(date.slice(8, 10))), opts)
 }
 
 /** 電話番号を様式の3つの枠に分ける。どこで分けるか決まらない番号は、分けずに最初の枠へ入れる。 */
-export const phoneParts = (phone: string | null): string[] => (phone ? (phoneNumber(phone)?.split('-') ?? [phone]) : [])
+export const phoneParts = (phone: string | null): string[] =>
+  phone ? (phoneNumber(phone)?.split('-') ?? [phone]) : []
 
 export class FormPage {
   /** px → pt。 */
@@ -94,14 +101,23 @@ export class FormPage {
     lines.forEach((line, i) => {
       const w = this.font.widthOfTextAtSize(line, s)
       const left = (rect.x0 + pad) * this.scale
-      const x = align === 'right' ? (rect.x1 - pad) * this.scale - w : align === 'center' ? left + (width - w) / 2 : left
+      const x =
+        align === 'right'
+          ? (rect.x1 - pad) * this.scale - w
+          : align === 'center'
+            ? left + (width - w) / 2
+            : left
       const y = middle + ((lines.length - 1) / 2 - i) * s * LINE_HEIGHT
       this.page.drawText(line, { x, y, size: s, font: this.font })
     })
   }
 
   /** 広い枠に、上から折り返して書く。枠に入りきるまで文字を小さくする。 */
-  paragraph(rect: FormRect, value: string | null, { size = 9, pad = 16 }: Pick<TextOptions, 'size' | 'pad'> = {}): void {
+  paragraph(
+    rect: FormRect,
+    value: string | null,
+    { size = 9, pad = 16 }: Pick<TextOptions, 'size' | 'pad'> = {},
+  ): void {
     if (!value) return
     const width = (rect.x1 - rect.x0 - pad * 2) * this.scale
     const height = (rect.y1 - rect.y0 - pad * 2) * this.scale
@@ -112,7 +128,14 @@ export class FormPage {
       lines = this.wrap(value, width / s)
     }
     const top = this.height - (rect.y0 + pad) * this.scale
-    lines.forEach((line, i) => this.page.drawText(line, { x: (rect.x0 + pad) * this.scale, y: top - s * (0.88 + i * PARAGRAPH_LINE_HEIGHT), size: s, font: this.font }))
+    lines.forEach((line, i) =>
+      this.page.drawText(line, {
+        x: (rect.x0 + pad) * this.scale,
+        y: top - s * (0.88 + i * PARAGRAPH_LINE_HEIGHT),
+        size: s,
+        font: this.font,
+      }),
+    )
   }
 
   /** 改行を保って、1行が width（文字サイズ1のときの幅）に収まるように分ける。 */
@@ -128,7 +151,12 @@ export class FormPage {
   }
 
   /** 欄に収まる行の分け方と文字の大きさを決める。 */
-  private fit(value: string, width: number, height: number, size: number): { lines: string[]; size: number } {
+  private fit(
+    value: string,
+    width: number,
+    height: number,
+    size: number,
+  ): { lines: string[]; size: number } {
     const sizeFor = (lines: string[]): number =>
       Math.min(
         size,
@@ -139,7 +167,8 @@ export class FormPage {
     if (single >= Math.min(WRAP_BELOW, size)) return { lines: [value], size: single }
     const halves = this.halve(value)
     const wrapped = halves.length > 1 ? sizeFor(halves) : 0
-    const best = wrapped > single ? { lines: halves, size: wrapped } : { lines: [value], size: single }
+    const best =
+      wrapped > single ? { lines: halves, size: wrapped } : { lines: [value], size: single }
     if (best.size >= MIN_SIZE) return best
     return { lines: best.lines.map((l) => this.truncate(l, width)), size: MIN_SIZE }
   }
@@ -149,16 +178,26 @@ export class FormPage {
     const chars = [...value]
     const candidates = chars.slice(1).map((_, i) => {
       const atSpace = chars[i + 1] === ' ' || chars[i + 1] === '\u3000'
-      const parts = [chars.slice(0, i + 1).join(''), chars.slice(i + 1).join('').trimStart()]
+      const parts = [
+        chars.slice(0, i + 1).join(''),
+        chars
+          .slice(i + 1)
+          .join('')
+          .trimStart(),
+      ]
       const longest = Math.max(...parts.map((p) => this.font.widthOfTextAtSize(p, 1)))
       return { parts, cost: atSpace ? longest / 1.25 : longest }
     })
-    return candidates.reduce((a, b) => (b.cost < a.cost ? b : a), { parts: [value], cost: Number.POSITIVE_INFINITY }).parts
+    return candidates.reduce((a, b) => (b.cost < a.cost ? b : a), {
+      parts: [value],
+      cost: Number.POSITIVE_INFINITY,
+    }).parts
   }
 
   private truncate(value: string, width: number): string {
     let t = value
-    while (t.length > 1 && this.font.widthOfTextAtSize(t, MIN_SIZE) > width) t = `${t.replace(/…$/, '').slice(0, -1)}…`
+    while (t.length > 1 && this.font.widthOfTextAtSize(t, MIN_SIZE) > width)
+      t = `${t.replace(/…$/, '').slice(0, -1)}…`
     return t
   }
 
@@ -172,7 +211,11 @@ export class FormPage {
     const formatted = value.toLocaleString('ja-JP').replace('-', minus)
     if (!zeros) return this.text(rect, formatted, { ...text, align: 'right' })
     assertMultiple(value, zeros.count)
-    this.text({ ...rect, x1: zeros.left }, formatted.slice(0, -zeros.count), { ...text, align: 'right', pad: 2 })
+    this.text({ ...rect, x1: zeros.left }, formatted.slice(0, -zeros.count), {
+      ...text,
+      align: 'right',
+      pad: 2,
+    })
   }
 
   /**

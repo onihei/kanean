@@ -5,7 +5,11 @@ export function RegistrationLink({ regNo }: { regNo: string | null | undefined }
   const number = registrationNumber(regNo ?? '')
   return (
     number && (
-      <a href={`https://www.invoice-kohyo.nta.go.jp/regno-search/detail?selRegNo=${number.slice(1)}`} target="_blank" rel="noreferrer">
+      <a
+        href={`https://www.invoice-kohyo.nta.go.jp/regno-search/detail?selRegNo=${number.slice(1)}`}
+        target="_blank"
+        rel="noreferrer"
+      >
         国税庁の公表サイトで確かめる
       </a>
     )

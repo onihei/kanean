@@ -28,7 +28,8 @@ export function moveDbWithWal(file: string, destDir: string): void {
 }
 
 /** 帳簿の名前などを、ファイルやフォルダの名前に使える形にする。 */
-export const safeFileName = (name: string): string => name.replace(/[/:\\\p{Cc}]/gu, '_').replace(/^\./, '_')
+export const safeFileName = (name: string): string =>
+  name.replace(/[/:\\\p{Cc}]/gu, '_').replace(/^\./, '_')
 
 /** 帳簿の DB に入っている仕訳の件数。読めなければ null（壊れた帳簿を、控えに置き換えようとしていることもある）。 */
 export function countEntriesIn(file: string): number | null {

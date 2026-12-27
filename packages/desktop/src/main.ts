@@ -7,7 +7,11 @@ import { deepLinkFromArgv, parseDeepLink, type OpenableTab } from './deepLink.js
 import { desktopRoutes } from './desktopRoutes.js'
 import { bundledVersion } from './mcpBundle.js'
 import { folderDialog, scheduleBackups } from './backups.js'
-import { closeAcquisitionWindows, electronCrawler, forgetAcquisitionLogins } from './acquisitionCrawler.js'
+import {
+  closeAcquisitionWindows,
+  electronCrawler,
+  forgetAcquisitionLogins,
+} from './acquisitionCrawler.js'
 import { createMainWindow, openScreen, openViewer, windowActions } from './mainWindow.js'
 import { appMenu } from './menus.js'
 import { PrintPreviews } from './printing.js'
@@ -97,7 +101,10 @@ function openTab(tab: OpenableTab | null): void {
 }
 
 function openMainWindow(tab: OpenableTab | null): void {
-  mainWindow = createMainWindow({ stateFile: path.join(app.getPath('userData'), 'window.json'), tab })
+  mainWindow = createMainWindow({
+    stateFile: path.join(app.getPath('userData'), 'window.json'),
+    tab,
+  })
   // 業務の窓を閉じたら終了する。証憑の別窓や巡回窓だけが残って、終わったように見えない状態を作らない。
   mainWindow.on('closed', () => {
     mainWindow = null
@@ -134,10 +141,13 @@ if (!app.requestSingleInstanceLock()) {
     process.env.DATA_DIR = dataDir
 
     // DATA_DIR 確定後に読み込む（module 読み込み時に DB パスを解決させないための動的 import）。
-    const { createApp, tagSocketEntry, backupBooks, backupFolder } = await import('@kanean/server/app')
+    const { createApp, tagSocketEntry, backupBooks, backupFolder } =
+      await import('@kanean/server/app')
     // 同梱版を渡す＝一致しない MCP クライアントを拒否できるようになる（mcp-server spec）。
     // 開発時（同梱物が無い）は null になり、検査そのものが行われない（design D7）。
-    const { app: honoApp, router } = createApp({ mcpBundleVersion: () => bundledVersion(mcpBundleVersionPath()) })
+    const { app: honoApp, router } = createApp({
+      mcpBundleVersion: () => bundledVersion(mcpBundleVersionPath()),
+    })
 
     // 巡回の実行殻を差し込む。サーバ本体は実装を持たない＝**デスクトップでしか巡回できない**
     // （ブラウザの窓を開く操作なので、開発時の server 単体や MCP ブリッジからは行えない）。
@@ -156,7 +166,10 @@ if (!app.requestSingleInstanceLock()) {
         forgetAcquisitionLogins,
         chooseFolder: async (purpose) => {
           if (!mainWindow) return null
-          const { canceled, filePaths } = await dialog.showOpenDialog(mainWindow, folderDialog(purpose))
+          const { canceled, filePaths } = await dialog.showOpenDialog(
+            mainWindow,
+            folderDialog(purpose),
+          )
           return canceled ? null : filePaths[0]
         },
         showBackupFolder: () => void shell.openPath(backupFolder(router)),
@@ -175,10 +188,17 @@ if (!app.requestSingleInstanceLock()) {
     // UI（kanean:// のプロトコルハンドラ）とは経路が違う。版の検査はこの印を見て対象を決める
     // ので、名乗る前の版のバンドルも捕まえられる。クライアント側が詐称できないよう、
     // 送られてきた同名ヘッダは**上書きする**。
-    localSocket = await startLocalSocket((request) => honoApp.fetch(tagSocketEntry(request)), socketPath)
+    localSocket = await startLocalSocket(
+      (request) => honoApp.fetch(tagSocketEntry(request)),
+      socketPath,
+    )
     console.log(`[desktop] local socket: ${localSocket.path}`)
 
-    app.setAboutPanelOptions({ applicationName: 'Kanean', applicationVersion: app.getVersion(), copyright: '個人事業主の帳簿と確定申告\nGNU AGPL-3.0' })
+    app.setAboutPanelOptions({
+      applicationName: 'Kanean',
+      applicationVersion: app.getVersion(),
+      copyright: '個人事業主の帳簿と確定申告\nGNU AGPL-3.0',
+    })
     const actions = windowActions(() => mainWindow, {
       printPreview: (win) => void previews.show(win),
       showDataFolder: () => void shell.openPath(dataDir),

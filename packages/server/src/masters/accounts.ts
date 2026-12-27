@@ -2,7 +2,16 @@ import { and, asc, desc, eq, sql } from 'drizzle-orm'
 import type { Account, AccountInput, StatementItemView } from '@kanean/shared'
 import { getByIdOrThrow, setActiveById, trimToNull } from '../db/crudHelpers.js'
 import type { DataDb } from '../db/router.js'
-import { accountCategories, accounts, fiscalYears, journalEntries, journalLines, openingBalances, statementItems, taxCategories } from '../db/data/schema.js'
+import {
+  accountCategories,
+  accounts,
+  fiscalYears,
+  journalEntries,
+  journalLines,
+  openingBalances,
+  statementItems,
+  taxCategories,
+} from '../db/data/schema.js'
 
 /**
  * 勘定科目マスタ。標準の科目は帳票・申告の計算が名前で参照するので、名前と集計先を変えられない
@@ -28,7 +37,11 @@ function closedYears(db: DataDb): Map<number, number> {
     .innerJoin(fiscalYears, eq(openingBalances.fiscalYearId, fiscalYears.id))
     .where(closed)
     .all()
-  return new Map([...booked, ...opened].sort((a, b) => a.startDate.localeCompare(b.startDate)).map((r) => [r.accountId, Number(r.startDate.slice(0, 4))]))
+  return new Map(
+    [...booked, ...opened]
+      .sort((a, b) => a.startDate.localeCompare(b.startDate))
+      .map((r) => [r.accountId, Number(r.startDate.slice(0, 4))]),
+  )
 }
 
 /** 勘定科目の一覧（決算書の並び順）。既定は有効な科目だけ。 */
@@ -54,7 +67,13 @@ export function listAccounts(db: DataDb, includeInactive = false): Account[] {
     .innerJoin(statementItems, eq(accounts.statementItemId, statementItems.id))
     .innerJoin(accountCategories, eq(statementItems.categoryId, accountCategories.id))
     .where(includeInactive ? undefined : eq(accounts.isActive, true))
-    .orderBy(asc(accountCategories.sortOrder), asc(statementItems.sortOrder), asc(statementItems.id), asc(accounts.sortOrder), asc(accounts.id))
+    .orderBy(
+      asc(accountCategories.sortOrder),
+      asc(statementItems.sortOrder),
+      asc(statementItems.id),
+      asc(accounts.sortOrder),
+      asc(accounts.id),
+    )
     .all()
     .map((a) => ({ ...a, closedYear: lastClosed.get(a.id) ?? null }))
 }
@@ -62,17 +81,29 @@ export function listAccounts(db: DataDb, includeInactive = false): Account[] {
 /** 決算書の科目（勘定科目の集計先）。 */
 export function listStatementItems(db: DataDb): StatementItemView[] {
   return db
-    .select({ id: statementItems.id, name: statementItems.name, category: accountCategories.name, reportType: accountCategories.reportType })
+    .select({
+      id: statementItems.id,
+      name: statementItems.name,
+      category: accountCategories.name,
+      reportType: accountCategories.reportType,
+    })
     .from(statementItems)
     .innerJoin(accountCategories, eq(statementItems.categoryId, accountCategories.id))
-    .orderBy(asc(accountCategories.sortOrder), asc(statementItems.sortOrder), asc(statementItems.id))
+    .orderBy(
+      asc(accountCategories.sortOrder),
+      asc(statementItems.sortOrder),
+      asc(statementItems.id),
+    )
     .all()
 }
 
 /** 科目名の重複を断る（名前で科目を選ぶ画面・CSV で見分けられなくなるため）。 */
 function assertNameFree(db: DataDb, name: string, exceptId?: number): void {
   const hit = db.select({ id: accounts.id }).from(accounts).where(eq(accounts.name, name)).all()
-  if (hit.some((a) => a.id !== exceptId)) throw new Error(`勘定科目「${name}」は既にあります（無効になっている場合は有効に戻してください）`)
+  if (hit.some((a) => a.id !== exceptId))
+    throw new Error(
+      `勘定科目「${name}」は既にあります（無効になっている場合は有効に戻してください）`,
+    )
 }
 
 function requireTaxCategory(db: DataDb, id: number | null | undefined): number | null {
@@ -95,7 +126,11 @@ function createExpenseItem(db: DataDb, name: string): number {
     .all()[0]
   return db
     .insert(statementItems)
-    .values({ categoryId: category.id, name, sortOrder: misc ? misc.sortOrder - 1 : category.sortOrder })
+    .values({
+      categoryId: category.id,
+      name,
+      sortOrder: misc ? misc.sortOrder - 1 : category.sortOrder,
+    })
     .returning()
     .all()[0].id
 }
@@ -118,7 +153,10 @@ export function createAccount(db: DataDb, input: AccountInput): number {
   assertNameFree(db, name)
   const now = new Date().toISOString()
   const statementItemId = input.statementItemId ?? createExpenseItem(db, name)
-  const [{ next }] = db.select({ next: sql<number>`coalesce(max(${accounts.sortOrder}), 0) + 1` }).from(accounts).all()
+  const [{ next }] = db
+    .select({ next: sql<number>`coalesce(max(${accounts.sortOrder}), 0) + 1` })
+    .from(accounts)
+    .all()
   return db
     .insert(accounts)
     .values({
@@ -141,18 +179,28 @@ export function updateAccount(db: DataDb, id: number, input: AccountInput): void
   const renamed = name !== account.name
   const moved = input.statementItemId != null && input.statementItemId !== account.statementItemId
   if (!name) throw new Error('科目名は必須です')
-  if (account.isSystem && (renamed || moved)) throw new Error('標準の勘定科目は、名前と決算書の科目を変更できません')
+  if (account.isSystem && (renamed || moved))
+    throw new Error('標準の勘定科目は、名前と決算書の科目を変更できません')
   if (renamed) assertNameFree(db, name, id)
   if (moved) {
     const year = closedYears(db).get(id)
-    if (year) throw new Error(`「${account.name}」は締めた${year}年度で使っているので、決算書の科目を変えられません。新しい科目を作って、これからの仕訳に使ってください`)
+    if (year)
+      throw new Error(
+        `「${account.name}」は締めた${year}年度で使っているので、決算書の科目を変えられません。新しい科目を作って、これからの仕訳に使ってください`,
+      )
   }
   db.update(accounts)
     .set({
       name,
-      ...(moved && { statementItemId: input.statementItemId!, normalBalance: normalBalanceOf(db, input.statementItemId!) }),
+      ...(moved && {
+        statementItemId: input.statementItemId!,
+        normalBalance: normalBalanceOf(db, input.statementItemId!),
+      }),
       searchKey: input.searchKey === undefined ? account.searchKey : trimToNull(input.searchKey),
-      defaultTaxCategoryId: input.defaultTaxCategoryId === undefined ? account.defaultTaxCategoryId : requireTaxCategory(db, input.defaultTaxCategoryId),
+      defaultTaxCategoryId:
+        input.defaultTaxCategoryId === undefined
+          ? account.defaultTaxCategoryId
+          : requireTaxCategory(db, input.defaultTaxCategoryId),
       updatedAt: new Date().toISOString(),
     })
     .where(eq(accounts.id, id))

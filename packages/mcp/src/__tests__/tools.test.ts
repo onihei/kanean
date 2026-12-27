@@ -67,7 +67,15 @@ function bodyOf(result: CallToolResult): Record<string, unknown> {
 const ONE_BOOK = { books: [{ id: '01J', name: 'じぶんの帳簿', createdAt: '', archivedAt: null }] }
 const OPEN_YEAR = {
   fiscalYears: [
-    { id: 1, year: 2026, startDate: '2026-01-01', endDate: '2026-12-31', status: 'open', isDefault: true, isProvisional: false },
+    {
+      id: 1,
+      year: 2026,
+      startDate: '2026-01-01',
+      endDate: '2026-12-31',
+      status: 'open',
+      isDefault: true,
+      isProvisional: false,
+    },
   ],
 }
 
@@ -104,7 +112,12 @@ describe('露出する動詞の範囲', () => {
     const { client } = await connectWithFakeApp({})
     const { tools } = await client.listTools()
     const names = tools.map((t) => t.name).join(' ')
-    for (const forbidden of ['opening_balance', 'tax_category', 'create_account', 'update_account']) {
+    for (const forbidden of [
+      'opening_balance',
+      'tax_category',
+      'create_account',
+      'update_account',
+    ]) {
       expect(names).not.toContain(forbidden)
     }
   })
@@ -152,9 +165,16 @@ describe('現在地', () => {
       '/api/books': ONE_BOOK,
       '/api/app-mode': { mode: 'personal' },
       '/api/fiscal-years': OPEN_YEAR,
-      '/api/entries': { entries: [{ id: 1, status: 'draft' }, { id: 2, status: 'draft' }] },
+      '/api/entries': {
+        entries: [
+          { id: 1, status: 'draft' },
+          { id: 2, status: 'draft' },
+        ],
+      },
     })
-    const body = bodyOf((await client.callTool({ name: 'kanean_get_context', arguments: {} })) as CallToolResult)
+    const body = bodyOf(
+      (await client.callTool({ name: 'kanean_get_context', arguments: {} })) as CallToolResult,
+    )
 
     expect(body.counts).toEqual({ pendingDrafts: 2 })
     expect(body.data).toMatchObject({ appMode: 'personal' })
@@ -169,7 +189,10 @@ describe('現在地', () => {
       '/api/app-mode': { mode: 'personal' },
       '/api/fiscal-years': { fiscalYears: [] },
     })
-    const result = (await client.callTool({ name: 'kanean_get_context', arguments: {} })) as CallToolResult
+    const result = (await client.callTool({
+      name: 'kanean_get_context',
+      arguments: {},
+    })) as CallToolResult
     const body = bodyOf(result)
 
     expect(result.isError).toBe(true)
@@ -187,7 +210,10 @@ describe('現在地', () => {
       },
       '/api/app-mode': { mode: 'office' },
     })
-    const result = (await client.callTool({ name: 'kanean_get_context', arguments: {} })) as CallToolResult
+    const result = (await client.callTool({
+      name: 'kanean_get_context',
+      arguments: {},
+    })) as CallToolResult
     const body = bodyOf(result)
 
     expect(result.isError).toBe(true)
@@ -209,8 +235,22 @@ describe('帳票', () => {
           credit: 80000,
           balance: 120000,
           subs: [
-            { subAccountId: 31, name: '株式会社ミナト', opening: 0, debit: 200000, credit: 0, balance: 200000 },
-            { subAccountId: null, name: '補助科目なし', opening: 0, debit: 0, credit: 80000, balance: -80000 },
+            {
+              subAccountId: 31,
+              name: '株式会社ミナト',
+              opening: 0,
+              debit: 200000,
+              credit: 0,
+              balance: 200000,
+            },
+            {
+              subAccountId: null,
+              name: '補助科目なし',
+              opening: 0,
+              debit: 0,
+              credit: 80000,
+              balance: -80000,
+            },
           ],
         },
       ],
@@ -227,7 +267,10 @@ describe('帳票', () => {
       '/api/entries': { entries: [{ id: 1, status: 'draft' }] },
     })
     const body = bodyOf(
-      (await client.callTool({ name: 'kanean_get_trial_balance', arguments: {} })) as CallToolResult,
+      (await client.callTool({
+        name: 'kanean_get_trial_balance',
+        arguments: {},
+      })) as CallToolResult,
     )
     expect(body.counts).toMatchObject({ pendingDrafts: 1 })
     expect(JSON.stringify(body.nextActions)).toContain('集計に入っていない')
@@ -283,16 +326,22 @@ describe('帳票', () => {
       '/api/reports/sub-ledger/31': { report: { rows: [] } },
       '/api/entries': { entries: [] },
     })
-    const read = (args: Record<string, unknown>) => client.callTool({ name: 'kanean_get_ledger', arguments: args })
+    const read = (args: Record<string, unknown>) =>
+      client.callTool({ name: 'kanean_get_ledger', arguments: args })
     await read({ accountId: 5, subAccountId: 0 })
     await read({ accountId: 5, subAccountId: 31, from: '2026-07-01', to: '2026-07-31' })
     expect(seen.some((s) => s.endsWith('/api/reports/ledger/5?sub=none'))).toBe(true)
-    expect(seen.some((s) => s.endsWith('/api/reports/sub-ledger/31?from=2026-07-01&to=2026-07-31'))).toBe(true)
+    expect(
+      seen.some((s) => s.endsWith('/api/reports/sub-ledger/31?from=2026-07-01&to=2026-07-31')),
+    ).toBe(true)
   })
 
   it('元帳は科目の指定が無ければ処理せず案内する', async () => {
     const { client } = await connectWithFakeApp({})
-    const result = (await client.callTool({ name: 'kanean_get_ledger', arguments: {} })) as CallToolResult
+    const result = (await client.callTool({
+      name: 'kanean_get_ledger',
+      arguments: {},
+    })) as CallToolResult
     expect(result.isError).toBe(true)
     expect(bodyOf(result).error).toMatchObject({ code: 'account_required' })
   })
@@ -351,7 +400,10 @@ describe('未起動時の扱い', () => {
     await Promise.all([server.connect(serverTransport), client.connect(clientTransport)])
     cleanups.push(() => client.close())
 
-    const result = (await client.callTool({ name: 'kanean_get_context', arguments: {} })) as CallToolResult
+    const result = (await client.callTool({
+      name: 'kanean_get_context',
+      arguments: {},
+    })) as CallToolResult
     const body = bodyOf(result)
 
     expect(result.isError).toBe(true)

@@ -1,5 +1,12 @@
 import { and, asc, desc, eq, inArray, isNotNull, or } from 'drizzle-orm'
-import { counterparties, importBatches, journalEntries, journalLines, rawTransactions, subAccounts } from '../db/data/schema.js'
+import {
+  counterparties,
+  importBatches,
+  journalEntries,
+  journalLines,
+  rawTransactions,
+  subAccounts,
+} from '../db/data/schema.js'
 import type { DataDb } from '../db/router.js'
 import { nameFinder } from './bankText.js'
 
@@ -13,14 +20,25 @@ export interface Payer {
  * 同じ摘要の入金を前に確定していれば、そのときの相手とみる。フリガナの無い取引先や略称の名義も、1度確定すれば次から分かる。
  * はじめての摘要なら、名前が摘要に現れる取引先が1件だけのとき、その相手とみる。
  */
-export function payersOf(db: DataDb, deposits: readonly { id: number; rawId: number | null; description: string | null }[]): Map<number, Payer> {
+export function payersOf(
+  db: DataDb,
+  deposits: readonly { id: number; rawId: number | null; description: string | null }[],
+): Map<number, Payer> {
   const found = new Map<number, Payer>()
   if (deposits.length === 0) return found
-  const partners = db.select({ id: counterparties.id, name: counterparties.name, nameKana: counterparties.nameKana }).from(counterparties).where(eq(counterparties.isActive, true)).orderBy(asc(counterparties.id)).all()
+  const partners = db
+    .select({ id: counterparties.id, name: counterparties.name, nameKana: counterparties.nameKana })
+    .from(counterparties)
+    .where(eq(counterparties.isActive, true))
+    .orderBy(asc(counterparties.id))
+    .all()
   const byId = new Map(partners.map((p) => [p.id, p]))
   const mentioned = nameFinder(partners, (p) => [p.name, p.nameKana])
   const before = settledBefore(db, [...new Set(deposits.flatMap((d) => d.description ?? []))])
-  const sources = sourceTypesOf(db, deposits.flatMap((d) => d.rawId ?? []))
+  const sources = sourceTypesOf(
+    db,
+    deposits.flatMap((d) => d.rawId ?? []),
+  )
   for (const { id, rawId, description } of deposits) {
     if (!description) continue
     const last = rawId !== null && before.get(`${sources.get(rawId)}:${description}`)
@@ -36,7 +54,12 @@ function settledBefore(db: DataDb, descriptions: readonly string[]): Map<string,
   const last = new Map<string, number>()
   for (let i = 0; i < descriptions.length; i += 500) {
     const rows = db
-      .select({ sourceType: importBatches.sourceType, description: rawTransactions.description, onLine: journalLines.counterpartyId, onSub: subAccounts.counterpartyId })
+      .select({
+        sourceType: importBatches.sourceType,
+        description: rawTransactions.description,
+        onLine: journalLines.counterpartyId,
+        onSub: subAccounts.counterpartyId,
+      })
       .from(rawTransactions)
       .innerJoin(importBatches, eq(rawTransactions.batchId, importBatches.id))
       .innerJoin(journalEntries, eq(rawTransactions.journalEntryId, journalEntries.id))

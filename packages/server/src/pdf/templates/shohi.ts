@@ -14,7 +14,8 @@ export const SHOHI_WIDTH = 2481
 
 const rect = (x: Span, y: Span): FormRect => ({ x0: x[0], x1: x[1], y0: y[0], y1: y[1] })
 /** 続いた行の境界から、行ごとの上下を作る。 */
-const spans = (edges: readonly number[]): Span[] => edges.slice(1).map((y, i): Span => [edges[i], y])
+const spans = (edges: readonly number[]): Span[] =>
+  edges.slice(1).map((y, i): Span => [edges[i], y])
 
 /** 印字済みの末尾の 0（千円未満・百円未満）と、その左端の x。 */
 export interface PrintedZeros {
@@ -32,7 +33,8 @@ const dateCells = (edges: readonly [number, number, number, number, number], y: 
 /** 第一表の金額欄（①〜㉖の G 番号）。末尾の 0 が印字されている欄は zeros を持つ。 */
 const FIRST_AMOUNT: Span = [572, 1408]
 const FIRST_NATIONAL = spans([
-  1423, 1497, 1570, 1644, 1717, 1790, 1863, 1937, 2010, 2084, 2157, 2231, 2304, 2378, 2451, 2525, 2598,
+  1423, 1497, 1570, 1644, 1717, 1790, 1863, 1937, 2010, 2084, 2157, 2231, 2304, 2378, 2451, 2525,
+  2598,
 ])
 const FIRST_LOCAL = spans([2647, 2721, 2794, 2868, 2941, 3015, 3088, 3162, 3235, 3309])
 const THOUSAND: PrintedZeros = { count: 3, left: 1298 }
@@ -43,8 +45,14 @@ export interface AmountField {
   zeros?: PrintedZeros
 }
 
-const national = (box: number, zeros?: PrintedZeros): AmountField => ({ rect: rect(FIRST_AMOUNT, FIRST_NATIONAL[box - 1]), zeros })
-const local = (box: number, zeros?: PrintedZeros): AmountField => ({ rect: rect(FIRST_AMOUNT, FIRST_LOCAL[box - 17]), zeros })
+const national = (box: number, zeros?: PrintedZeros): AmountField => ({
+  rect: rect(FIRST_AMOUNT, FIRST_NATIONAL[box - 1]),
+  zeros,
+})
+const local = (box: number, zeros?: PrintedZeros): AmountField => ({
+  rect: rect(FIRST_AMOUNT, FIRST_LOCAL[box - 17]),
+  zeros,
+})
 
 const FIRST_AMOUNTS = {
   taxBase: national(1, THOUSAND),
@@ -76,7 +84,11 @@ const FIRST_HEADER = {
   postalLeft: rect([355, 570], [125, 198]),
   postalRight: rect([618, 829], [125, 198]),
   address: rect(HEADER, [271, 419]),
-  phone: [rect([426, 672], [419, 492]), rect([708, 935], [419, 492]), rect([971, 1250], [419, 492])],
+  phone: [
+    rect([426, 672], [419, 492]),
+    rect([708, 935], [419, 492]),
+    rect([971, 1250], [419, 492]),
+  ],
   businessName: rect(HEADER, [566, 688]),
   nameKana: rect(HEADER, [786, 860]),
   name: rect(HEADER, [860, 982]),
@@ -167,7 +179,9 @@ const SCHEDULE53 = {
   onlyCredit: row(COLS53, [1167, 1245]), // ⑤
   salesTotal: row(COLS53_SALES, [1498, 1596]), // ⑥
   /** ⑦〜⑫ 事業区分別の課税売上高（税抜き）。 */
-  sales: spans([1596, 1713, 1830, 1947, 2064, 2181, 2297]).map((y) => row(COLS53_SALES, y, [y[0] + 38, y[1]])),
+  sales: spans([1596, 1713, 1830, 1947, 2064, 2181, 2297]).map((y) =>
+    row(COLS53_SALES, y, [y[0] + 38, y[1]]),
+  ),
   shares: spans([1596, 1713, 1830, 1947, 2064, 2181, 2297]).map((y) => rect([2224, 2316], y)),
   salesTaxTotal: row(COLS53, [2472, 2570]), // ⑬
   /** ⑭〜⑲ 事業区分別の消費税額。 */
@@ -180,9 +194,13 @@ const SCHEDULE53B = {
   one75Category: rect([1057, 1132], [966, 1064]),
   one75: row(COLS53B, [927, 1064]), // ㉑
   two75: Object.fromEntries(
-    spans([1239, 1317, 1434, 1551, 1668, 1784, 1901, 2018, 2135, 2252, 2369, 2486, 2603, 2720, 2837, 2954]).map(
-      (y, i): [string, ScheduleRow] => [[...'㉒㉓㉔㉕㉖㉗㉘㉙㉚㉛㉜㉝㉞㉟㊱'][i], row(COLS53B, y)],
-    ),
+    spans([
+      1239, 1317, 1434, 1551, 1668, 1784, 1901, 2018, 2135, 2252, 2369, 2486, 2603, 2720, 2837,
+      2954,
+    ]).map((y, i): [string, ScheduleRow] => [
+      [...'㉒㉓㉔㉕㉖㉗㉘㉙㉚㉛㉜㉝㉞㉟㊱'][i],
+      row(COLS53B, y),
+    ]),
   ),
   selected: row(COLS53B, [3130, 3227]), // ㊲
 } as const
@@ -225,7 +243,11 @@ const SECOND = {
   postalLeft: rect([446, 660], [161, 234]),
   postalRight: rect([703, 913], [161, 234]),
   address: rect(SECOND_HEADER, [308, 455]),
-  phone: [rect([517, 735], [455, 528]), rect([771, 1034], [455, 528]), rect([1071, 1284], [455, 528])],
+  phone: [
+    rect([517, 735], [455, 528]),
+    rect([771, 1034], [455, 528]),
+    rect([1071, 1284], [455, 528]),
+  ],
   businessName: rect(SECOND_HEADER, [602, 700]),
   nameKana: rect(SECOND_HEADER, [700, 773]),
   name: rect(SECOND_HEADER, [773, 896]),
@@ -299,7 +321,12 @@ const LAYOUT: ShohiLayout = {
     schedule53: [schedule(1), schedule(2)],
     schedule6: page(3),
   },
-  first: { header: FIRST_HEADER, amounts: FIRST_AMOUNTS, total: rect(FIRST_AMOUNT, [3358, 3432]), notes: NOTES },
+  first: {
+    header: FIRST_HEADER,
+    amounts: FIRST_AMOUNTS,
+    total: rect(FIRST_AMOUNT, [3358, 3432]),
+    notes: NOTES,
+  },
   simplified: {
     categorySales: CATEGORY_ROWS.map((y) => rect([1736, 1988], y)),
     categoryShares: CATEGORY_ROWS.map((y) => rect([2059, 2378], y)),

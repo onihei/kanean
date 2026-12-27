@@ -23,20 +23,34 @@ export function DueInvoices({ onMade }: { onMade: () => void }) {
             </button>
           }
         >
-          いつもの請求のうち、<b>{due.length}件</b>をまだ作っていません（{names.slice(0, 3).join('・')}
+          いつもの請求のうち、<b>{due.length}件</b>をまだ作っていません（
+          {names.slice(0, 3).join('・')}
           {names.length > 3 && ` ほか${names.length - 3}社`}）
         </Callout>
       )}
-      {open && <ContinueDialog due={open} onSkip={skip} onMade={onMade} onClose={() => setOpen(null)} />}
+      {open && (
+        <ContinueDialog due={open} onSkip={skip} onMade={onMade} onClose={() => setOpen(null)} />
+      )}
     </>
   )
 }
 
-function ContinueDialog({ due, onSkip, onMade, onClose }: { due: readonly DueInvoice[]; onSkip: (fromIds: readonly number[]) => void; onMade: () => void; onClose: () => void }) {
+function ContinueDialog({
+  due,
+  onSkip,
+  onMade,
+  onClose,
+}: {
+  due: readonly DueInvoice[]
+  onSkip: (fromIds: readonly number[]) => void
+  onMade: () => void
+  onClose: () => void
+}) {
   const [off, setOff] = useState<ReadonlySet<number>>(new Set())
   const [busy, setBusy] = useState(false)
   const chosen = due.filter((d) => !off.has(d.fromId)).map((d) => d.fromId)
-  const toggle = (id: number) => setOff((was) => new Set(was.has(id) ? [...was].filter((x) => x !== id) : [...was, id]))
+  const toggle = (id: number) =>
+    setOff((was) => new Set(was.has(id) ? [...was].filter((x) => x !== id) : [...was, id]))
 
   const make = async () => {
     setBusy(true)
@@ -62,18 +76,28 @@ function ContinueDialog({ due, onSkip, onMade, onClose }: { due: readonly DueInv
       onClose={onClose}
       foot={
         <>
-          {off.size > 0 && <span className="muted small grow">外したものは、次に請求するまで知らせません</span>}
+          {off.size > 0 && (
+            <span className="muted small grow">外したものは、次に請求するまで知らせません</span>
+          )}
           <button type="button" className="btn" onClick={onClose}>
             キャンセル
           </button>
-          <button type="button" className="btn btn-primary" data-autofocus disabled={busy} onClick={() => void make()}>
+          <button
+            type="button"
+            className="btn btn-primary"
+            data-autofocus
+            disabled={busy}
+            onClick={() => void make()}
+          >
             {chosen.length > 0 ? `${chosen.length}件の下書きを作る` : '今回は作らない'}
           </button>
         </>
       }
     >
       <div className="stack">
-        <p>前回の請求書を写し、請求日と「11月分」のような月を進めます。金額は前回のままなので、発行する前に確かめてください。</p>
+        <p>
+          前回の請求書を写し、請求日と「11月分」のような月を進めます。金額は前回のままなので、発行する前に確かめてください。
+        </p>
         <div className="tbl-wrap">
           <table className="tbl fixed">
             <colgroup>
@@ -94,9 +118,19 @@ function ContinueDialog({ due, onSkip, onMade, onClose }: { due: readonly DueInv
             </thead>
             <tbody>
               {due.map((d) => (
-                <tr key={d.fromId} className={off.has(d.fromId) ? 'clickable inactive' : 'clickable'} onClick={() => toggle(d.fromId)}>
+                <tr
+                  key={d.fromId}
+                  className={off.has(d.fromId) ? 'clickable inactive' : 'clickable'}
+                  onClick={() => toggle(d.fromId)}
+                >
                   <td>
-                    <input type="checkbox" aria-label={`${d.counterpartyName} ${d.subject ?? ''} を作る`} checked={!off.has(d.fromId)} onClick={(e) => e.stopPropagation()} onChange={() => toggle(d.fromId)} />
+                    <input
+                      type="checkbox"
+                      aria-label={`${d.counterpartyName} ${d.subject ?? ''} を作る`}
+                      checked={!off.has(d.fromId)}
+                      onClick={(e) => e.stopPropagation()}
+                      onChange={() => toggle(d.fromId)}
+                    />
                   </td>
                   <td title={d.counterpartyName}>{d.counterpartyName}</td>
                   <td title={d.subject ?? undefined}>{d.subject}</td>

@@ -1,4 +1,13 @@
-import { isYen, rewardWithholding, TRANSFER_FEE_LIMIT, withheldSaleEntries, yen, type WithheldSaleLine, type WithholdingSaleInput, type WithholdingSaleResult } from '@kanean/shared'
+import {
+  isYen,
+  rewardWithholding,
+  TRANSFER_FEE_LIMIT,
+  withheldSaleEntries,
+  yen,
+  type WithheldSaleLine,
+  type WithholdingSaleInput,
+  type WithholdingSaleResult,
+} from '@kanean/shared'
 import { and, eq } from 'drizzle-orm'
 import type { DataDb } from '../db/router.js'
 import { journalEntries, journalLines } from '../db/data/schema.js'
@@ -26,27 +35,50 @@ export function recordWithheldSale(db: DataDb, input: WithholdingSaleInput): Wit
   const most = rewardWithholding(yen(gross)) + 1
   const withholding = input.withholding ?? rewardWithholding(yen(gross))
   if (!(Number.isSafeInteger(withholding) && withholding >= 0 && withholding <= most)) {
-    throw new Error(`源泉徴収税額は0円から${most.toLocaleString('ja-JP')}円までで指定してください。売上の額と入金の額を確かめてください`)
+    throw new Error(
+      `源泉徴収税額は0円から${most.toLocaleString('ja-JP')}円までで指定してください。売上の額と入金の額を確かめてください`,
+    )
   }
-  if (!(Number.isSafeInteger(fee) && fee >= 0 && fee <= TRANSFER_FEE_LIMIT)) throw new Error(`振込手数料は${TRANSFER_FEE_LIMIT}円までで指定してください`)
+  if (!(Number.isSafeInteger(fee) && fee >= 0 && fee <= TRANSFER_FEE_LIMIT))
+    throw new Error(`振込手数料は${TRANSFER_FEE_LIMIT}円までで指定してください`)
   const deposit = gross - withholding - fee
 
   const draft = draftId === undefined ? undefined : depositDraft(db, draftId)
-  if (draft && draft.amount !== deposit) throw new Error(`入金された額${draft.amount.toLocaleString('ja-JP')}円と合いません。売上の額を確かめてください`)
+  if (draft && draft.amount !== deposit)
+    throw new Error(
+      `入金された額${draft.amount.toLocaleString('ja-JP')}円と合いません。売上の額を確かめてください`,
+    )
   const paidOn = draft?.date ?? input.entryDate
   const soldOn = input.saleDate ?? paidOn
   if (soldOn > paidOn) throw new Error('仕事を終えた日が、入金日より後になっています')
 
   const description = input.description?.trim() || null
   const planned = withheldSaleEntries({ gross, withholding, fee, finishedEarlier: soldOn < paidOn })
-  const linesOf = (lines: readonly WithheldSaleLine[]): ManualEntryLineInput[] => lines.map(({ side, role, amount }) => ({ side, amount, ...placeOf(db, role, input) }))
+  const linesOf = (lines: readonly WithheldSaleLine[]): ManualEntryLineInput[] =>
+    lines.map(({ side, role, amount }) => ({ side, amount, ...placeOf(db, role, input) }))
   const book = (entryDate: string, lines: readonly WithheldSaleLine[]): number =>
-    createManualEntry(db, { entryDate, description: description ?? '報酬売上（源泉徴収）', status: 'confirmed', lines: linesOf(lines) })
+    createManualEntry(db, {
+      entryDate,
+      description: description ?? '報酬売上（源泉徴収）',
+      status: 'confirmed',
+      lines: linesOf(lines),
+    })
 
   return db.transaction(() => {
     const saleEntryId = planned.sale && book(soldOn, planned.sale)
-    if (draftId !== undefined) confirmSplit(db, draftId, linesOf(planned.deposit.filter((l) => l.role !== 'deposit')), description)
-    return { entryId: draftId ?? book(paidOn, planned.deposit), saleEntryId, withholding: yen(withholding), deposit: yen(deposit) }
+    if (draftId !== undefined)
+      confirmSplit(
+        db,
+        draftId,
+        linesOf(planned.deposit.filter((l) => l.role !== 'deposit')),
+        description,
+      )
+    return {
+      entryId: draftId ?? book(paidOn, planned.deposit),
+      saleEntryId,
+      withholding: yen(withholding),
+      deposit: yen(deposit),
+    }
   })
 }
 
@@ -58,10 +90,21 @@ function placeOf(
 ): Pick<ManualEntryLineInput, 'accountId' | 'subAccountId' | 'counterpartyId'> {
   switch (role) {
     case 'deposit':
-      return { accountId: depositAccountId ?? accountIdByName(db, DEPOSIT), subAccountId: depositSubAccountId, counterpartyId }
+      return {
+        accountId: depositAccountId ?? accountIdByName(db, DEPOSIT),
+        subAccountId: depositSubAccountId,
+        counterpartyId,
+      }
     case 'receivable': {
       const accountId = accountIdByName(db, RECEIVABLE)
-      return { accountId, subAccountId: counterpartyId === null ? null : getOrCreateCounterpartySubAccount(db, accountId, counterpartyId), counterpartyId }
+      return {
+        accountId,
+        subAccountId:
+          counterpartyId === null
+            ? null
+            : getOrCreateCounterpartySubAccount(db, accountId, counterpartyId),
+        counterpartyId,
+      }
     }
     case 'withheld':
       return { ...requireWithheldAccount(db), counterpartyId }
@@ -75,7 +118,11 @@ function placeOf(
 /** 取り込んだ入金の下書き。 */
 function depositDraft(db: DataDb, entryId: number): { date: string; amount: number } {
   const line = db
-    .select({ date: journalEntries.entryDate, side: journalLines.side, amount: journalLines.amount })
+    .select({
+      date: journalEntries.entryDate,
+      side: journalLines.side,
+      amount: journalLines.amount,
+    })
     .from(journalLines)
     .innerJoin(journalEntries, eq(journalLines.entryId, journalEntries.id))
     .where(and(eq(journalLines.entryId, entryId), eq(journalLines.lineNo, 1)))

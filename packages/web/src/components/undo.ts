@@ -18,6 +18,12 @@ export const undoEdits = (logIds: readonly number[]): ToastAction => ({
     void attempt(async () => {
       const { logIds: back, skipped } = await api.bulkRevert([...logIds])
       const done = logIds.length === 1 ? '元に戻しました' : `${back.length}件を元に戻しました`
-      toast(skipped.length === 0 ? done : logIds.length === 1 ? 'そのあとにまた直しているので、戻していません' : `${done}。${skipped.length}件は、そのあとに直しているので戻していません`)
+      toast(
+        skipped.length === 0
+          ? done
+          : logIds.length === 1
+            ? 'そのあとにまた直しているので、戻していません'
+            : `${done}。${skipped.length}件は、そのあとに直しているので戻していません`,
+      )
     }),
 })

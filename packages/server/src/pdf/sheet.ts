@@ -82,13 +82,30 @@ export class Sheet {
     const blank = value.endsWith('）') ? size * CLOSING_BLANK : 0
     const left = align === 'right' ? x - w + blank : align === 'center' ? x - w / 2 : x
     this.page.pushOperators(pushGraphicsState(), setCharacterSpacing(spacing))
-    if (bold) this.page.pushOperators(setTextRenderingMode(TextRenderingMode.FillAndOutline), setLineWidth(size * BOLD_STROKE), setStrokingRgbColor(...color))
-    this.page.drawText(value, { x: left, y: A4.height - y - beside * ASCENT, size, font: this.font, color: rgb(...color) })
+    if (bold)
+      this.page.pushOperators(
+        setTextRenderingMode(TextRenderingMode.FillAndOutline),
+        setLineWidth(size * BOLD_STROKE),
+        setStrokingRgbColor(...color),
+      )
+    this.page.drawText(value, {
+      x: left,
+      y: A4.height - y - beside * ASCENT,
+      size,
+      font: this.font,
+      color: rgb(...color),
+    })
     this.page.pushOperators(popGraphicsState())
   }
 
   /** 折り返す文字。使った高さを返す。 */
-  paragraph(value: string, x: number, y: number, width: number, style: TextStyle & { leading: number }): number {
+  paragraph(
+    value: string,
+    x: number,
+    y: number,
+    width: number,
+    style: TextStyle & { leading: number },
+  ): number {
     const lines = this.wrap(value, width, style.size)
     lines.forEach((line, i) => this.text(line, x, y + i * style.leading, style))
     return lines.length * style.leading
@@ -96,6 +113,11 @@ export class Sheet {
 
   rule(x0: number, x1: number, y: number, weight: 'hair' | 'normal' | 'strong' = 'hair'): void {
     const thickness = { hair: 0.6, normal: 0.7, strong: 1.1 }[weight]
-    this.page.drawLine({ start: { x: x0, y: A4.height - y }, end: { x: x1, y: A4.height - y }, thickness, color: rgb(...(weight === 'hair' ? HAIRLINE : INK)) })
+    this.page.drawLine({
+      start: { x: x0, y: A4.height - y },
+      end: { x: x1, y: A4.height - y },
+      thickness,
+      color: rgb(...(weight === 'hair' ? HAIRLINE : INK)),
+    })
   }
 }

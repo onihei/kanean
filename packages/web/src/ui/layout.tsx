@@ -31,7 +31,8 @@ export function Page({
   // 画面が替わって焦点の置き場が無くなったら（ナビや検索から来たときも）、見出しから始める。
   useEffect(() => {
     const at = document.activeElement
-    if (!at || at === document.body || at.closest('.sidebar')) heading.current?.focus({ preventScroll: true })
+    if (!at || at === document.body || at.closest('.sidebar'))
+      heading.current?.focus({ preventScroll: true })
   }, [])
   return (
     <>
@@ -51,7 +52,11 @@ export function Page({
         </div>
         {actions && <div className="page-actions">{actions}</div>}
       </header>
-      <PrintCaption title={paperTitle ?? (typeof title === 'string' ? title : undefined)} book={book.name} caption={caption ?? `${year.year}年度`} />
+      <PrintCaption
+        title={paperTitle ?? (typeof title === 'string' ? title : undefined)}
+        book={book.name}
+        caption={caption ?? `${year.year}年度`}
+      />
       {tabs}
       {children}
     </>
@@ -86,7 +91,13 @@ export function Panel({
   )
 }
 
-const CALLOUT_ICON: Record<string, IconName> = { info: 'info', ok: 'ok', warn: 'warn', error: 'warn', plain: 'info' }
+const CALLOUT_ICON: Record<string, IconName> = {
+  info: 'info',
+  ok: 'ok',
+  warn: 'warn',
+  error: 'warn',
+  plain: 'info',
+}
 
 export function Callout({
   kind = 'plain',
@@ -106,7 +117,15 @@ export function Callout({
   )
 }
 
-export function Empty({ icon = 'list', title, children }: { icon?: IconName; title: ReactNode; children?: ReactNode }) {
+export function Empty({
+  icon = 'list',
+  title,
+  children,
+}: {
+  icon?: IconName
+  title: ReactNode
+  children?: ReactNode
+}) {
   return (
     <div className="empty">
       <Icon name={icon} size={32} />
@@ -122,9 +141,22 @@ export const Loading = () => <div className="loading" aria-label="読み込み�
  * 取得した値を描く。最初の読み込みは枠だけ、失敗は理由を出す。
  * 読み直しの間は前の値を出したままにする（失敗したら、値の上に理由を添える）。
  */
-export function Loaded<T>({ query, children }: { query: Query<T>; children: (data: T) => ReactNode }) {
+export function Loaded<T>({
+  query,
+  children,
+}: {
+  query: Query<T>
+  children: (data: T) => ReactNode
+}) {
   const error = query.error && (
-    <Callout kind="error" actions={<button className="btn btn-sm" onClick={query.reload}>読み直す</button>}>
+    <Callout
+      kind="error"
+      actions={
+        <button className="btn btn-sm" onClick={query.reload}>
+          読み直す
+        </button>
+      }
+    >
       {query.error}
     </Callout>
   )
@@ -143,7 +175,11 @@ export function moveChoice(e: KeyboardEvent<HTMLElement>): void {
   const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]
   if (!step) return
   e.preventDefault()
-  const choices = [...e.currentTarget.querySelectorAll<HTMLElement>(':is([role="radio"], [role="tab"]):not(:disabled)')]
+  const choices = [
+    ...e.currentTarget.querySelectorAll<HTMLElement>(
+      ':is([role="radio"], [role="tab"]):not(:disabled)',
+    ),
+  ]
   const next = choices[choices.findIndex((c) => c === document.activeElement) + step]
   next?.focus()
   next?.click()
@@ -162,7 +198,15 @@ export function Tabs<T extends string>({ value, options, onChange, label }: Choi
   return (
     <div className="tabs" role="tablist" aria-label={label} onKeyDown={moveChoice}>
       {options.map((o) => (
-        <button key={o.value} type="button" role="tab" className={o.value === value ? 'tab active' : 'tab'} aria-selected={o.value === value} tabIndex={o.value === value ? 0 : -1} onClick={() => onChange(o.value)}>
+        <button
+          key={o.value}
+          type="button"
+          role="tab"
+          className={o.value === value ? 'tab active' : 'tab'}
+          aria-selected={o.value === value}
+          tabIndex={o.value === value ? 0 : -1}
+          onClick={() => onChange(o.value)}
+        >
           {o.label}
         </button>
       ))}
@@ -171,16 +215,18 @@ export function Tabs<T extends string>({ value, options, onChange, label }: Choi
 }
 
 /** 同じものの見せ方・範囲の切り替えと、選択肢の少ない入力。 */
-export function Seg<T extends string>({
-  value,
-  options,
-  onChange,
-  label,
-}: Choices<T>) {
+export function Seg<T extends string>({ value, options, onChange, label }: Choices<T>) {
   return (
     <div className="seg" role="radiogroup" aria-label={label} onKeyDown={moveChoice}>
       {options.map((o) => (
-        <button key={o.value} type="button" role="radio" aria-checked={o.value === value} tabIndex={o.value === value ? 0 : -1} onClick={() => onChange(o.value)}>
+        <button
+          key={o.value}
+          type="button"
+          role="radio"
+          aria-checked={o.value === value}
+          tabIndex={o.value === value ? 0 : -1}
+          onClick={() => onChange(o.value)}
+        >
           {o.label}
         </button>
       ))}
@@ -206,22 +252,46 @@ export function Field({
     <label className="field" style={style}>
       <span>{label}</span>
       {children}
-      {error ? <span className="error">{error}</span> : hint && <span className="hint">{hint}</span>}
+      {error ? (
+        <span className="error">{error}</span>
+      ) : (
+        hint && <span className="hint">{hint}</span>
+      )}
     </label>
   )
 }
 
 /** 前後のページへ。1ページに収まるときは何も出さない。 */
-export function Pager({ offset, limit, total, onMove }: { offset: number; limit: number; total: number; onMove: (offset: number) => void }) {
+export function Pager({
+  offset,
+  limit,
+  total,
+  onMove,
+}: {
+  offset: number
+  limit: number
+  total: number
+  onMove: (offset: number) => void
+}) {
   if (total <= limit) return null
   const last = Math.min(offset + limit, total)
   return (
     <div className="pager">
       <span>{`${(offset + 1).toLocaleString()}–${last.toLocaleString()} / ${total.toLocaleString()}件`}</span>
-      <button className="btn btn-sm btn-icon btn-ghost" aria-label="前のページ" disabled={offset === 0} onClick={() => onMove(Math.max(0, offset - limit))}>
+      <button
+        className="btn btn-sm btn-icon btn-ghost"
+        aria-label="前のページ"
+        disabled={offset === 0}
+        onClick={() => onMove(Math.max(0, offset - limit))}
+      >
         <Icon name="left" />
       </button>
-      <button className="btn btn-sm btn-icon btn-ghost" aria-label="次のページ" disabled={last >= total} onClick={() => onMove(offset + limit)}>
+      <button
+        className="btn btn-sm btn-icon btn-ghost"
+        aria-label="次のページ"
+        disabled={last >= total}
+        onClick={() => onMove(offset + limit)}
+      >
         <Icon name="right" />
       </button>
     </div>

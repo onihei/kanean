@@ -15,10 +15,25 @@ describe('家事按分', () => {
 
   it('支払先で割合が違うときは、合計してから切り捨てる', () => {
     // 自宅の家賃は40%、コワーキングは仕事だけ
-    expect(householdTotal([{ amount: 1_408_000, businessRatio: 40 }, { amount: 119_900, businessRatio: 100 }])).toBe(844_800)
-    expect(householdTotal([{ amount: 101, businessRatio: 50 }, { amount: 101, businessRatio: 50 }])).toBe(101)
+    expect(
+      householdTotal([
+        { amount: 1_408_000, businessRatio: 40 },
+        { amount: 119_900, businessRatio: 100 },
+      ]),
+    ).toBe(844_800)
+    expect(
+      householdTotal([
+        { amount: 101, businessRatio: 50 },
+        { amount: 101, businessRatio: 50 },
+      ]),
+    ).toBe(101)
     // 返金は、同じ割合で差し引く
-    expect(householdTotal([{ amount: 100_000, businessRatio: 40 }, { amount: -5_000, businessRatio: 40 }])).toBe(57_000)
+    expect(
+      householdTotal([
+        { amount: 100_000, businessRatio: 40 },
+        { amount: -5_000, businessRatio: 40 },
+      ]),
+    ).toBe(57_000)
   })
 
   it('分けた額の合計は元の額と一致し、余りは端数の大きいところに入る', () => {
@@ -29,7 +44,9 @@ describe('家事按分', () => {
     // 返金のある支払先は、負の額になる
     expect(allot(yen(57_000), [100_000, -5_000])).toEqual([60_000, -3_000])
     expect(allot(yen(100), [7, 5, -1])!.reduce((t, p) => t + p, 0)).toBe(100)
-    expect(allot(yen(999_999_999_999), [999_999_999_999_000, 1_000])!.reduce((t, p) => t + p, 0)).toBe(999_999_999_999)
+    expect(
+      allot(yen(999_999_999_999), [999_999_999_999_000, 1_000])!.reduce((t, p) => t + p, 0),
+    ).toBe(999_999_999_999)
     expect(allot(yen(100), [0, 0])).toBeNull()
   })
 })

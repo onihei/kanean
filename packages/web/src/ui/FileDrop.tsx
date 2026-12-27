@@ -3,7 +3,8 @@ import { Icon, type IconName } from './Icon.js'
 import { toastError } from './overlay.js'
 
 /** accept（拡張子か種類の並び）に当てはまるファイルか。 */
-const fits = (accept: string, { name, type }: File): boolean => accept.split(',').some((a) => (a.startsWith('.') ? name.toLowerCase().endsWith(a) : type === a))
+const fits = (accept: string, { name, type }: File): boolean =>
+  accept.split(',').some((a) => (a.startsWith('.') ? name.toLowerCase().endsWith(a) : type === a))
 
 /** ファイルを選ぶ、または放り込む場所。 */
 export function FileDrop({

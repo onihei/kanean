@@ -22,7 +22,12 @@ import {
   updateSubAccount,
   setSubAccountActive,
 } from '../subAccounts.js'
-import { listDepartments, createDepartment, updateDepartment, setDepartmentActive } from '../departments.js'
+import {
+  listDepartments,
+  createDepartment,
+  updateDepartment,
+  setDepartmentActive,
+} from '../departments.js'
 import { listItems, createItem, updateItem, setItemActive } from '../items.js'
 import { listTags, createTag, deleteTag } from '../tags.js'
 import { getBusinessSettings, updateBusinessSettings } from '../businessSettings.js'
@@ -45,7 +50,12 @@ function setup(): { db: DataDb; fyId: number } {
   seedDataPlane(db)
   const fy = db
     .insert(fiscalYears)
-    .values({ startDate: '2026-01-01', endDate: '2026-12-31', status: 'open', createdAt: '2026-01-01T00:00:00Z' })
+    .values({
+      startDate: '2026-01-01',
+      endDate: '2026-12-31',
+      status: 'open',
+      createdAt: '2026-01-01T00:00:00Z',
+    })
     .returning()
     .all()[0]
   return { db, fyId: fy.id }
@@ -54,7 +64,11 @@ function setup(): { db: DataDb; fyId: number } {
 describe('取引先（counterparties）CRUD', () => {
   it('作成・一覧（有効のみ）・更新・登録番号検証', () => {
     const { db } = setup()
-    const id = createCounterparty(db, { name: '青葉商事株式会社', invoiceRegNo: 'T1234567890123', honorific: '御中' })
+    const id = createCounterparty(db, {
+      name: '青葉商事株式会社',
+      invoiceRegNo: 'T1234567890123',
+      honorific: '御中',
+    })
     expect(getCounterparty(db, id).invoiceRegNo).toBe('T1234567890123')
     expect(listCounterparties(db).map((c) => c.name)).toEqual(['青葉商事株式会社'])
 
@@ -73,10 +87,23 @@ describe('取引先（counterparties）CRUD', () => {
 
   it('登録番号と郵便番号は書き方を揃える。支払条件は月と日の数だけ受け付ける', () => {
     const { db } = setup()
-    const id = createCounterparty(db, { name: 'A', invoiceRegNo: 'Ｔ1234-567890123', zip: '２２０００１２', paymentTermMonth: '1', paymentTermDay: '31' })
-    expect(getCounterparty(db, id)).toMatchObject({ invoiceRegNo: 'T1234567890123', zip: '220-0012', paymentTermMonth: '1', paymentTermDay: '31' })
+    const id = createCounterparty(db, {
+      name: 'A',
+      invoiceRegNo: 'Ｔ1234-567890123',
+      zip: '２２０００１２',
+      paymentTermMonth: '1',
+      paymentTermDay: '31',
+    })
+    expect(getCounterparty(db, id)).toMatchObject({
+      invoiceRegNo: 'T1234567890123',
+      zip: '220-0012',
+      paymentTermMonth: '1',
+      paymentTermDay: '31',
+    })
     expect(() => updateCounterparty(db, id, { name: 'A', zip: '22' })).toThrow(/郵便番号/)
-    expect(() => updateCounterparty(db, id, { name: 'A', paymentTermDay: '月末' })).toThrow(/支払条件の日/)
+    expect(() => updateCounterparty(db, id, { name: 'A', paymentTermDay: '月末' })).toThrow(
+      /支払条件の日/,
+    )
   })
 
   it('論理削除（無効化）で既定一覧から外れ、includeInactive で復活可能', () => {
@@ -113,17 +140,32 @@ describe('補助科目（sub_accounts）CRUD', () => {
     const bank = accId(db, '普通預金')
     const tc = db.select().from(taxCategories).all()[0].id
     const cp = createCounterparty(db, { name: '取引先X' })
-    const sub = createSubAccount(db, { accountId: bank, name: '取引先X補助', defaultTaxCategoryId: tc, counterpartyId: cp })
+    const sub = createSubAccount(db, {
+      accountId: bank,
+      name: '取引先X補助',
+      defaultTaxCategoryId: tc,
+      counterpartyId: cp,
+    })
     updateSubAccount(db, sub, { name: '改名' }) // 名前だけを直しても、税区分と取引先は残る
-    expect(listSubAccounts(db, { accountId: bank }).find((s) => s.id === sub)).toMatchObject({ name: '改名', counterpartyId: cp, defaultTaxCategoryId: tc })
+    expect(listSubAccounts(db, { accountId: bank }).find((s) => s.id === sub)).toMatchObject({
+      name: '改名',
+      counterpartyId: cp,
+      defaultTaxCategoryId: tc,
+    })
 
-    expect(() => createSubAccount(db, { accountId: bank, name: 'NG', defaultTaxCategoryId: 99999 })).toThrow(/税区分/)
-    expect(() => createSubAccount(db, { accountId: bank, name: 'NG', counterpartyId: 99999 })).toThrow(/取引先/)
+    expect(() =>
+      createSubAccount(db, { accountId: bank, name: 'NG', defaultTaxCategoryId: 99999 }),
+    ).toThrow(/税区分/)
+    expect(() =>
+      createSubAccount(db, { accountId: bank, name: 'NG', counterpartyId: 99999 }),
+    ).toThrow(/取引先/)
     expect(() => createSubAccount(db, { accountId: 99999, name: 'NG' })).toThrow(/勘定科目/)
 
     setSubAccountActive(db, sub, false)
     expect(listSubAccounts(db, { accountId: bank }).some((s) => s.id === sub)).toBe(false)
-    expect(listSubAccounts(db, { accountId: bank, includeInactive: true }).some((s) => s.id === sub)).toBe(true)
+    expect(
+      listSubAccounts(db, { accountId: bank, includeInactive: true }).some((s) => s.id === sub),
+    ).toBe(true)
   })
 })
 
@@ -143,7 +185,12 @@ describe('部門（departments）CRUD', () => {
 describe('品目（items）CRUD', () => {
   it('作成・税率/単価検証・無効化', () => {
     const { db } = setup()
-    const id = createItem(db, { name: 'コンサル', unitPrice: 50000, taxRate: 10, withholding: true })
+    const id = createItem(db, {
+      name: 'コンサル',
+      unitPrice: 50000,
+      taxRate: 10,
+      withholding: true,
+    })
     expect(listItems(db)[0].withholding).toBe(true)
     updateItem(db, id, { name: 'コンサルA', unitPrice: 60000, taxRate: 10 })
     expect(listItems(db)[0].name).toBe('コンサルA')
@@ -211,7 +258,14 @@ describe('仕訳明細への配線（補助科目・取引先・部門が書き�
       entryDate: '2026-05-01',
       description: '入金',
       lines: [
-        { side: 'debit', accountId: bank, subAccountId: sub, counterpartyId: cp, departmentId: dep, amount: 30000 },
+        {
+          side: 'debit',
+          accountId: bank,
+          subAccountId: sub,
+          counterpartyId: cp,
+          departmentId: dep,
+          amount: 30000,
+        },
         { side: 'credit', accountId: accId(db, '売上高'), counterpartyId: cp, amount: 30000 },
       ],
     })
@@ -277,6 +331,8 @@ describe('取引先別補助科目（get-or-create・重複ガード）', () => 
     const cpId = createCounterparty(db, { name: '青葉商事株式会社' })
     const arId = accId(db, '売掛金')
     getOrCreateCounterpartySubAccount(db, arId, cpId)
-    expect(() => createSubAccount(db, { accountId: arId, name: '別名でも不可', counterpartyId: cpId })).toThrow(/同じ取引先の補助科目/)
+    expect(() =>
+      createSubAccount(db, { accountId: arId, name: '別名でも不可', counterpartyId: cpId }),
+    ).toThrow(/同じ取引先の補助科目/)
   })
 })

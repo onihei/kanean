@@ -177,7 +177,9 @@ function doubleEntryLimit(
   const limitOf = (e: boolean, b: boolean): number =>
     e && b ? limits.eTaxAndBooks : e ? limits.eTax : b ? limits.books : limits.paper
   const limit = limitOf(eTax, qualifiedBooks)
-  const met = [eTax && '期限内のe-Tax提出', qualifiedBooks && '優良な電子帳簿'].filter(Boolean).join('・')
+  const met = [eTax && '期限内のe-Tax提出', qualifiedBooks && '優良な電子帳簿']
+    .filter(Boolean)
+    .join('・')
   const candidates = [
     { limit: limitOf(true, qualifiedBooks), condition: '期限内にe-Taxで提出する' },
     { limit: limitOf(eTax, true), condition: '優良な電子帳簿の要件を満たす' },
@@ -198,9 +200,15 @@ const FAMILY_WORKER_LIMIT = { spouse: 860_000, other: 500_000 }
  * 白色申告の事業専従者控除（所得税法57条3項）。1人ごとに、上の上限と、
  * 控除前の所得を「専従者の人数 ＋ 1」で割った額（1円未満切捨て）の低いほう。赤字なら 0。
  */
-export function familyWorkerDeduction(incomeBeforeDeduction: Yen, { spouse, others }: FamilyWorkers): Yen {
+export function familyWorkerDeduction(
+  incomeBeforeDeduction: Yen,
+  { spouse, others }: FamilyWorkers,
+): Yen {
   const share = Math.floor(Math.max(0, incomeBeforeDeduction) / (Number(spouse) + others + 1))
-  return yen((spouse ? Math.min(FAMILY_WORKER_LIMIT.spouse, share) : 0) + others * Math.min(FAMILY_WORKER_LIMIT.other, share))
+  return yen(
+    (spouse ? Math.min(FAMILY_WORKER_LIMIT.spouse, share) : 0) +
+      others * Math.min(FAMILY_WORKER_LIMIT.other, share),
+  )
 }
 
 export function blueSpecialDeduction(input: BlueDeductionInput): BlueDeductionResult {
@@ -209,7 +217,12 @@ export function blueSpecialDeduction(input: BlueDeductionInput): BlueDeductionRe
     filingType !== 'blue'
       ? { limit: 0, basis: '白色申告（青色申告特別控除なし）', upgrade: null, paperLimit: 0 }
       : bookkeeping !== 'double_entry'
-        ? { limit: 100_000, basis: '青色・簡易簿記/現金主義（10万円）', upgrade: null, paperLimit: 100_000 }
+        ? {
+            limit: 100_000,
+            basis: '青色・簡易簿記/現金主義（10万円）',
+            upgrade: null,
+            paperLimit: 100_000,
+          }
         : doubleEntryLimit(year, eTax, qualifiedBooks)
 
   const deduction = Math.min(limit, Math.max(0, incomeBeforeDeduction))

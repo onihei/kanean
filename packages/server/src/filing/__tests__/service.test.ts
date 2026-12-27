@@ -20,7 +20,12 @@ import type { BookVariables } from '../../books/middleware.js'
 import { apiErrorHandler } from '../../http/errors.js'
 import { filingRoutes } from '../../http/routes/filing.js'
 import { filingPrecheck, buildFilingSheet } from '../service.js'
-import { addFilingAttachment, createFilingRecord, deleteFilingRecord, listFilingRecords } from '../records.js'
+import {
+  addFilingAttachment,
+  createFilingRecord,
+  deleteFilingRecord,
+  listFilingRecords,
+} from '../records.js'
 import { attachmentDir } from '../../config.js'
 import { upsertTaxReturnInputs } from '../../taxreturn/incomeTax.js'
 import { saveConsumptionInputs } from '../../taxreturn/consumptionTax.js'
@@ -48,7 +53,14 @@ function setup(withYear = true): { app: Hono<{ Variables: BookVariables }>; db: 
   const db = router.bookDb(BOOK)
   seedDataPlane(db)
   if (withYear) {
-    db.insert(fiscalYears).values({ startDate: '2026-01-01', endDate: '2026-12-31', status: 'open', createdAt: '2026-01-01T00:00:00Z' }).run()
+    db.insert(fiscalYears)
+      .values({
+        startDate: '2026-01-01',
+        endDate: '2026-12-31',
+        status: 'open',
+        createdAt: '2026-01-01T00:00:00Z',
+      })
+      .run()
   }
   const app = new Hono<{ Variables: BookVariables }>()
   app.onError(apiErrorHandler)
@@ -74,9 +86,11 @@ describe('filingPrecheck', () => {
 
   it('源泉所得税に入っていない源泉徴収と、年が終わっても入金を待っている売上の源泉徴収を知らせる', () => {
     const { db } = setup()
-    const id = (name: string) => db.select().from(accounts).where(eq(accounts.name, name)).all()[0].id
+    const id = (name: string) =>
+      db.select().from(accounts).where(eq(accounts.name, name)).all()[0].id
     const counterpartyId = createCounterparty(db, { name: '株式会社ソラノワ' })
-    const code = (name: string) => filingPrecheck(db, fyIdOf(db)).issues.find((i) => i.code === name)
+    const code = (name: string) =>
+      filingPrecheck(db, fyIdOf(db)).issues.find((i) => i.code === name)
     // 事業主貸のままにした源泉徴収。
     createManualEntry(db, {
       entryDate: '2026-04-30',
@@ -86,11 +100,25 @@ describe('filingPrecheck', () => {
         { side: 'credit', accountId: id('売上高'), amount: 33_000, counterpartyId },
       ],
     })
-    expect(code('withholding_unmarked')).toMatchObject({ level: 'warning', screen: 'incometax', message: expect.stringContaining('3,063円') })
+    expect(code('withholding_unmarked')).toMatchObject({
+      level: 'warning',
+      screen: 'incometax',
+      message: expect.stringContaining('3,063円'),
+    })
 
     // 毎月引かれて入金される相手の、入金がまだの売上。
-    recordWithheldSale(db, { entryDate: '2026-11-25', saleDate: '2026-10-31', counterpartyId, gross: 165_000, withholding: 15_315 })
-    const due = { accountId: id('売掛金'), subAccountId: getOrCreateCounterpartySubAccount(db, id('売掛金'), counterpartyId), counterpartyId }
+    recordWithheldSale(db, {
+      entryDate: '2026-11-25',
+      saleDate: '2026-10-31',
+      counterpartyId,
+      gross: 165_000,
+      withholding: 15_315,
+    })
+    const due = {
+      accountId: id('売掛金'),
+      subAccountId: getOrCreateCounterpartySubAccount(db, id('売掛金'), counterpartyId),
+      counterpartyId,
+    }
     createManualEntry(db, {
       entryDate: '2026-12-31',
       lines: [
@@ -101,7 +129,11 @@ describe('filingPrecheck', () => {
     vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 31) })
     expect(code('withholding_to_come')).toBeUndefined()
     vi.setSystemTime(new Date(2027, 0, 5))
-    expect(code('withholding_to_come')).toMatchObject({ level: 'warning', screen: 'incometax', message: expect.stringContaining('15,315円') })
+    expect(code('withholding_to_come')).toMatchObject({
+      level: 'warning',
+      screen: 'incometax',
+      message: expect.stringContaining('15,315円'),
+    })
     vi.useRealTimers()
   })
 
@@ -109,7 +141,13 @@ describe('filingPrecheck', () => {
     const { db } = setup()
     const pre = filingPrecheck(db, fyIdOf(db))
     // 判定フィールドは issues / draftCount のみ（ready / submittable のような宣言を持たない）
-    expect(Object.keys(pre).sort()).toEqual(['disclaimer', 'draftCount', 'fiscalYearId', 'issues', 'year'])
+    expect(Object.keys(pre).sort()).toEqual([
+      'disclaimer',
+      'draftCount',
+      'fiscalYearId',
+      'issues',
+      'year',
+    ])
     expect(JSON.stringify(pre.issues)).not.toContain('提出可能')
     expect(pre.disclaimer).toContain('「提出可能」を意味しません')
     expect(pre.disclaimer).toContain('税理士')
@@ -131,7 +169,9 @@ describe('filingPrecheck', () => {
     const { db } = setup()
     const fyId = fyIdOf(db)
     upsertTaxReturnInputs(db, fyId, { otherIncome: true })
-    expect(filingPrecheck(db, fyId).issues.find((i) => i.code === 'other_income')?.message).toContain('作成コーナー')
+    expect(
+      filingPrecheck(db, fyId).issues.find((i) => i.code === 'other_income')?.message,
+    ).toContain('作成コーナー')
     expect(buildFilingSheet(db, fyId).checksum.incomeTaxPartial).toBe(true)
   })
 
@@ -148,10 +188,20 @@ describe('filingPrecheck', () => {
         { side: 'credit', accountId: bank.id, amount: 60_000 },
       ],
     })
-    const issue = () => filingPrecheck(db, fyId).issues.find((i) => i.code === 'deduction_unclaimed')
+    const issue = () =>
+      filingPrecheck(db, fyId).issues.find((i) => i.code === 'deduction_unclaimed')
     expect(issue()?.message).toContain('60,000円')
     upsertTaxReturnInputs(db, fyId, {
-      worksheet: { lifeInsurance: { newGeneral: 60_000, oldGeneral: 0, newPension: 0, oldPension: 0, medicalCare: 0, hasChildUnder23: false } },
+      worksheet: {
+        lifeInsurance: {
+          newGeneral: 60_000,
+          oldGeneral: 0,
+          newPension: 0,
+          oldPension: 0,
+          medicalCare: 0,
+          hasChildUnder23: false,
+        },
+      },
     })
     expect(issue()).toBeUndefined()
   })
@@ -160,7 +210,15 @@ describe('filingPrecheck', () => {
     const { db } = setup()
     const fyId = fyIdOf(db)
     db.insert(journalEntries)
-      .values({ fiscalYearId: fyId, entryDate: '2026-02-01', description: 'd', source: 'import', status: 'draft', createdAt: 'x', updatedAt: 'x' })
+      .values({
+        fiscalYearId: fyId,
+        entryDate: '2026-02-01',
+        description: 'd',
+        source: 'import',
+        status: 'draft',
+        createdAt: 'x',
+        updatedAt: 'x',
+      })
       .run()
     const pre = filingPrecheck(db, fyId)
     expect(pre.draftCount).toBe(1)
@@ -173,13 +231,19 @@ describe('filingPrecheck', () => {
 
 describe('提出の前に、払い過ぎや入れ過ぎに気づけること', () => {
   const post = (db: DataDb, debit: string, credit: string, amount: number) => {
-    const account = (name: string) => db.select().from(accounts).where(eq(accounts.name, name)).get()!.id
+    const account = (name: string) =>
+      db.select().from(accounts).where(eq(accounts.name, name)).get()!.id
     const sale = db.select().from(taxCategories).where(eq(taxCategories.code, 'SALE_10')).get()!.id
     createManualEntry(db, {
       entryDate: '2026-05-25',
       lines: [
         { side: 'debit', accountId: account(debit), amount },
-        { side: 'credit', accountId: account(credit), amount, ...(credit === '売上高' && { taxCategoryId: sale }) },
+        {
+          side: 'credit',
+          accountId: account(credit),
+          amount,
+          ...(credit === '売上高' && { taxCategoryId: sale }),
+        },
       ],
     })
   }
@@ -188,7 +252,10 @@ describe('提出の前に、払い過ぎや入れ過ぎに気づけること', (
     const { db } = setup()
     const fyId = fyIdOf(db)
     const found = () => filingPrecheck(db, fyId).issues.find((i) => i.code === 'payer_missing')
-    const { saleEntryId, entryId } = recordWithheldSale(db, { entryDate: '2026-05-25', gross: 110_000 })
+    const { saleEntryId, entryId } = recordWithheldSale(db, {
+      entryDate: '2026-05-25',
+      gross: 110_000,
+    })
     expect(found()).toMatchObject({ level: 'warning', screen: 'incometax' })
     expect(found()?.message).toContain('110,000円')
 
@@ -216,9 +283,14 @@ describe('提出の前に、払い過ぎや入れ過ぎに気づけること', (
     const fyId = fyIdOf(db)
     updateTaxProfile(db, fyId, { filingType: 'white' })
     post(db, '普通預金', '売上高', 8_000_000)
-    upsertTaxReturnInputs(db, fyId, { familyWorkers: { spouse: true, others: 0 }, worksheet: { spouse: { income: 0, elderly: false } } })
+    upsertTaxReturnInputs(db, fyId, {
+      familyWorkers: { spouse: true, others: 0 },
+      worksheet: { spouse: { income: 0, elderly: false } },
+    })
     setClosingCheck(db, fyId, 'family', true)
-    expect(filingPrecheck(db, fyId).issues.find((i) => i.code === 'family_double')?.message).toContain('控除を外してください')
+    expect(
+      filingPrecheck(db, fyId).issues.find((i) => i.code === 'family_double')?.message,
+    ).toContain('控除を外してください')
   })
 
   it('もう一方の計算のしかたのほうが消費税が少なければ、差額と一緒に知らせる', () => {
@@ -227,8 +299,11 @@ describe('提出の前に、払い過ぎや入れ過ぎに気づけること', (
     updateTaxProfile(db, fyId, { taxMethod: 'simplified', taxBusinessCategory: 5 })
     post(db, '普通預金', '売上高', 5_500_000)
     saveConsumptionInputs(db, fyId, { basePeriodSales: yen(4_000_000) })
-    const found = () => filingPrecheck(db, fyId).issues.find((i) => i.code === 'tax_method_cheaper')?.message
-    expect(found()).toBe('消費税は、2割特例なら100,000円で、いまの簡易課税の計算より150,000円少なくなります')
+    const found = () =>
+      filingPrecheck(db, fyId).issues.find((i) => i.code === 'tax_method_cheaper')?.message
+    expect(found()).toBe(
+      '消費税は、2割特例なら100,000円で、いまの簡易課税の計算より150,000円少なくなります',
+    )
     saveConsumptionInputs(db, fyId, { specialRelief: true })
     expect(found()).toBeUndefined()
   })
@@ -237,10 +312,23 @@ describe('提出の前に、払い過ぎや入れ過ぎに気づけること', (
 describe('飲食料品の税率が 1% になったあとの、軽減 8% の売上', () => {
   it('直し忘れかもしれない売上を、件数と金額で知らせる', () => {
     const { db } = setup(false)
-    const fyId = db.insert(fiscalYears).values({ startDate: '2027-01-01', endDate: '2027-12-31', status: 'open', createdAt: 'x' }).returning().all()[0].id
+    const fyId = db
+      .insert(fiscalYears)
+      .values({ startDate: '2027-01-01', endDate: '2027-12-31', status: 'open', createdAt: 'x' })
+      .returning()
+      .all()[0].id
     updateTaxProfile(db, fyId, { taxMethod: 'simplified', taxBusinessCategory: 2 })
-    const account = (name: string) => db.select().from(accounts).all().find((a) => a.name === name)!.id
-    const reduced = db.select().from(taxCategories).all().find((c) => c.code === 'SALE_8')!.id
+    const account = (name: string) =>
+      db
+        .select()
+        .from(accounts)
+        .all()
+        .find((a) => a.name === name)!.id
+    const reduced = db
+      .select()
+      .from(taxCategories)
+      .all()
+      .find((c) => c.code === 'SALE_8')!.id
     const sell = (entryDate: string) =>
       createManualEntry(db, {
         fiscalYearId: fyId,
@@ -250,7 +338,8 @@ describe('飲食料品の税率が 1% になったあとの、軽減 8% の売�
           { side: 'credit', accountId: account('売上高'), amount: 10_800, taxCategoryId: reduced },
         ],
       })
-    const found = () => filingPrecheck(db, fyId).issues.find((i) => i.code === 'food_rate_unchanged')?.message
+    const found = () =>
+      filingPrecheck(db, fyId).issues.find((i) => i.code === 'food_rate_unchanged')?.message
     sell('2027-03-31')
     expect(found()).toBeUndefined()
     sell('2027-04-01')
@@ -262,7 +351,12 @@ describe('白色申告', () => {
   it('専従者給与は経費にできないので、その科目の元帳と一緒に知らせる', () => {
     const { db } = setup()
     const fyId = fyIdOf(db)
-    const account = (name: string) => db.select().from(accounts).all().find((a) => a.name === name)!.id
+    const account = (name: string) =>
+      db
+        .select()
+        .from(accounts)
+        .all()
+        .find((a) => a.name === name)!.id
     createManualEntry(db, {
       fiscalYearId: fyId,
       entryDate: '2026-05-25',
@@ -274,16 +368,31 @@ describe('白色申告', () => {
     const found = () => filingPrecheck(db, fyId).issues.find((i) => i.code === 'white_family_wages')
     expect(found()).toBeUndefined()
     updateTaxProfile(db, fyId, { filingType: 'white' })
-    expect(found()).toMatchObject({ level: 'warning', ledger: { accountId: account('専従者給与'), subAccountId: null } })
+    expect(found()).toMatchObject({
+      level: 'warning',
+      ledger: { accountId: account('専従者給与'), subAccountId: null },
+    })
     expect(found()?.message).toContain('80,000円')
   })
 
   it('少額減価償却資産の特例も青色申告だけなので、今年使っていれば知らせる', () => {
     const { db } = setup()
     const fyId = fyIdOf(db)
-    const accountId = db.select().from(accounts).all().find((a) => a.name === '工具器具備品')!.id
-    createFixedAsset(db, { name: '複合機', accountId, acquisitionCost: 214_500, usefulLife: 5, acquiredDate: '2026-10-01', depreciationMethod: 'minor_special' })
-    const found = () => filingPrecheck(db, fyId).issues.find((i) => i.code === 'white_minor_special')
+    const accountId = db
+      .select()
+      .from(accounts)
+      .all()
+      .find((a) => a.name === '工具器具備品')!.id
+    createFixedAsset(db, {
+      name: '複合機',
+      accountId,
+      acquisitionCost: 214_500,
+      usefulLife: 5,
+      acquiredDate: '2026-10-01',
+      depreciationMethod: 'minor_special',
+    })
+    const found = () =>
+      filingPrecheck(db, fyId).issues.find((i) => i.code === 'white_minor_special')
     expect(found()).toBeUndefined()
     updateTaxProfile(db, fyId, { filingType: 'white' })
     expect(found()).toMatchObject({ level: 'warning', screen: 'assets' })
@@ -293,7 +402,9 @@ describe('白色申告', () => {
     const { db } = setup()
     updateTaxProfile(db, fyIdOf(db), { filingType: 'white' })
     const { groups } = buildFilingSheet(db, fyIdOf(db))
-    expect(groups.find((g) => g.id === 'statement/pl')?.screen).toBe('収支内訳書（一般用・営業等）の入力')
+    expect(groups.find((g) => g.id === 'statement/pl')?.screen).toBe(
+      '収支内訳書（一般用・営業等）の入力',
+    )
     expect(groups.some((g) => g.id === 'statement/balance')).toBe(false)
   })
 })
@@ -303,7 +414,11 @@ describe('buildFilingSheet', () => {
     const { db } = setup()
     const sheet = buildFilingSheet(db, fyIdOf(db))
     expect(sheet.year).toBe(2026)
-    expect([...new Set(sheet.groups.map((g) => g.part))]).toEqual(['statement', 'income_tax', 'consumption'])
+    expect([...new Set(sheet.groups.map((g) => g.part))]).toEqual([
+      'statement',
+      'income_tax',
+      'consumption',
+    ])
     expect(sheet.groups.every((g) => g.items.length > 0)).toBe(true)
     expect(sheet.consumptionApplicable).toBe(true) // 既定は簡易課税
     expect(sheet.checksum.incomeTaxPayable).toBe(0)
@@ -315,28 +430,55 @@ describe('buildFilingSheet', () => {
     const fyId = fyIdOf(db)
     updateTaxProfile(db, fyId, { taxMethod: 'simplified', taxBusinessCategory: 5 })
     updateBusinessSettings(db, { ownerName: '青葉 みのり', invoiceRegNo: 'T1234567890123' })
-    const account = (name: string) => db.select().from(accounts).all().find((a) => a.name === name)!.id
-    const taxed = (code: string) => db.select().from(taxCategories).all().find((c) => c.code === code)!.id
+    const account = (name: string) =>
+      db
+        .select()
+        .from(accounts)
+        .all()
+        .find((a) => a.name === name)!.id
+    const taxed = (code: string) =>
+      db
+        .select()
+        .from(taxCategories)
+        .all()
+        .find((c) => c.code === code)!.id
     createManualEntry(db, {
       fiscalYearId: fyId,
       entryDate: '2026-06-01',
       lines: [
         { side: 'debit', accountId: account('普通預金'), amount: 1_100_000 },
-        { side: 'credit', accountId: account('売上高'), amount: 1_100_000, taxCategoryId: taxed('SALE_10') },
+        {
+          side: 'credit',
+          accountId: account('売上高'),
+          amount: 1_100_000,
+          taxCategoryId: taxed('SALE_10'),
+        },
       ],
     })
-    const asset = createFixedAsset(db, { name: 'ノートPC', accountId: account('工具器具備品'), acquisitionCost: 480_000, usefulLife: 4, acquiredDate: '2026-04-10', depreciationMethod: 'straight_line' })
+    const asset = createFixedAsset(db, {
+      name: 'ノートPC',
+      accountId: account('工具器具備品'),
+      acquisitionCost: 480_000,
+      usefulLife: 4,
+      acquiredDate: '2026-04-10',
+      depreciationMethod: 'straight_line',
+    })
     postDepreciation(db, fyId)
 
     const sheet = buildFilingSheet(db, fyId)
-    const item = (group: string, field: string) => sheet.groups.find((g) => g.id === group)?.items.find((i) => i.field === field)
+    const item = (group: string, field: string) =>
+      sheet.groups.find((g) => g.id === group)?.items.find((i) => i.field === field)
     expect(item('statement/sales', '6月 売上（収入）金額')?.amount).toBe(1_100_000)
     expect(item(`statement/asset/${asset}`, '減価償却資産の細目')?.value).toBe('工具、器具及び備品')
     expect(item(`statement/asset/${asset}`, '本年の減価償却費')?.amount).toBe(90_000) // 480,000×0.25×9/12
     expect(item('statement/owner', '氏名（漢字）')?.value).toBe('青葉 みのり')
-    expect(item('consumption/start', 'インボイス（適格請求書）発行事業者ですか')?.value).toBe('はい')
+    expect(item('consumption/start', 'インボイス（適格請求書）発行事業者ですか')?.value).toBe(
+      'はい',
+    )
     expect(item('consumption/sales/5', '売上（収入）金額')?.amount).toBe(1_100_000)
-    expect(item('consumption/result', '消費税及び地方消費税の合計税額')?.amount).toBe(sheet.checksum.consumptionTotal)
+    expect(item('consumption/result', '消費税及び地方消費税の合計税額')?.amount).toBe(
+      sheet.checksum.consumptionTotal,
+    )
   })
 })
 
@@ -350,7 +492,11 @@ describe('完了記録', () => {
       submittedOn: '2027-03-10',
       receiptNumber: '20270310123456789012',
     })
-    const r2 = createFilingRecord(db, fyId, { taxKind: 'consumption', method: 'corner_etax', submittedOn: '2027-03-10' })
+    const r2 = createFilingRecord(db, fyId, {
+      taxKind: 'consumption',
+      method: 'corner_etax',
+      submittedOn: '2027-03-10',
+    })
     expect(listFilingRecords(db)).toHaveLength(2)
     expect(listFilingRecords(db, 2026)).toHaveLength(2)
     expect(listFilingRecords(db, 2025)).toHaveLength(0)
@@ -372,18 +518,30 @@ describe('完了記録', () => {
 
   it('存在しない記録への添付・削除はエラーになる', () => {
     const { db } = setup()
-    expect(() => addFilingAttachment(db, BOOK, 999, { fileName: 'a.pdf', contentType: 'application/pdf', bytes: Buffer.from('x') })).toThrow(
-      '見つかりません',
-    )
+    expect(() =>
+      addFilingAttachment(db, BOOK, 999, {
+        fileName: 'a.pdf',
+        contentType: 'application/pdf',
+        bytes: Buffer.from('x'),
+      }),
+    ).toThrow('見つかりません')
     expect(() => deleteFilingRecord(db, BOOK, 999)).toThrow('見つかりません')
   })
 
   it('添付の形式・サイズ制約は attachments と同一（テキストは拒否）', () => {
     const { db } = setup()
-    const r = createFilingRecord(db, fyIdOf(db), { taxKind: 'income_tax', method: 'paper', submittedOn: '2027-03-01' })
-    expect(() => addFilingAttachment(db, BOOK, r.id, { fileName: 'a.txt', contentType: 'text/plain', bytes: Buffer.from('x') })).toThrow(
-      '対応していないファイル形式',
-    )
+    const r = createFilingRecord(db, fyIdOf(db), {
+      taxKind: 'income_tax',
+      method: 'paper',
+      submittedOn: '2027-03-01',
+    })
+    expect(() =>
+      addFilingAttachment(db, BOOK, r.id, {
+        fileName: 'a.txt',
+        contentType: 'text/plain',
+        bytes: Buffer.from('x'),
+      }),
+    ).toThrow('対応していないファイル形式')
   })
 })
 
@@ -417,8 +575,12 @@ describe('filing ルート', () => {
     expect(await bad({ taxKind: 'gift_tax', method: 'paper', submittedOn: '2027-03-01' })).toBe(400)
     expect(await bad({ taxKind: 'income_tax', method: 'fax', submittedOn: '2027-03-01' })).toBe(400)
     expect(await bad({ taxKind: 'income_tax', method: 'paper', submittedOn: '3/1' })).toBe(400)
-    expect(await bad({ taxKind: 'income_tax', method: 'paper', submittedOn: '2027-02-30' })).toBe(400) // 無い日付
-    expect(await bad({ taxKind: 'income_tax', method: 'paper', submittedOn: '2026-12-31' })).toBe(400) // まだ年の途中
+    expect(await bad({ taxKind: 'income_tax', method: 'paper', submittedOn: '2027-02-30' })).toBe(
+      400,
+    ) // 無い日付
+    expect(await bad({ taxKind: 'income_tax', method: 'paper', submittedOn: '2026-12-31' })).toBe(
+      400,
+    ) // まだ年の途中
     expect((await app.request('/api/filing/records?year=abc')).status).toBe(400)
   })
 
@@ -427,20 +589,32 @@ describe('filing ルート', () => {
     const created = await app.request('/api/filing/records', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ taxKind: 'income_tax', method: 'corner_etax', submittedOn: '2027-03-10', receiptNumber: 'R123' }),
+      body: JSON.stringify({
+        taxKind: 'income_tax',
+        method: 'corner_etax',
+        submittedOn: '2027-03-10',
+        receiptNumber: 'R123',
+      }),
     })
     expect(created.status).toBe(200)
     const { record } = (await created.json()) as { record: { id: number } }
-    const attached = await app.request(`/api/filing/records/${record.id}/attachments?fileName=${encodeURIComponent('控え.pdf')}`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/pdf' },
-      body: '%PDF-1.4 x',
-    })
+    const attached = await app.request(
+      `/api/filing/records/${record.id}/attachments?fileName=${encodeURIComponent('控え.pdf')}`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/pdf' },
+        body: '%PDF-1.4 x',
+      },
+    )
     expect(attached.status).toBe(200)
-    const list = (await (await app.request('/api/filing/records')).json()) as { records: { attachments: unknown[] }[] }
+    const list = (await (await app.request('/api/filing/records')).json()) as {
+      records: { attachments: unknown[] }[]
+    }
     expect(list.records[0].attachments).toHaveLength(1)
     const del = await app.request(`/api/filing/records/${record.id}`, { method: 'DELETE' })
     expect(del.status).toBe(200)
-    expect(((await (await app.request('/api/filing/records')).json()) as { records: unknown[] }).records).toHaveLength(0)
+    expect(
+      ((await (await app.request('/api/filing/records')).json()) as { records: unknown[] }).records,
+    ).toHaveLength(0)
   })
 })

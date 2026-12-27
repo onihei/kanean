@@ -5,7 +5,13 @@ import path from 'node:path'
 import { eq } from 'drizzle-orm'
 import { DbRouter, type DataDb } from '../../db/router.js'
 import { seedDataPlane } from '../../db/data/seed.js'
-import { accounts, fiscalYears, journalEntries, journalLines, subAccounts } from '../../db/data/schema.js'
+import {
+  accounts,
+  fiscalYears,
+  journalEntries,
+  journalLines,
+  subAccounts,
+} from '../../db/data/schema.js'
 import { bankImport } from '../../import/bankImport.js'
 import { confirmEntry, listDrafts } from '../../journal/confirm.js'
 import { importRows } from '../../import/importer.js'
@@ -14,7 +20,13 @@ import { journalizeBatch } from '../../journal/journalize.js'
 import { applyClassification, itemId, listUnclassified } from '../classify.js'
 import { extractOrigin } from '../../journal/confirm.js'
 import { rawTransactions } from '../../db/data/schema.js'
-import { BUNDLED_POLICY, getPolicy, resetPolicy, setPolicy, PolicyTooLargeError } from '../policy.js'
+import {
+  BUNDLED_POLICY,
+  getPolicy,
+  resetPolicy,
+  setPolicy,
+  PolicyTooLargeError,
+} from '../policy.js'
 import type { BankTxn } from '../../import/bank.js'
 
 /**
@@ -43,7 +55,12 @@ function setup(): { db: DataDb; router: DbRouter; fyId: number } {
   seedDataPlane(db)
   const fy = db
     .insert(fiscalYears)
-    .values({ startDate: '2026-01-01', endDate: '2026-12-31', status: 'open', createdAt: '2026-01-01T00:00:00Z' })
+    .values({
+      startDate: '2026-01-01',
+      endDate: '2026-12-31',
+      status: 'open',
+      createdAt: '2026-01-01T00:00:00Z',
+    })
     .returning()
     .all()[0]
   db.insert(subAccounts)
@@ -77,7 +94,10 @@ function importUnclassified(router: DbRouter, transactions: BankTxn[]) {
 describe('取込は分類を待たない', () => {
   it('科目を付けずに取り込むと、未確定勘定の draft として並ぶ', () => {
     const { db, router } = setup()
-    const summary = importUnclassified(router, [txn(), txn({ txnDate: '2026-05-11', amount: 2000 })])
+    const summary = importUnclassified(router, [
+      txn(),
+      txn({ txnDate: '2026-05-11', amount: 2000 }),
+    ])
 
     expect(summary.acceptedRows).toBe(2)
     expect(summary.unresolved).toHaveLength(2)
@@ -163,7 +183,13 @@ describe('科目を当てる', () => {
       .all()
     expect(lines).toHaveLength(2)
     // 確定はしない（承認は人が画面で行う）
-    expect(db.select().from(journalEntries).all().every((e) => e.status === 'draft')).toBe(true)
+    expect(
+      db
+        .select()
+        .from(journalEntries)
+        .all()
+        .every((e) => e.status === 'draft'),
+    ).toBe(true)
   })
 
   it('人が先に片付けていたら適用0件（失敗にしない）', () => {
@@ -232,15 +258,19 @@ describe('分類の根拠（理由・確信度）', () => {
     importUnclassified(router, [txn()])
     const { items } = listUnclassified(db, [fyId])
 
-    applyClassification(db, [fyId], [
-      {
-        id: items[0].id,
-        proposedAccount: '水道光熱費',
-        reason: '電気代の口座振替',
-        confidence: 'high',
-        policyRef: '決定的な項目',
-      },
-    ])
+    applyClassification(
+      db,
+      [fyId],
+      [
+        {
+          id: items[0].id,
+          proposedAccount: '水道光熱費',
+          reason: '電気代の口座振替',
+          confidence: 'high',
+          policyRef: '決定的な項目',
+        },
+      ],
+    )
 
     const raw = db.select().from(rawTransactions).all()[0]
     const origin = extractOrigin(raw.rawPayload, 'import')
@@ -263,9 +293,11 @@ describe('分類の根拠（理由・確信度）', () => {
     const { db, router, fyId } = setup()
     importUnclassified(router, [txn({ amount: 4321 })])
     const { items } = listUnclassified(db, [fyId])
-    applyClassification(db, [fyId], [
-      { id: items[0].id, proposedAccount: '水道光熱費', reason: 'x', confidence: 'low' },
-    ])
+    applyClassification(
+      db,
+      [fyId],
+      [{ id: items[0].id, proposedAccount: '水道光熱費', reason: 'x', confidence: 'low' }],
+    )
 
     const raw = db.select().from(rawTransactions).all()[0]
     expect(raw.amount).toBe(4321)
@@ -280,25 +312,47 @@ describe('分類の根拠（理由・確信度）', () => {
       '"日付","摘要","摘要内容","支払い金額","預かり金額","差引残高"',
       '"2026/5/10","ﾏﾙﾔﾏｼﾖｳﾃﾝ","","3,000","","97,000"',
     ].join('\r\n')
-    const batch = importRows(router, BOOK, { sourceType: 'bank_ufj', accountRef: REF, rows: parseBankUfj(csv).rows })
+    const batch = importRows(router, BOOK, {
+      sourceType: 'bank_ufj',
+      accountRef: REF,
+      rows: parseBankUfj(csv).rows,
+    })
     journalizeBatch(db, batch.batchId)
 
     const { items } = listUnclassified(db, [fyId])
     expect(items).toHaveLength(1)
-    const r = applyClassification(db, [fyId], [
-      { id: items[0].id, proposedAccount: '水道光熱費', reason: '電気代の口座振替', confidence: 'high', policyRef: 'p@1' },
-    ])
+    const r = applyClassification(
+      db,
+      [fyId],
+      [
+        {
+          id: items[0].id,
+          proposedAccount: '水道光熱費',
+          reason: '電気代の口座振替',
+          confidence: 'high',
+          policyRef: 'p@1',
+        },
+      ],
+    )
     expect(r.applied).toBe(1)
 
     // 原本（配列 payload）は無傷・根拠は proposal_json に載る。
     const raw = db.select().from(rawTransactions).all()[0]
     expect(Array.isArray(JSON.parse(raw.rawPayload!))).toBe(true)
-    expect(JSON.parse(raw.proposalJson!)).toMatchObject({ proposedAccount: '水道光熱費', confidence: 'high' })
+    expect(JSON.parse(raw.proposalJson!)).toMatchObject({
+      proposedAccount: '水道光熱費',
+      confidence: 'high',
+    })
 
     // 画面の由来として読め、例外ベースレビュー（confidence=high 絞り込み）が CSV 経路にも効く。
     const drafts = listDrafts(db, [fyId])
     expect(drafts).toHaveLength(1)
-    expect(drafts[0].origin).toEqual({ source: 'csv', reason: '電気代の口座振替', confidence: 'high', evidence: null })
+    expect(drafts[0].origin).toEqual({
+      source: 'csv',
+      reason: '電気代の口座振替',
+      confidence: 'high',
+      evidence: null,
+    })
     expect(listDrafts(db, [fyId], { confidence: 'high' })).toHaveLength(1)
   })
 })
@@ -314,7 +368,11 @@ describe('分類方針', () => {
 
   it('既定の方針に出てくる科目は、どれも帳簿にある', () => {
     const { db } = setup()
-    const known = db.select({ name: accounts.name }).from(accounts).all().map((a) => a.name)
+    const known = db
+      .select({ name: accounts.name })
+      .from(accounts)
+      .all()
+      .map((a) => a.name)
     const usual = [...BUNDLED_POLICY.matchAll(/^・(\S+?)：/gm)].map((m) => m[1])
     const fixed = [...BUNDLED_POLICY.matchAll(/^・.+ → (.+)$/gm)].map((m) => m[1])
     expect(usual.filter((name) => !known.includes(name))).toEqual([])
@@ -358,7 +416,9 @@ describe('履歴は由来ごとに引く', () => {
     const entryId = db.select().from(journalEntries).all()[0].id
     confirmEntry(db, entryId)
 
-    importUnclassified(router, [txn({ txnDate: '2026-06-10', amount: 4000, description: 'マルヤマシヨウテン 6ガツ' })])
+    importUnclassified(router, [
+      txn({ txnDate: '2026-06-10', amount: 4000, description: 'マルヤマシヨウテン 6ガツ' }),
+    ])
     const again = listUnclassified(db, [fyId])
     const hint = again.hints.find((h) => h.pattern === 'マルヤマシヨウテン 5ガツ')
     expect(hint).toBeDefined()

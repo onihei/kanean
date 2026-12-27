@@ -103,7 +103,12 @@ function Startup() {
   }, [mode, books, bookId])
 
   if (mode === 'loading' || (mode !== 'error' && books === null)) return null
-  if (mode === 'error') return <Welcome title="接続できません">Kanean のサーバに接続できませんでした。アプリを起動し直してください。</Welcome>
+  if (mode === 'error')
+    return (
+      <Welcome title="接続できません">
+        Kanean のサーバに接続できませんでした。アプリを起動し直してください。
+      </Welcome>
+    )
 
   // モード未設定＝初回起動。何より先に選ばせる（既定へ倒さない）。
   if (mode === null) {
@@ -118,7 +123,8 @@ function Startup() {
   }
 
   const active = books ?? []
-  if (active.length === 0) return <Welcome title="開ける帳簿がありません">アプリを起動し直してください。</Welcome>
+  if (active.length === 0)
+    return <Welcome title="開ける帳簿がありません">アプリを起動し直してください。</Welcome>
 
   const lastOpened = localStorage.getItem(BOOK_STORAGE_KEY)
 
@@ -183,7 +189,9 @@ function Workbench({
   onBooksChanged,
   onModeChanged,
   chooseMode,
-}: Pick<Workspace, 'mode' | 'book' | 'closeBook' | 'onBooksChanged' | 'onModeChanged'> & { chooseMode: () => void }) {
+}: Pick<Workspace, 'mode' | 'book' | 'closeBook' | 'onBooksChanged' | 'onModeChanged'> & {
+  chooseMode: () => void
+}) {
   const [years, setYears] = useState<FiscalYearView[] | null>(null)
   const [error, setError] = useState('')
   const [searching, setSearching] = useState(false)
@@ -191,7 +199,10 @@ function Workbench({
   const [entry, setEntry] = useState<{ id: number; ids: readonly number[] } | null>(null)
   const route = useHashRoute()
 
-  const reloadYears = useCallback(() => api.fiscalYears().then(setYears, (e: Error) => setError(e.message)), [])
+  const reloadYears = useCallback(
+    () => api.fiscalYears().then(setYears, (e: Error) => setError(e.message)),
+    [],
+  )
   useEffect(() => {
     void reloadYears()
   }, [reloadYears])
@@ -212,7 +223,8 @@ function Workbench({
       if (key !== 'k' && !find && !(key === 'p' && inDesktop)) return
       e.preventDefault()
       if (key === 'p') return printCurrent()
-      const box = find && document.querySelector<HTMLInputElement>(':is(dialog[open], .main) .search input')
+      const box =
+        find && document.querySelector<HTMLInputElement>(':is(dialog[open], .main) .search input')
       if (box) box.select()
       else setSearching((open) => !open)
     }
@@ -236,24 +248,21 @@ function Workbench({
     document.title = title
   }, [title])
 
-  const workspace = useMemo<Workspace | null>(
-    () => {
-      if (!year || !years) return null
-      return {
-        mode,
-        book,
-        years,
-        year,
-        readOnly: year.status !== 'open',
-        selectYear: (y) => navigate({ ...route, year: y === base?.year ? null : y }),
-        reloadYears,
-        closeBook,
-        onBooksChanged,
-        onModeChanged,
-      }
-    },
-    [mode, book, years, year, base, route, reloadYears, closeBook, onBooksChanged, onModeChanged],
-  )
+  const workspace = useMemo<Workspace | null>(() => {
+    if (!year || !years) return null
+    return {
+      mode,
+      book,
+      years,
+      year,
+      readOnly: year.status !== 'open',
+      selectYear: (y) => navigate({ ...route, year: y === base?.year ? null : y }),
+      reloadYears,
+      closeBook,
+      onBooksChanged,
+      onModeChanged,
+    }
+  }, [mode, book, years, year, base, route, reloadYears, closeBook, onBooksChanged, onModeChanged])
 
   if (error) return <Welcome title="帳簿を開けません">{error}</Welcome>
   if (years?.length === 0) {
@@ -267,7 +276,11 @@ function Workbench({
           onBooksChanged(await api.books())
           await reloadYears()
         }}
-        back={closeBook ? { label: '帳簿の一覧に戻る', go: closeBook } : { label: '使い方を選び直す', go: chooseMode }}
+        back={
+          closeBook
+            ? { label: '帳簿の一覧に戻る', go: closeBook }
+            : { label: '使い方を選び直す', go: chooseMode }
+        }
       />
     )
   }
@@ -283,8 +296,20 @@ function Workbench({
           <Screen key={year.id} route={route} />
         </main>
       </div>
-      {searching && <CommandPalette onOpenEntry={(id, ids) => setEntry({ id, ids })} onClose={() => setSearching(false)} />}
-      {entry && <EntryDrawer id={entry.id} ids={entry.ids} onMove={(id) => setEntry({ ...entry, id })} onClose={() => setEntry(null)} />}
+      {searching && (
+        <CommandPalette
+          onOpenEntry={(id, ids) => setEntry({ id, ids })}
+          onClose={() => setSearching(false)}
+        />
+      )}
+      {entry && (
+        <EntryDrawer
+          id={entry.id}
+          ids={entry.ids}
+          onMove={(id) => setEntry({ ...entry, id })}
+          onClose={() => setEntry(null)}
+        />
+      )}
       <PaperHost />
     </WorkspaceContext>
   )
@@ -292,7 +317,8 @@ function Workbench({
 
 /** 同じ仕事の画面を行き来するタブ（ナビの項目が複数の画面を持つとき）。 */
 function Screen({ route }: { route: Route }) {
-  if (route.ledgerAccountId != null) return <LedgerView accountId={route.ledgerAccountId} subId={route.ledgerSubId} />
+  if (route.ledgerAccountId != null)
+    return <LedgerView accountId={route.ledgerAccountId} subId={route.ledgerSubId} />
   switch (route.tab) {
     case 'home':
       return <HomeTab />

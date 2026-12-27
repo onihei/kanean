@@ -47,7 +47,12 @@ function setup(): { db: DataDb; router: DbRouter; fyId: number } {
   seedDataPlane(db)
   const fy = db
     .insert(fiscalYears)
-    .values({ startDate: '2026-01-01', endDate: '2026-12-31', status: 'open', createdAt: '2026-01-01T00:00:00Z' })
+    .values({
+      startDate: '2026-01-01',
+      endDate: '2026-12-31',
+      status: 'open',
+      createdAt: '2026-01-01T00:00:00Z',
+    })
     .returning()
     .all()[0]
   db.insert(subAccounts)
@@ -94,7 +99,13 @@ function ecOrder(orderId: string, orderDate: string, amount = 1000) {
     shipping: 0,
     pointsUsed: 0,
     lines: [
-      { lineNo: 1, itemName: `品-${orderId}`, quantity: 1, lineAmount: amount, evidenceRef: `https://example.test/${orderId}` },
+      {
+        lineNo: 1,
+        itemName: `品-${orderId}`,
+        quantity: 1,
+        lineAmount: amount,
+        evidenceRef: `https://example.test/${orderId}`,
+      },
     ],
   }
 }
@@ -107,7 +118,10 @@ function ecScrapeResult(over: Partial<ScrapeResult> = {}): ScrapeResult {
     calibration: { source: 'amazon', origin: 'bundled', version: 'bundled:abc', overridden: [] },
     scrapedAt: '2026-08-12T00:00:00Z',
     range: { since: '2026-01-01', until: '2026-06-30' },
-    orders: [ecOrder('250-0000001-0000001', '2026-02-01'), ecOrder('250-0000002-0000002', '2026-05-01')],
+    orders: [
+      ecOrder('250-0000001-0000001', '2026-02-01'),
+      ecOrder('250-0000002-0000002', '2026-05-01'),
+    ],
     warnings: [],
     exitCode: 0,
     ...over,
@@ -123,8 +137,20 @@ function scrapeResult(over: Partial<ScrapeResult> = {}): ScrapeResult {
     scrapedAt: '2026-08-12T00:00:00Z',
     range: { since: '2026-01-01', until: '2026-06-30' },
     transactions: [
-      { txnDate: '2026-05-10', amount: 3000, direction: 'out', description: 'マルヤマシヨウテン', balance: 97000 },
-      { txnDate: '2026-05-11', amount: 2000, direction: 'out', description: 'マルヤマシヨウテン', balance: 95000 },
+      {
+        txnDate: '2026-05-10',
+        amount: 3000,
+        direction: 'out',
+        description: 'マルヤマシヨウテン',
+        balance: 97000,
+      },
+      {
+        txnDate: '2026-05-11',
+        amount: 2000,
+        direction: 'out',
+        description: 'マルヤマシヨウテン',
+        balance: 95000,
+      },
     ],
     warnings: [],
     exitCode: 0,
@@ -153,7 +179,8 @@ async function waitForState(jobId: string, state: JobState, timeoutMs = 2000): P
   const deadline = Date.now() + timeoutMs
   for (;;) {
     if (getJob(jobId).state === state) return
-    if (Date.now() > deadline) throw new Error(`状態 ${state} に到達しない（現在 ${getJob(jobId).state}）`)
+    if (Date.now() > deadline)
+      throw new Error(`状態 ${state} に到達しない（現在 ${getJob(jobId).state}）`)
     await new Promise((r) => setTimeout(r, 10))
   }
 }
@@ -233,7 +260,9 @@ describe('進行', () => {
     } as Crawler)
     startJob(router, BOOK, 'bank_ufj')
     // 未捕捉なら unhandledRejection で vitest がテストを落とす。捕捉されてログに残ることを確認。
-    await vi.waitFor(() => expect(errSpy).toHaveBeenCalledWith('[acquisition] crawl failed', expect.any(Error)))
+    await vi.waitFor(() =>
+      expect(errSpy).toHaveBeenCalledWith('[acquisition] crawl failed', expect.any(Error)),
+    )
     errSpy.mockRestore()
 
     // finally（running 解放）は catch の例外より先に済んでいる＝復旧後は同じ source を再開できる。
@@ -266,7 +295,10 @@ describe('進行', () => {
     setCrawler(fakeCrawler())
     const view = startJob(router, BOOK, 'bank_ufj')
     await waitForState(view.jobId, 'done')
-    expect(getJob(view.jobId).calibration).toMatchObject({ origin: 'bundled', version: 'bundled:abc' })
+    expect(getJob(view.jobId).calibration).toMatchObject({
+      origin: 'bundled',
+      version: 'bundled:abc',
+    })
   })
 })
 
@@ -357,7 +389,9 @@ describe('取りこぼしの防止', () => {
   it('範囲を限った取得では前進させない（残りが次回の対象として残る）', async () => {
     const { router } = setup()
     setCrawler(
-      fakeCrawler({ result: scrapeResult({ range: { since: '2026-06-01', until: '2026-06-30' } }) }),
+      fakeCrawler({
+        result: scrapeResult({ range: { since: '2026-06-01', until: '2026-06-30' } }),
+      }),
     )
     const view = startJob(router, BOOK, 'bank_ufj', { since: '2026-06-01', until: '2026-06-30' })
     expect(view.rangeLimited).toBe(true)
@@ -425,7 +459,9 @@ describe('部分成功（取得できなかった注文の可視化と連続終�
     setCrawler(
       fakeCrawler({
         result: ecScrapeResult({
-          failedOrders: [{ orderId: '250-0000005-0000005', orderDate: '2026-01-01', reason: 'PDFが読めない' }],
+          failedOrders: [
+            { orderId: '250-0000005-0000005', orderDate: '2026-01-01', reason: 'PDFが読めない' },
+          ],
           partial: true,
         }),
       }),
@@ -437,7 +473,9 @@ describe('部分成功（取得できなかった注文の可視化と連続終�
 
   it('取得できた注文が無い部分成功では前進せず、失敗だけを報せる', async () => {
     const { router } = setupEc()
-    setCrawler(fakeCrawler({ result: ecScrapeResult({ orders: [], failedOrders: FAILED, partial: true }) }))
+    setCrawler(
+      fakeCrawler({ result: ecScrapeResult({ orders: [], failedOrders: FAILED, partial: true }) }),
+    )
     const view = startJob(router, BOOK, 'amazon')
     await waitForState(view.jobId, 'done')
 
@@ -454,7 +492,9 @@ describe('部分成功（取得できなかった注文の可視化と連続終�
         result: ecScrapeResult({
           range: { since: '2026-03-01', until: '2026-06-30' },
           orders: [ecOrder('250-0000002-0000002', '2026-05-01')],
-          failedOrders: [{ orderId: '250-0000006-0000006', orderDate: '2026-06-01', reason: '突合NG' }],
+          failedOrders: [
+            { orderId: '250-0000006-0000006', orderDate: '2026-06-01', reason: '突合NG' },
+          ],
           partial: true,
         }),
       }),

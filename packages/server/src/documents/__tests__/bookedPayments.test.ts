@@ -12,7 +12,13 @@ import { createCounterparty } from '../../masters/counterparties.js'
 import { registerService } from '../../masters/services.js'
 import { findCounterpartySubAccount } from '../../masters/subAccounts.js'
 import { createDocument, getDocument } from '../documents.js'
-import { cancelPayment, collectPayment, issueInvoice, linkPayment, paymentDefaults } from '../invoicing.js'
+import {
+  cancelPayment,
+  collectPayment,
+  issueInvoice,
+  linkPayment,
+  paymentDefaults,
+} from '../invoicing.js'
 import { invoiceGaps } from '../receivables.js'
 import { BOOK, invoice, line, openBook, useTempData } from './book.js'
 
@@ -31,13 +37,15 @@ beforeEach(() => {
   minato = createCounterparty(db, { name: '株式会社ミナト' })
 })
 
-const accountId = (name: string): number => db.select().from(accounts).where(eq(accounts.name, name)).all()[0].id
+const accountId = (name: string): number =>
+  db.select().from(accounts).where(eq(accounts.name, name)).all()[0].id
 const issued = (docNo: string, amount: number, counterpartyId = minato): number => {
   const id = createDocument(db, invoice({ docNo, counterpartyId, lines: [line(amount)] }))
   issueInvoice(db, id)
   return id
 }
-const receivableOf = (counterpartyId: number): number => findCounterpartySubAccount(db, accountId('売掛金'), counterpartyId)!
+const receivableOf = (counterpartyId: number): number =>
+  findCounterpartySubAccount(db, accountId('売掛金'), counterpartyId)!
 
 interface Deposit {
   date?: string
@@ -47,7 +55,13 @@ interface Deposit {
   counterpartyId?: number
 }
 /** 売掛金を減らす仕訳を手で入れる。 */
-const deposit = ({ date = '2026-04-30', amount = 88_000, debit = '普通預金', subAccountId, counterpartyId }: Deposit = {}): number =>
+const deposit = ({
+  date = '2026-04-30',
+  amount = 88_000,
+  debit = '普通預金',
+  subAccountId,
+  counterpartyId,
+}: Deposit = {}): number =>
   createManualEntry(db, {
     fiscalYearId: fyId,
     entryDate: date,
@@ -63,13 +77,25 @@ describe('記帳済みの入金と請求書を結び付ける', () => {
   it('取引先の売掛金を減らした仕訳と結び付け、二重に記帳しない', () => {
     const id = issued('A-1', 80_000)
     const entryId = deposit({ subAccountId: receivableOf(minato) })
-    expect(invoiceGaps(db, fyId)).toEqual([{ counterpartyId: minato, name: '株式会社ミナト', short: 88_000, documentId: id }])
+    expect(invoiceGaps(db, fyId)).toEqual([
+      { counterpartyId: minato, name: '株式会社ミナト', short: 88_000, documentId: id },
+    ])
     expect(bookedOf(id)).toEqual({ entryId, date: '2026-04-30', description: 'ミナト 入金' })
 
     const entries = db.select().from(journalEntries).all().length
-    expect(linkPayment(db, id, entryId)).toEqual({ amount: 88_000, withholding: 0, fee: 0, logId: null })
+    expect(linkPayment(db, id, entryId)).toEqual({
+      amount: 88_000,
+      withholding: 0,
+      fee: 0,
+      logId: null,
+    })
     expect(db.select().from(journalEntries).all()).toHaveLength(entries)
-    expect(getDocument(db, id)).toMatchObject({ status: 'collected', paymentEntryId: entryId, paymentDate: '2026-04-30', received: { amount: 88_000, fee: 0, from: 'entry' } })
+    expect(getDocument(db, id)).toMatchObject({
+      status: 'collected',
+      paymentEntryId: entryId,
+      paymentDate: '2026-04-30',
+      received: { amount: 88_000, fee: 0, from: 'entry' },
+    })
     expect(invoiceGaps(db, fyId)).toEqual([])
   })
 
@@ -77,16 +103,23 @@ describe('記帳済みの入金と請求書を結び付ける', () => {
     const id = issued('A-1', 80_000)
     const entryId = deposit()
     const before = getEntry(db, entryId).lines
-    expect(oddBalances(db, fyId)).toMatchObject([{ balance: -88_000, title: expect.stringContaining('補助科目なしの売掛金') }])
+    expect(oddBalances(db, fyId)).toMatchObject([
+      { balance: -88_000, title: expect.stringContaining('補助科目なしの売掛金') },
+    ])
 
     const { logId } = linkPayment(db, id, entryId)
-    expect(getEntry(db, entryId).lines[0]).toMatchObject({ subAccountId: receivableOf(minato), counterpartyId: minato })
+    expect(getEntry(db, entryId).lines[0]).toMatchObject({
+      subAccountId: receivableOf(minato),
+      counterpartyId: minato,
+    })
     expect(oddBalances(db, fyId)).toEqual([])
 
     cancelPayment(db, id, true)
     expect(revertBulkEdit(db, [logId!]).skipped).toEqual([])
     expect(getDocument(db, id).status).toBe('issued')
-    expect(getEntry(db, entryId).lines.map(({ id: _, ...l }) => l)).toEqual(before.map(({ id: _, ...l }) => l))
+    expect(getEntry(db, entryId).lines.map(({ id: _, ...l }) => l)).toEqual(
+      before.map(({ id: _, ...l }) => l),
+    )
   })
 
   it('手で入れた仕訳との結び付きを取り消しても、仕訳は残る', () => {
@@ -101,9 +134,17 @@ describe('記帳済みの入金と請求書を結び付ける', () => {
   it('取り込んだ入金との結び付きを取り消すと、確認待ちに戻る。元に戻すときは、確定のまま残す', () => {
     const id = issued('A-1', 80_000)
     registerService(db, { serviceKey: 'bank_ufj' })
-    bankImport(router, BOOK, { accountRef: 'bank_ufj-1', transactions: [{ txnDate: '2026-04-30', description: 'フリコミ ミナト', amount: 88_000, direction: 'in' }] })
+    bankImport(router, BOOK, {
+      accountRef: 'bank_ufj-1',
+      transactions: [
+        { txnDate: '2026-04-30', description: 'フリコミ ミナト', amount: 88_000, direction: 'in' },
+      ],
+    })
     const [draft] = listDrafts(db, [fyId])
-    updateLineAccount(db, draft.lines[1].id, { accountId: accountId('売掛金'), subAccountId: receivableOf(minato) })
+    updateLineAccount(db, draft.lines[1].id, {
+      accountId: accountId('売掛金'),
+      subAccountId: receivableOf(minato),
+    })
     confirmEntry(db, draft.id)
 
     linkPayment(db, id, draft.id)
@@ -126,7 +167,10 @@ describe('記帳済みの入金と請求書を結び付ける', () => {
     deposit({ ...theirs, date: '2026-03-30' })
     deposit({ subAccountId: receivableOf(other) })
     deposit({ counterpartyId: other })
-    db.update(journalEntries).set({ status: 'draft' }).where(eq(journalEntries.id, deposit(theirs))).run()
+    db.update(journalEntries)
+      .set({ status: 'draft' })
+      .where(eq(journalEntries.id, deposit(theirs)))
+      .run()
     expect(bookedOf(id)).toBeNull()
 
     const toOwner = deposit({ ...theirs, debit: '事業主貸', date: '2026-05-10' })
@@ -157,7 +201,12 @@ describe('入金待ちの請求書と、売掛金の残高の食い違い', () =
     issued('A-1', 80_000)
     expect(invoiceGaps(db, fyId)).toEqual([])
     const extra = [
-      { side: 'debit' as const, accountId: accountId('売掛金'), subAccountId: receivableOf(minato), amount: 50_000 },
+      {
+        side: 'debit' as const,
+        accountId: accountId('売掛金'),
+        subAccountId: receivableOf(minato),
+        amount: 50_000,
+      },
       { side: 'credit' as const, accountId: accountId('売上高'), amount: 50_000 },
     ]
     createManualEntry(db, { fiscalYearId: fyId, entryDate: '2026-05-31', lines: extra })
@@ -165,7 +214,11 @@ describe('入金待ちの請求書と、売掛金の残高の食い違い', () =
   })
 
   it('足りない額と同じ請求書があれば、それを開けるようにする。入金済みの請求書は数えない', () => {
-    const [paid, small, large] = [issued('A-1', 10_000), issued('A-2', 80_000), issued('A-3', 200_000)]
+    const [paid, small, large] = [
+      issued('A-1', 10_000),
+      issued('A-2', 80_000),
+      issued('A-3', 200_000),
+    ]
     collectPayment(db, { documentId: paid, paymentDate: '2026-04-20' })
     expect(invoiceGaps(db, fyId)).toEqual([])
     deposit({ subAccountId: receivableOf(minato) })

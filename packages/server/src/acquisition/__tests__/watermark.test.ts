@@ -16,25 +16,33 @@ describe('連続して取れている終端', () => {
   })
 
   it('取得すれば前進する', () => {
-    expect(advanceWatermark(dir, 'b1', 'bank_ufj', { since: '2026-01-01', until: '2026-03-31' })).toBe(true)
+    expect(
+      advanceWatermark(dir, 'b1', 'bank_ufj', { since: '2026-01-01', until: '2026-03-31' }),
+    ).toBe(true)
     expect(getWatermark(dir, 'b1', 'bank_ufj')).toBe('2026-03-31')
   })
 
   it('続きから取れば前進する（隙間なし）', () => {
     advanceWatermark(dir, 'b1', 'bank_ufj', { since: '2026-01-01', until: '2026-03-31' })
-    expect(advanceWatermark(dir, 'b1', 'bank_ufj', { since: '2026-04-01', until: '2026-06-30' })).toBe(true)
+    expect(
+      advanceWatermark(dir, 'b1', 'bank_ufj', { since: '2026-04-01', until: '2026-06-30' }),
+    ).toBe(true)
     expect(getWatermark(dir, 'b1', 'bank_ufj')).toBe('2026-06-30')
   })
 
   it('あいだを飛ばした取得では前進しない（取りこぼしを作らない）', () => {
     advanceWatermark(dir, 'b1', 'bank_ufj', { since: '2026-01-01', until: '2026-03-31' })
-    expect(advanceWatermark(dir, 'b1', 'bank_ufj', { since: '2026-06-01', until: '2026-06-30' })).toBe(false)
+    expect(
+      advanceWatermark(dir, 'b1', 'bank_ufj', { since: '2026-06-01', until: '2026-06-30' }),
+    ).toBe(false)
     expect(getWatermark(dir, 'b1', 'bank_ufj')).toBe('2026-03-31') // 4〜5月が次回の対象として残る
   })
 
   it('重なる範囲の取り直しでは後退しない', () => {
     advanceWatermark(dir, 'b1', 'bank_ufj', { since: '2026-01-01', until: '2026-06-30' })
-    expect(advanceWatermark(dir, 'b1', 'bank_ufj', { since: '2026-01-01', until: '2026-03-31' })).toBe(false)
+    expect(
+      advanceWatermark(dir, 'b1', 'bank_ufj', { since: '2026-01-01', until: '2026-03-31' }),
+    ).toBe(false)
     expect(getWatermark(dir, 'b1', 'bank_ufj')).toBe('2026-06-30')
   })
 

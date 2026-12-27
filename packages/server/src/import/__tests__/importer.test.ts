@@ -21,7 +21,12 @@ afterEach(() => {
 function setupOpenYear(router: DbRouter): void {
   const db = router.bookDb(USER) // 初回オープンでマイグレート
   db.insert(fiscalYears)
-    .values({ startDate: '2026-01-01', endDate: '2026-12-31', status: 'open', createdAt: '2026-01-01T00:00:00Z' })
+    .values({
+      startDate: '2026-01-01',
+      endDate: '2026-12-31',
+      status: 'open',
+      createdAt: '2026-01-01T00:00:00Z',
+    })
     .run()
 }
 
@@ -82,7 +87,12 @@ describe('importRows（dedup + 会計期間ゲート）', () => {
     expect(again.inserted).toBe(0) // 冪等（二重計上なし）
     expect(again.skippedDup).toBe(2)
     expect(again.duplicates).toHaveLength(2) // 黙って落とさず内訳を返す
-    expect(again.duplicates[0]).toMatchObject({ txnDate: '2026-05-11', amount: 150, direction: 'out', description: '自販機' })
+    expect(again.duplicates[0]).toMatchObject({
+      txnDate: '2026-05-11',
+      amount: 150,
+      direction: 'out',
+      description: '自販機',
+    })
     expect(router.bookDb(USER).select().from(rawTransactions).all()).toHaveLength(2)
   })
 
@@ -90,7 +100,11 @@ describe('importRows（dedup + 会計期間ゲート）', () => {
     const router = new DbRouter()
     router.bookDb(USER) // マイグレートのみ（fiscal year なし）
     expect(() =>
-      importRows(router, USER, { sourceType: 'bank_ufj', accountRef: 'ufj-1234', rows: parseBankUfj(csv).rows }),
+      importRows(router, USER, {
+        sourceType: 'bank_ufj',
+        accountRef: 'ufj-1234',
+        rows: parseBankUfj(csv).rows,
+      }),
     ).toThrow()
   })
 
@@ -108,7 +122,12 @@ describe('importRows（dedup + 会計期間ゲート）', () => {
     expect(errors).toHaveLength(1)
 
     const db = router.bookDb(USER)
-    const summary = importRows(router, USER, { sourceType: 'bank_ufj', accountRef: 'ufj-1', rows, parseErrors: errors })
+    const summary = importRows(router, USER, {
+      sourceType: 'bank_ufj',
+      accountRef: 'ufj-1',
+      rows,
+      parseErrors: errors,
+    })
     expect(summary.inserted).toBe(1) // 正常行は取り込む
     expect(summary.status).toBe('partial') // 一部失敗
     expect(summary.errorCount).toBe(1)
@@ -125,7 +144,10 @@ describe('importRows（dedup + 会計期間ゲート）', () => {
     const router = new DbRouter()
     setupOpenYear(router)
     const { rows } = parseBankUfj(
-      ['"日付","摘要","摘要内容","支払い金額","預かり金額","差引残高"', '"2026/5/11","正常","","100","","1000"'].join('\r\n'),
+      [
+        '"日付","摘要","摘要内容","支払い金額","預かり金額","差引残高"',
+        '"2026/5/11","正常","","100","","1000"',
+      ].join('\r\n'),
     )
     const summary = importRows(router, USER, { sourceType: 'bank_ufj', accountRef: 'ufj-1', rows })
     expect(summary.status).toBe('done')

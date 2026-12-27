@@ -30,7 +30,13 @@ const reveal = (el: HTMLElement | null): void => {
 }
 
 /** 画面・元帳・取引先・仕訳・書類へ、名前や金額で飛ぶ。読みやローマ字、普段の言葉でも探せる。 */
-export function CommandPalette({ onOpenEntry, onClose }: { onOpenEntry: (id: number, ids: readonly number[]) => void; onClose: () => void }) {
+export function CommandPalette({
+  onOpenEntry,
+  onClose,
+}: {
+  onOpenEntry: (id: number, ids: readonly number[]) => void
+  onClose: () => void
+}) {
   const { years, year, selectYear } = useWorkspace()
   const { accounts, subAccounts, counterparties } = useMasters()
   const [, setJournal] = useJournalView()
@@ -76,8 +82,24 @@ export function CommandPalette({ onOpenEntry, onClose }: { onOpenEntry: (id: num
       })),
       ...years
         .filter((y) => y.id !== year.id)
-        .map((y) => ({ key: `year ${y.id}`, label: `${y.year}年度を開く`, hint: '年度', icon: 'calendar' as const, search: searchTarget(`${y.year}年度を開く`, 'ねんど'), weight: 3, run: () => selectYear(y.year) })),
-      { key: 'print', label: 'この画面を印刷', hint: '⌘P', icon: 'print' as const, search: searchTarget('この画面を印刷 PDF', 'いんさつ'), weight: 3, run: () => setTimeout(printCurrent) },
+        .map((y) => ({
+          key: `year ${y.id}`,
+          label: `${y.year}年度を開く`,
+          hint: '年度',
+          icon: 'calendar' as const,
+          search: searchTarget(`${y.year}年度を開く`, 'ねんど'),
+          weight: 3,
+          run: () => selectYear(y.year),
+        })),
+      {
+        key: 'print',
+        label: 'この画面を印刷',
+        hint: '⌘P',
+        icon: 'print' as const,
+        search: searchTarget('この画面を印刷 PDF', 'いんさつ'),
+        weight: 3,
+        run: () => setTimeout(printCurrent),
+      },
     ]
   }, [accounts, subAccounts, counterparties, years, year, selectYear, setJournal])
 
@@ -89,11 +111,17 @@ export function CommandPalette({ onOpenEntry, onClose }: { onOpenEntry: (id: num
   const wanted = query.length >= 2 ? paused : ''
   const { data: found } = useQuery('palette', { q: wanted }, async () => {
     if (wanted.length < 2) return null
-    const [entries, documents] = await Promise.all([api.entries({ q: wanted, status: 'all', order: 'desc', limit: FOUND }), api.searchDocuments(wanted, FOUND)])
+    const [entries, documents] = await Promise.all([
+      api.entries({ q: wanted, status: 'all', order: 'desc', limit: FOUND }),
+      api.searchDocuments(wanted, FOUND),
+    ])
     return { q: wanted, entries: entries.entries, total: entries.total, documents }
   })
   // 新しい結果が届くまで、打ち足した・消した途中の前の結果は残す（行が消えてまた出ないように）。別の言葉の結果は出さない。
-  const results = query.length >= 2 && found && (query.startsWith(found.q) || found.q.startsWith(query)) ? found : null
+  const results =
+    query.length >= 2 && found && (query.startsWith(found.q) || found.q.startsWith(query))
+      ? found
+      : null
   const journalSearch: Target = {
     key: 'search',
     label: `仕訳帳で「${query}」を探す`,
@@ -121,7 +149,11 @@ export function CommandPalette({ onOpenEntry, onClose }: { onOpenEntry: (id: num
     amount: e.lines.find((l) => l.amount === amount)?.amount ?? e.debitTotal,
     icon: 'journal',
     search: '',
-    run: () => onOpenEntry(e.id, results!.entries.map((r) => r.id)),
+    run: () =>
+      onOpenEntry(
+        e.id,
+        results!.entries.map((r) => r.id),
+      ),
   }))
   // 探している間に行が動かないように、あとから届くものは下に足す。
   const hits = [...places, ...(query ? [journalSearch] : []), ...documents, ...entries]
@@ -156,7 +188,9 @@ export function CommandPalette({ onOpenEntry, onClose }: { onOpenEntry: (id: num
             if (e.nativeEvent.isComposing) return
             if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
               e.preventDefault()
-              setActive((i) => Math.max(0, Math.min(hits.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1))))
+              setActive((i) =>
+                Math.max(0, Math.min(hits.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1))),
+              )
             } else if (e.key === 'Enter' && hits[active]) choose(hits[active])
           }}
         />
@@ -177,9 +211,18 @@ export function CommandPalette({ onOpenEntry, onClose }: { onOpenEntry: (id: num
               <Icon name={t.icon} />
               <span className="ellipsis grow">
                 {t.label}
-                {t.matched && <span className="muted">　{t.matched}</span>}
+                {t.matched && (
+                  <span className="muted">
+                    {'　'}
+                    {t.matched}
+                  </span>
+                )}
               </span>
-              {t.amount == null ? <span className="muted">{t.hint}</span> : <span className="num">{yenText(t.amount)}</span>}
+              {t.amount == null ? (
+                <span className="muted">{t.hint}</span>
+              ) : (
+                <span className="num">{yenText(t.amount)}</span>
+              )}
             </div>
           </div>
         ))}

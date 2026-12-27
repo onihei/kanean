@@ -14,7 +14,17 @@ import { openingFix } from '../opening.js'
 import { CSV_ACCEPT, FixCsvDialog } from './CsvDialogs.js'
 
 /** 1つの口座・サービスの明細を取り込む。アプリが取りに行く方法と、ファイルを渡す方法の2つがある。 */
-export function ImportDialog({ service, file: given, acquisition, onClose }: { service: LinkedService; file?: File; acquisition: Acquisition; onClose: () => void }) {
+export function ImportDialog({
+  service,
+  file: given,
+  acquisition,
+  onClose,
+}: {
+  service: LinkedService
+  file?: File
+  acquisition: Acquisition
+  onClose: () => void
+}) {
   const target = acquisition.targetOf(service.serviceKey)
   const job = acquisition.jobOf(service.serviceKey)
   const [file, setFile] = useState(given)
@@ -25,7 +35,14 @@ export function ImportDialog({ service, file: given, acquisition, onClose }: { s
       setFile(fixing)
       setFixing(null)
     }
-    return <FixCsvDialog service={service} file={fixing} onSaved={resume} onClose={() => setFixing(null)} />
+    return (
+      <FixCsvDialog
+        service={service}
+        file={fixing}
+        onSaved={resume}
+        onClose={() => setFixing(null)}
+      />
+    )
   }
   const review = () => {
     onClose()
@@ -52,20 +69,42 @@ export function ImportDialog({ service, file: given, acquisition, onClose }: { s
                 {job && <Outcome job={job} onReview={review} />}
                 {job?.counts && <OpeningNotice service={service} />}
                 <div className="row">
-                  <button type="button" className="btn btn-primary" data-autofocus onClick={() => void acquisition.start(service.serviceKey)}>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    data-autofocus
+                    onClick={() => void acquisition.start(service.serviceKey)}
+                  >
                     <Icon name="download" />
                     {job?.state === 'failed' ? 'もう一度取り込む' : '取り込む'}
                   </button>
-                  <span className="sub small">{target.fetchSince ? `${slashDate(target.fetchSince)}以降の明細が対象です` : '開いている会計年度の明細が対象です'}</span>
+                  <span className="sub small">
+                    {target.fetchSince
+                      ? `${slashDate(target.fetchSince)}以降の明細が対象です`
+                      : '開いている会計年度の明細が対象です'}
+                  </span>
                 </div>
-                <p className="muted small">開いた窓でログインすると、続きはアプリが読み取ります。ID・パスワード・確認コードはアプリに保存されません。</p>
+                <p className="muted small">
+                  開いた窓でログインすると、続きはアプリが読み取ります。ID・パスワード・確認コードはアプリに保存されません。
+                </p>
               </>
             )}
           </section>
         )}
-        {service.csv && <CsvImport service={service} file={file} alone={!target} onFix={setFixing} onReview={review} />}
+        {service.csv && (
+          <CsvImport
+            service={service}
+            file={file}
+            alone={!target}
+            onFix={setFixing}
+            onReview={review}
+          />
+        )}
         {!target && !service.csv && (
-          <Callout kind="info">{service.name}の明細は、デスクトップ版の Kanean から取り込みます。ブラウザで開いているときは取り込めません。</Callout>
+          <Callout kind="info">
+            {service.name}の明細は、デスクトップ版の Kanean
+            から取り込みます。ブラウザで開いているときは取り込めません。
+          </Callout>
         )}
       </div>
     </Dialog>
@@ -89,10 +128,13 @@ function Progress({ job, onAbort }: { job: AcquisitionJob; onAbort: () => void }
           開いた窓に ID・パスワード・確認コードを入力してください。
         </>
       ) : (
-        <b className="working">{job.state === 'starting' ? '取込を始めています…' : '明細を読み取っています…'}</b>
+        <b className="working">
+          {job.state === 'starting' ? '取込を始めています…' : '明細を読み取っています…'}
+        </b>
       )}
       <div className="small sub">
-        対象　{slashDate(job.range.since)} 〜 {slashDate(job.range.until)}
+        対象{'　'}
+        {slashDate(job.range.since)} 〜 {slashDate(job.range.until)}
       </div>
     </Callout>
   )
@@ -100,20 +142,26 @@ function Progress({ job, onAbort }: { job: AcquisitionJob; onAbort: () => void }
 
 /** 終わった取込の結果。 */
 function Outcome({ job, onReview }: { job: AcquisitionJob; onReview: () => void }) {
-  if (job.state === 'aborted') return <Callout>{job.message ?? '中断しました。明細は取り込んでいません。'}</Callout>
+  if (job.state === 'aborted')
+    return <Callout>{job.message ?? '中断しました。明細は取り込んでいません。'}</Callout>
   if (job.state === 'failed') {
     return (
       <Callout kind="error">
         {job.failedStep && `「${job.failedStep}」のところで止まりました。`}
         {job.message}
-        <div className="small">明細は取り込んでいません。もう一度始めると、最初からやり直します。</div>
+        <div className="small">
+          明細は取り込んでいません。もう一度始めると、最初からやり直します。
+        </div>
       </Callout>
     )
   }
   const c = job.counts
   if (!c) return null
   return (
-    <Callout kind={c.failed > 0 || c.warnings.length > 0 ? 'warn' : 'ok'} actions={c.accepted > 0 && <ReviewButton onClick={onReview} />}>
+    <Callout
+      kind={c.failed > 0 || c.warnings.length > 0 ? 'warn' : 'ok'}
+      actions={c.accepted > 0 && <ReviewButton onClick={onReview} />}
+    >
       <b>{c.accepted > 0 ? `${c.accepted}件を取り込みました` : '新しい明細はありませんでした'}</b>
       <Breakdown
         parts={[
@@ -123,7 +171,9 @@ function Outcome({ job, onReview }: { job: AcquisitionJob; onReview: () => void 
           [c.failed, '取得できず'],
         ]}
       />
-      {c.failed > 0 && <p className="small">もう一度取り込むと、取得できなかった分だけを取り直します。</p>}
+      {c.failed > 0 && (
+        <p className="small">もう一度取り込むと、取得できなかった分だけを取り直します。</p>
+      )}
       {c.warnings.length > 0 && (
         <ul className="small">
           {c.warnings.map((w) => (
@@ -143,10 +193,26 @@ const ReviewButton = ({ onClick }: { onClick: () => void }) => (
 
 function Breakdown({ parts }: { parts: readonly (readonly [number, string])[] }) {
   const shown = parts.filter(([n]) => n > 0)
-  return shown.length > 0 && <div className="small sub">{shown.map(([n, label]) => `${label} ${n}件`).join('　')}</div>
+  return (
+    shown.length > 0 && (
+      <div className="small sub">{shown.map(([n, label]) => `${label} ${n}件`).join('　')}</div>
+    )
+  )
 }
 
-function CsvImport({ service, file, alone, onFix, onReview }: { service: LinkedService; file?: File; alone: boolean; onFix: (file: File) => void; onReview: () => void }) {
+function CsvImport({
+  service,
+  file,
+  alone,
+  onFix,
+  onReview,
+}: {
+  service: LinkedService
+  file?: File
+  alone: boolean
+  onFix: (file: File) => void
+  onReview: () => void
+}) {
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState<{ file: File; reason: string } | null>(null)
   const [result, setResult] = useState<CsvImportResult | null>(null)
@@ -175,8 +241,23 @@ function CsvImport({ service, file, alone, onFix, onReview }: { service: LinkedS
   return (
     <section className="stack">
       {!alone && <h3>ファイルから取り込む</h3>}
-      <FileDrop kinds="CSV ファイル" className="tall" icon="upload" accept={CSV_ACCEPT} multiple={false} label="CSV ファイルを選ぶ、またはここに置く" busyLabel="取り込んでいます…" busy={busy} onFiles={([f]) => void take(f)} />
-      {!result && !failed && <p className="muted small">{service.label ?? service.name}のサイトからダウンロードした明細の CSV を、そのまま渡せます。取り込んだ分は重複しません。</p>}
+      <FileDrop
+        kinds="CSV ファイル"
+        className="tall"
+        icon="upload"
+        accept={CSV_ACCEPT}
+        multiple={false}
+        label="CSV ファイルを選ぶ、またはここに置く"
+        busyLabel="取り込んでいます…"
+        busy={busy}
+        onFiles={([f]) => void take(f)}
+      />
+      {!result && !failed && (
+        <p className="muted small">
+          {service.label ?? service.name}のサイトからダウンロードした明細の CSV
+          を、そのまま渡せます。取り込んだ分は重複しません。
+        </p>
+      )}
       {failed && (
         <Callout
           kind="error"
@@ -218,11 +299,26 @@ function OpeningNotice({ service }: { service: LinkedService }) {
   )
 }
 
-function CsvOutcome({ result: { import: r }, onReview }: { result: CsvImportResult; onReview: () => void }) {
+function CsvOutcome({
+  result: { import: r },
+  onReview,
+}: {
+  result: CsvImportResult
+  onReview: () => void
+}) {
   return (
     <>
-      <Callout kind={r.errorCount > 0 ? 'warn' : 'ok'} actions={r.inserted > 0 && <ReviewButton onClick={onReview} />}>
-        <b>{r.inserted > 0 ? `${r.inserted}件を取り込みました` : r.errorCount > 0 ? '取り込める明細がありませんでした' : '新しい明細はありませんでした'}</b>
+      <Callout
+        kind={r.errorCount > 0 ? 'warn' : 'ok'}
+        actions={r.inserted > 0 && <ReviewButton onClick={onReview} />}
+      >
+        <b>
+          {r.inserted > 0
+            ? `${r.inserted}件を取り込みました`
+            : r.errorCount > 0
+              ? '取り込める明細がありませんでした'
+              : '新しい明細はありませんでした'}
+        </b>
         <Breakdown
           parts={[
             [r.skippedDup, '取込済み'],
@@ -261,7 +357,9 @@ function CsvOutcome({ result: { import: r }, onReview }: { result: CsvImportResu
       {r.skippedDup > 0 && (
         <details>
           <summary>取込済みとして飛ばした明細</summary>
-          <p className="muted small">同じ日・同じ額・同じ摘要の取引が本当に2回あった場合は、仕訳入力で追加してください。</p>
+          <p className="muted small">
+            同じ日・同じ額・同じ摘要の取引が本当に2回あった場合は、仕訳入力で追加してください。
+          </p>
           <div className="tbl-wrap">
             <table className="tbl fixed">
               <colgroup>
@@ -290,4 +388,5 @@ function CsvOutcome({ result: { import: r }, onReview }: { result: CsvImportResu
   )
 }
 
-const More = ({ shown, total }: { shown: number; total: number }) => total > shown && <p className="muted small">ほか {total - shown}件</p>
+const More = ({ shown, total }: { shown: number; total: number }) =>
+  total > shown && <p className="muted small">ほか {total - shown}件</p>

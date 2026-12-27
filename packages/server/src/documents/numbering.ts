@@ -32,14 +32,17 @@ function isOn(docNo: string, date: string): boolean {
 }
 
 /** 書類の日付を変えたときの番号。年や年月が日付と合わなくなったら、その日付の次の番号にする。 */
-export const docNoOn = (db: DataDb, docType: DocumentType, docNo: string, date: string): string => (isOn(docNo, date) ? docNo : nextDocNo(db, docType, date))
+export const docNoOn = (db: DataDb, docType: DocumentType, docNo: string, date: string): string =>
+  isOn(docNo, date) ? docNo : nextDocNo(db, docType, date)
 
 /** 次に使う番号。同じ種類の書類でもう使っている番号は飛ばす。 */
 export function nextDocNo(db: DataDb, docType: DocumentType, date: string): string {
   const used = db
     .select({ docNo: documents.docNo })
     .from(documents)
-    .where(and(eq(documents.docType, docType), ne(documents.status, 'void'), isNotNull(documents.docNo)))
+    .where(
+      and(eq(documents.docType, docType), ne(documents.status, 'void'), isNotNull(documents.docNo)),
+    )
     .orderBy(desc(documents.id))
     .all()
     .map((d) => d.docNo!)

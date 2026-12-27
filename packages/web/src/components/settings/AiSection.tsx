@@ -14,13 +14,20 @@ export function AiSection() {
   const policy = useQuery(null, null, api.classificationPolicy, true)
   const settings = useQuery('businessSettings', null, api.businessSettings, true)
   return (
-    <Section title="AI との連携" lead="Claude Desktop から、この帳簿の数字について尋ねたり、確認待ちの仕訳の科目を考えてもらったりできます。">
+    <Section
+      title="AI との連携"
+      lead="Claude Desktop から、この帳簿の数字について尋ねたり、確認待ちの仕訳の科目を考えてもらったりできます。"
+    >
       <Panel title="できること・できないこと">
         <dl className="kv">
           <dt>できること</dt>
-          <dd>「7月末の売掛金は？」のような質問に、帳簿の数字で答える。取り込んだ明細の科目を考える。確定申告書等作成コーナーに入れる値を画面ごとに読み、入力を手伝う。</dd>
+          <dd>
+            「7月末の売掛金は？」のような質問に、帳簿の数字で答える。取り込んだ明細の科目を考える。確定申告書等作成コーナーに入れる値を画面ごとに読み、入力を手伝う。
+          </dd>
           <dt>できないこと</dt>
-          <dd>仕訳を確定する。勘定科目や開始残高を変える。これらは今までどおり、人がアプリの画面で行います。</dd>
+          <dd>
+            仕訳を確定する。勘定科目や開始残高を変える。これらは今までどおり、人がアプリの画面で行います。
+          </dd>
           <dt>通信</dt>
           <dd>このパソコンの中だけで行い、アプリを終了すると止まります。</dd>
         </dl>
@@ -29,9 +36,17 @@ export function AiSection() {
       <Loaded query={policy}>{(p) => <Policy policy={p} />}</Loaded>
       <Loaded query={settings}>
         {(s) => (
-          <SettingRow title="注文の画面を証憑として残す" note="Claude Code のスキルで Amazon や楽天市場の注文を取り込むとき、注文ごとの画面をファイルに保存します。保存しないほうが早く終わります。">
+          <SettingRow
+            title="注文の画面を証憑として残す"
+            note="Claude Code のスキルで Amazon や楽天市場の注文を取り込むとき、注文ごとの画面をファイルに保存します。保存しないほうが早く終わります。"
+          >
             <label className="check">
-              <SavedCheck checked={s.evidenceCapture} onSave={(evidenceCapture) => attempt(() => api.updateBusinessSettings({ evidenceCapture }))} />
+              <SavedCheck
+                checked={s.evidenceCapture}
+                onSave={(evidenceCapture) =>
+                  attempt(() => api.updateBusinessSettings({ evidenceCapture }))
+                }
+              />
               保存する
             </label>
           </SettingRow>
@@ -61,7 +76,12 @@ function Bundle({ status }: { status: BundleStatus | null }) {
     })
     setBusy(false)
   }
-  if (!status) return <Callout>連携の設定は、Kanean アプリから行ってください。ブラウザからは連携ファイルを書き出せません。</Callout>
+  if (!status)
+    return (
+      <Callout>
+        連携の設定は、Kanean アプリから行ってください。ブラウザからは連携ファイルを書き出せません。
+      </Callout>
+    )
   return (
     <Panel
       title="つなぎ方"
@@ -88,8 +108,14 @@ function Bundle({ status }: { status: BundleStatus | null }) {
 
 function Policy({ policy }: { policy: ClassificationPolicy }) {
   const reset = async () => {
-    const { ok } = await ask({ title: '最初の方針に戻しますか？', body: '書き足した内容は消えます。', okLabel: '戻す', danger: true })
-    if (ok && (await attempt(() => api.resetClassificationPolicy()))) toast('最初の方針に戻しました')
+    const { ok } = await ask({
+      title: '最初の方針に戻しますか？',
+      body: '書き足した内容は消えます。',
+      okLabel: '戻す',
+      danger: true,
+    })
+    if (ok && (await attempt(() => api.resetClassificationPolicy())))
+      toast('最初の方針に戻しました')
   }
   return (
     <Panel

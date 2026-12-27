@@ -5,7 +5,12 @@ import { syncCarryForward } from '../closing/carryForward.js'
 import { syncOutsideDepreciation } from '../fixedAssets/outside.js'
 import type { DbRouter, DataDb } from '../db/router.js'
 import { fiscalYears } from '../db/data/schema.js'
-import { closedYearMessage, getOpenFiscalYear, requireOpenFiscalYear, type FiscalYearRow } from '../db/lookups.js'
+import {
+  closedYearMessage,
+  getOpenFiscalYear,
+  requireOpenFiscalYear,
+  type FiscalYearRow,
+} from '../db/lookups.js'
 import { priorFiscalYearId } from '../reports/reports.js'
 import type { ListEntriesFilter } from '../journal/entries.js'
 import { DomainError } from './errors.js'
@@ -20,7 +25,10 @@ import { DomainError } from './errors.js'
  * 非整数（NaN・小数・指数表記等）は null。better-sqlite3 は NaN を bind しても changes:0 で
  * 「正常実行」するため、HTTP 境界で遮断しないと {ok:true} のサイレント偽成功になる。
  */
-export function intParam(c: { req: { param: (name: string) => string | undefined } }, name = 'id'): number | null {
+export function intParam(
+  c: { req: { param: (name: string) => string | undefined } },
+  name = 'id',
+): number | null {
   const n = Number(c.req.param(name))
   return Number.isInteger(n) ? n : null
 }
@@ -66,7 +74,10 @@ export function lossyShiftJisChars(text: string): string[] {
 
 /** RFC5987 ext-value: encodeURIComponent が残す ' ( ) * ! も pct-encode する。 */
 export function rfc5987(filename: string): string {
-  return encodeURIComponent(filename).replace(/['()*!]/g, (ch) => '%' + ch.charCodeAt(0).toString(16).toUpperCase())
+  return encodeURIComponent(filename).replace(
+    /['()*!]/g,
+    (ch) => '%' + ch.charCodeAt(0).toString(16).toUpperCase(),
+  )
 }
 
 /** CSV レスポンス（UTF-8 BOM 付き＝Excel の文字化け回避、Content-Disposition 添付）。 */
@@ -100,7 +111,9 @@ export function pdfResponse(
 ): Response {
   c.header('Content-Type', 'application/pdf')
   c.header('Content-Disposition', `inline; filename*=UTF-8''${rfc5987(filename)}`)
-  return c.body(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer)
+  return c.body(
+    bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer,
+  )
 }
 
 /** 帳簿を特定するのに使うコンテキストの最小形。 */
@@ -118,7 +131,11 @@ function selectedYear(db: DataDb, c: YearContext): FiscalYearRow | undefined {
   const raw = c.req.header(FISCAL_YEAR_HEADER) || c.req.query('fiscalYear')
   if (!raw) return getOpenFiscalYear(db)
   const fy = /^\d{4}$/.test(raw)
-    ? db.select().from(fiscalYears).where(eq(fiscalYears.startDate, `${raw}-01-01`)).all()[0]
+    ? db
+        .select()
+        .from(fiscalYears)
+        .where(eq(fiscalYears.startDate, `${raw}-01-01`))
+        .all()[0]
     : undefined
   if (!fy) throw new DomainError(`${raw}年度はこの帳簿にありません`)
   return fy
@@ -132,7 +149,10 @@ export function compareToYear(db: DataDb, fiscalYearId: number, compareTo?: stri
   if (!compareTo) return priorFiscalYearId(db, fiscalYearId)
   const id = Number(compareTo)
   if (!Number.isInteger(id)) return null
-  return db.select({ id: fiscalYears.id }).from(fiscalYears).where(eq(fiscalYears.id, id)).all()[0]?.id ?? null
+  return (
+    db.select({ id: fiscalYears.id }).from(fiscalYears).where(eq(fiscalYears.id, id)).all()[0]
+      ?.id ?? null
+  )
 }
 
 /**

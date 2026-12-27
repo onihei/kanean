@@ -24,7 +24,11 @@ describe('open 年度なしの契約', () => {
   it('更新系・ファイル出力系は 400 ＋ 統一文言', async () => {
     const { app } = createApp()
     const post = (p: string, body: unknown) =>
-      app.request(p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+      app.request(p, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      })
 
     const cases = [
       await post('/api/entries', { lines: [] }), // 手入力起票

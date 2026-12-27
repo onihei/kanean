@@ -6,17 +6,30 @@ import { Dialog } from '../../ui/overlay.js'
 import { useProblems } from '../../ui/problems.js'
 
 /** 源泉徴収票1枚。欄は、源泉徴収票の上から並んでいる順。 */
-export function SalaryDialog({ slip, onSave, onClose }: { slip: Salary | null; onSave: (slip: Salary) => Promise<boolean>; onClose: () => void }) {
+export function SalaryDialog({
+  slip,
+  onSave,
+  onClose,
+}: {
+  slip: Salary | null
+  onSave: (slip: Salary) => Promise<boolean>
+  onClose: () => void
+}) {
   const [payer, setPayer] = useState(slip?.payer ?? '')
   const [payerAddress, setPayerAddress] = useState(slip?.payerAddress ?? '')
   const [revenue, setRevenue] = useState<number | null>(slip?.revenue ?? null)
   const [withholding, setWithholding] = useState<number | null>(slip?.withholding ?? null)
-  const [socialInsurance, setSocialInsurance] = useState<number | null>(slip?.socialInsurance ?? null)
+  const [socialInsurance, setSocialInsurance] = useState<number | null>(
+    slip?.socialInsurance ?? null,
+  )
   const [adjusted, setAdjusted] = useState(slip?.adjusted ?? false)
   const [busy, setBusy] = useState(false)
 
   const problems = useProblems({
-    revenue: !revenue ? '支払金額を入れてください' : (withholding ?? 0) + (socialInsurance ?? 0) > revenue && '源泉徴収税額と社会保険料の合計が、支払金額を超えています',
+    revenue: !revenue
+      ? '支払金額を入れてください'
+      : (withholding ?? 0) + (socialInsurance ?? 0) > revenue &&
+        '源泉徴収税額と社会保険料の合計が、支払金額を超えています',
     payer: payer.trim() === '' && '支払者の名前を入れてください',
   })
 
@@ -78,15 +91,25 @@ export function SalaryDialog({ slip, onSave, onClose }: { slip: Salary | null; o
           <Field label="支払者の名前" error={problems.of('payer')} style={{ gridColumn: '1 / -1' }}>
             <input value={payer} onChange={(e) => setPayer(e.target.value)} />
           </Field>
-          <Field label="支払者の所在地" hint="確定申告書の第二表に書きます" style={{ gridColumn: '1 / -1' }}>
+          <Field
+            label="支払者の所在地"
+            hint="確定申告書の第二表に書きます"
+            style={{ gridColumn: '1 / -1' }}
+          >
             <input value={payerAddress} onChange={(e) => setPayerAddress(e.target.value)} />
           </Field>
           <label className="check wide">
-            <input type="checkbox" checked={adjusted} onChange={(e) => setAdjusted(e.target.checked)} />
+            <input
+              type="checkbox"
+              checked={adjusted}
+              onChange={(e) => setAdjusted(e.target.checked)}
+            />
             勤め先で年末調整が済んでいる
           </label>
         </div>
-        <p className="note">同じ年に転職して、いまの勤め先が前の勤め先の分も合わせて年末調整しているときは、いまの勤め先の1枚だけを入れます。</p>
+        <p className="note">
+          同じ年に転職して、いまの勤め先が前の勤め先の分も合わせて年末調整しているときは、いまの勤め先の1枚だけを入れます。
+        </p>
       </form>
     </Dialog>
   )

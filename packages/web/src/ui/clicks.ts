@@ -17,11 +17,15 @@ export function ignoreStrayClicks(): void {
       const button = (e.target as Element).closest('button, a.btn, a[target=_blank]')
       if (!button) return
       const now = { button, text: button.textContent, at: e.timeStamp, x: e.clientX, y: e.clientY }
-      const again = last && now.at - last.at < AGAIN_WITHIN && Math.hypot(now.x - last.x, now.y - last.y) < SAME_SPOT
+      const again =
+        last &&
+        now.at - last.at < AGAIN_WITHIN &&
+        Math.hypot(now.x - last.x, now.y - last.y) < SAME_SPOT
       const changed = last && (last.button !== now.button || last.text !== now.text)
       // キーで押したときは位置が無い。焦点が移った先のボタンを続けて押すのは、わざとの操作とみる。
       const byKey = e.detail === 0
-      const stray = again && (changed ? !byKey || last?.button === now.button : button.matches(OPENS_ONE))
+      const stray =
+        again && (changed ? !byKey || last?.button === now.button : button.matches(OPENS_ONE))
       if (stray) {
         e.preventDefault()
         e.stopImmediatePropagation()

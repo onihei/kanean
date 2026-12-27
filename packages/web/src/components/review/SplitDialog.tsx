@@ -27,13 +27,24 @@ export function SplitDialog({
 }) {
   const own = draft.lines[0]
   const uncovered = draft.suggestion?.kind === 'split' && draft.suggestion.uncovered
-  const main = lines.filter((l) => l.side !== own.side).reduce((a, b) => (b.amount > a.amount ? b : a))
+  const main = lines
+    .filter((l) => l.side !== own.side)
+    .reduce((a, b) => (b.amount > a.amount ? b : a))
   const others = lines.filter((l) => l !== main)
-  const [amounts, setAmounts] = useState<readonly (number | null)[]>(() => others.map((l) => l.amount))
+  const [amounts, setAmounts] = useState<readonly (number | null)[]>(() =>
+    others.map((l) => l.amount),
+  )
   const [tried, setTried] = useState(false)
   const [busy, setBusy] = useState(false)
-  const rest = others.reduce((sum, l, i) => sum + (l.side === own.side ? 1 : -1) * (amounts[i] ?? 0), own.amount)
-  const now = (): SplitLine[] => [{ ...main, amount: rest }, ...others.map((l, i) => ({ ...l, amount: amounts[i] ?? 0 }))].filter((l) => l.amount > 0)
+  const rest = others.reduce(
+    (sum, l, i) => sum + (l.side === own.side ? 1 : -1) * (amounts[i] ?? 0),
+    own.amount,
+  )
+  const now = (): SplitLine[] =>
+    [
+      { ...main, amount: rest },
+      ...others.map((l, i) => ({ ...l, amount: amounts[i] ?? 0 })),
+    ].filter((l) => l.amount > 0)
 
   const save = async () => {
     setTried(true)
@@ -78,7 +89,11 @@ export function SplitDialog({
           </span>
           <b className="num">{yen(own.amount)}</b>
         </p>
-        {uncovered && <Callout kind="warn">売掛金の残りより多い入金です。この入金の売上がまだ帳簿に無ければ、先に売上の仕訳を入れてください。</Callout>}
+        {uncovered && (
+          <Callout kind="warn">
+            売掛金の残りより多い入金です。この入金の売上がまだ帳簿に無ければ、先に売上の仕訳を入れてください。
+          </Callout>
+        )}
         <table className="tbl split-lines">
           <thead>
             <tr>
@@ -116,9 +131,15 @@ export function SplitDialog({
           </tbody>
         </table>
         {rest <= 0 ? (
-          <p className={tried ? 'error-text small' : 'note'}>分けた額が、口座の動き（{yen(own.amount)}）を超えています。</p>
+          <p className={tried ? 'error-text small' : 'note'}>
+            分けた額が、口座の動き（{yen(own.amount)}）を超えています。
+          </p>
         ) : (
-          <p className="note">{others.some((l) => l.accountName === '利子割引料') && '今回の利息は、返済予定表で確かめてください。'}{main.accountName}は、残りの額になります。</p>
+          <p className="note">
+            {others.some((l) => l.accountName === '利子割引料') &&
+              '今回の利息は、返済予定表で確かめてください。'}
+            {main.accountName}は、残りの額になります。
+          </p>
         )}
       </form>
     </Dialog>

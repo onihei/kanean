@@ -1,7 +1,19 @@
-import { foldText, freeName, SERVICE_ACCOUNTS, type LinkedService, type ServiceKind } from '@kanean/shared'
+import {
+  foldText,
+  freeName,
+  SERVICE_ACCOUNTS,
+  type LinkedService,
+  type ServiceKind,
+} from '@kanean/shared'
 export type { LinkedService }
 import { and, asc, eq, inArray, isNotNull, sql } from 'drizzle-orm'
-import { accounts, journalEntries, journalLines, rawTransactions, subAccounts } from '../db/data/schema.js'
+import {
+  accounts,
+  journalEntries,
+  journalLines,
+  rawTransactions,
+  subAccounts,
+} from '../db/data/schema.js'
 import { openFiscalYears, requireAccountIdByName } from '../db/lookups.js'
 import type { DataDb, DataTx } from '../db/router.js'
 import { customFormatId, customSourceType } from '../import/types.js'
@@ -25,15 +37,24 @@ export interface RegisterServiceInput {
 }
 
 /** 口座を登録する。同じ銀行の口座をいくつでも登録できる。 */
-export function registerService(db: DataDb, { serviceKey, name, subAccountId }: RegisterServiceInput): LinkedService {
+export function registerService(
+  db: DataDb,
+  { serviceKey, name, subAccountId }: RegisterServiceInput,
+): LinkedService {
   const entry = getCatalogEntry(serviceKey)
-  if (entry) return serviceOf(db, addAccount(db, { serviceKey, kind: entry.kind, label: entry.label, name, subAccountId }))
+  if (entry)
+    return serviceOf(
+      db,
+      addAccount(db, { serviceKey, kind: entry.kind, label: entry.label, name, subAccountId }),
+    )
   const format = listImportFormats(db).find((f) => customSourceType(f.id) === serviceKey)
   const first = listServices(db, true).find((s) => s.serviceKey === serviceKey)
   if (!format || !first) throw new Error(`未対応の連携サービス: ${serviceKey}`)
-  return serviceOf(db, addAccount(db, { serviceKey, kind: first.kind, label: format.name, name, subAccountId }))
+  return serviceOf(
+    db,
+    addAccount(db, { serviceKey, kind: first.kind, label: format.name, name, subAccountId }),
+  )
 }
-
 
 /**
  * アプリが読み方を持たない銀行・カードを、CSV の読み方と一緒に登録する。
@@ -41,14 +62,35 @@ export function registerService(db: DataDb, { serviceKey, name, subAccountId }: 
  */
 export function registerCsvService(
   db: DataDb,
-  { name, kind, layout, institution, subAccountId }: { name: string; kind: Exclude<ServiceKind, 'ec'>; layout: unknown; institution?: string | null; subAccountId?: number | null },
+  {
+    name,
+    kind,
+    layout,
+    institution,
+    subAccountId,
+  }: {
+    name: string
+    kind: Exclude<ServiceKind, 'ec'>
+    layout: unknown
+    institution?: string | null
+    subAccountId?: number | null
+  },
 ): LinkedService {
   const label = institution?.trim() || name.trim()
-  const id = db.transaction((tx) => addAccount(tx, { serviceKey: customSourceType(createImportFormat(tx, { name: label, layout })), kind, label, name, subAccountId }))
+  const id = db.transaction((tx) =>
+    addAccount(tx, {
+      serviceKey: customSourceType(createImportFormat(tx, { name: label, layout })),
+      kind,
+      label,
+      name,
+      subAccountId,
+    }),
+  )
   return serviceOf(db, id)
 }
 
-const serviceOf = (db: DataDb, subAccountId: number): LinkedService => listServices(db).find((s) => s.subAccountId === subAccountId)!
+const serviceOf = (db: DataDb, subAccountId: number): LinkedService =>
+  listServices(db).find((s) => s.subAccountId === subAccountId)!
 
 interface NewAccount extends RegisterServiceInput {
   kind: ServiceKind
@@ -56,10 +98,19 @@ interface NewAccount extends RegisterServiceInput {
   label: string
 }
 
-function addAccount(db: DataDb | DataTx, { serviceKey, kind, label, name: given, subAccountId }: NewAccount): number {
+function addAccount(
+  db: DataDb | DataTx,
+  { serviceKey, kind, label, name: given, subAccountId }: NewAccount,
+): number {
   const parents = SERVICE_ACCOUNTS[kind]
   const all = db
-    .select({ id: subAccounts.id, name: subAccounts.name, ref: subAccounts.linkedAccountRef, accountName: accounts.name, sortOrder: subAccounts.sortOrder })
+    .select({
+      id: subAccounts.id,
+      name: subAccounts.name,
+      ref: subAccounts.linkedAccountRef,
+      accountName: accounts.name,
+      sortOrder: subAccounts.sortOrder,
+    })
     .from(subAccounts)
     .innerJoin(accounts, eq(subAccounts.accountId, accounts.id))
     .all()
@@ -67,12 +118,20 @@ function addAccount(db: DataDb | DataTx, { serviceKey, kind, label, name: given,
   let n = 1
   while (refs.has(`${serviceKey}-${n}`)) n++
   const now = new Date().toISOString()
-  const link = { linkedAccountRef: `${serviceKey}-${n}`, importSourceType: serviceKey, isActive: true, updatedAt: now }
+  const link = {
+    linkedAccountRef: `${serviceKey}-${n}`,
+    importSourceType: serviceKey,
+    isActive: true,
+    updatedAt: now,
+  }
 
   const siblings = all.filter((s) => s.accountName === parents[0])
   const named = (name: string) => siblings.find((s) => foldText(s.name) === foldText(name))
   const name = given?.trim() || label
-  const existing = subAccountId === undefined ? named(name) : all.find((s) => s.id === subAccountId && parents.includes(s.accountName))
+  const existing =
+    subAccountId === undefined
+      ? named(name)
+      : all.find((s) => s.id === subAccountId && parents.includes(s.accountName))
   if (subAccountId != null) {
     if (!existing) throw new Error(`選んだ補助科目が、${parents.join('・')}にありません`)
     if (existing.ref) throw new Error(`「${existing.name}」は、もう明細を取り込む口座です`)
@@ -81,13 +140,19 @@ function addAccount(db: DataDb | DataTx, { serviceKey, kind, label, name: given,
     db.update(subAccounts).set(link).where(eq(subAccounts.id, existing.id)).run()
     return existing.id
   }
-  if (given?.trim() && named(name)) throw new Error(`「${name}」という口座は、${parents[0]}にもうあります。別の呼び名を付けてください`)
+  if (given?.trim() && named(name))
+    throw new Error(
+      `「${name}」という口座は、${parents[0]}にもうあります。別の呼び名を付けてください`,
+    )
   return db
     .insert(subAccounts)
     .values({
       ...link,
       accountId: requireAccountIdByName(db, parents[0]),
-      name: freeName(name, siblings.map((s) => s.name)),
+      name: freeName(
+        name,
+        siblings.map((s) => s.name),
+      ),
       sortOrder: siblings.reduce((last, s) => Math.max(last, s.sortOrder), -1) + 1,
       createdAt: now,
     })
@@ -134,14 +199,22 @@ export function listServices(db: DataDb, includeInactive = false): LinkedService
     })
     .from(subAccounts)
     .innerJoin(accounts, eq(subAccounts.accountId, accounts.id))
-    .where(and(isNotNull(subAccounts.linkedAccountRef), includeInactive ? undefined : eq(subAccounts.isActive, true)))
+    .where(
+      and(
+        isNotNull(subAccounts.linkedAccountRef),
+        includeInactive ? undefined : eq(subAccounts.isActive, true),
+      ),
+    )
     .orderBy(asc(subAccounts.accountId), asc(subAccounts.sortOrder), asc(subAccounts.id))
     .all()
 
   const counts = draftCountsBySubAccount(db)
   const lastDates = new Map(
     db
-      .select({ ref: rawTransactions.accountRef, last: sql<string>`max(${rawTransactions.txnDate})` })
+      .select({
+        ref: rawTransactions.accountRef,
+        last: sql<string>`max(${rawTransactions.txnDate})`,
+      })
       .from(rawTransactions)
       .groupBy(rawTransactions.accountRef)
       .all()

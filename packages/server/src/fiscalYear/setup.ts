@@ -36,7 +36,12 @@ export function createInitialFiscalYear(db: DataDb, year: number, now = new Date
   }
   return db
     .insert(fiscalYears)
-    .values({ startDate: `${year}-01-01`, endDate: `${year}-12-31`, status: 'open', createdAt: now.toISOString() })
+    .values({
+      startDate: `${year}-01-01`,
+      endDate: `${year}-12-31`,
+      status: 'open',
+      createdAt: now.toISOString(),
+    })
     .returning()
     .all()[0]
 }

@@ -9,7 +9,8 @@
 /** 文字の並びの幅。数字1つの幅（ch）を1として数える。 */
 export function widthOf(text: string): number {
   let wide = 0
-  for (const c of text) wide += ',./'.includes(c) ? 0.5 : c <= '~' ? 1 : c >= '｡' && c <= 'ﾟ' ? 0.8 : 1.6
+  for (const c of text)
+    wide += ',./'.includes(c) ? 0.5 : c <= '~' ? 1 : c >= '｡' && c <= 'ﾟ' ? 0.8 : 1.6
   return wide
 }
 
@@ -28,13 +29,28 @@ const cell = (ch: number): string => `calc(${ch.toFixed(2)}ch + 2 * var(--cell-x
 
 type Amounts = Iterable<number | null | undefined>
 /** 金額がどれも入る幅。合計の行の太字（1割弱広い）でも欠けないようにする。 */
-export const yenCell = (values: Amounts): string => cell(widest(values, (v) => (v == null ? 0 : widthOfYen(v))) * 1.07)
+export const yenCell = (values: Amounts): string =>
+  cell(widest(values, (v) => (v == null ? 0 : widthOfYen(v))) * 1.07)
 
 /** 金額の列。least までは、どの表でも同じ幅。桁の多い額があれば広がる。 */
-export const YenCol = ({ values, least = 'var(--col-yen)' }: { values: Amounts; least?: string }) => <col style={{ width: `max(${least}, ${yenCell(values)})` }} />
+export const YenCol = ({
+  values,
+  least = 'var(--col-yen)',
+}: {
+  values: Amounts
+  least?: string
+}) => <col style={{ width: `max(${least}, ${yenCell(values)})` }} />
 
 /** 文字の列。中身が入る幅にする。most を決めると、それより広げない（切れた文字は、指すと全文が出る）。 */
-export function TextCol({ texts, least = '0px', most }: { texts: Iterable<string | null | undefined>; least?: string; most?: string }) {
+export function TextCol({
+  texts,
+  least = '0px',
+  most,
+}: {
+  texts: Iterable<string | null | undefined>
+  least?: string
+  most?: string
+}) {
   const width = `max(${least}, ${cell(widest(texts, (t) => (t ? widthOf(t) : 0)))})`
   return <col style={{ width: most ? `min(${most}, ${width})` : width }} />
 }

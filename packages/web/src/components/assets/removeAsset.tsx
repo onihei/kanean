@@ -2,7 +2,11 @@ import { api, type FixedAssetView } from '../../api.js'
 import { ask, attempt } from '../../ui/overlay.js'
 
 const purchaseText = ({ intake, purchaseEntryId }: FixedAssetView): string =>
-  intake ? '台帳に追加したときに作った事業主借の仕訳も消えます。' : purchaseEntryId === null ? '' : '買ったときの仕訳は残ります。'
+  intake
+    ? '台帳に追加したときに作った事業主借の仕訳も消えます。'
+    : purchaseEntryId === null
+      ? ''
+      : '買ったときの仕訳は残ります。'
 
 /** 台帳から消す。消したら true。 */
 export async function removeAsset(asset: FixedAssetView): Promise<boolean> {

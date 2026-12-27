@@ -35,12 +35,26 @@ export function LedgerTable({
   const [name, yen] = paper ? ['var(--col-name)', '90px'] : ['96px', '76px']
   return (
     <div className="tbl-wrap sticky-head">
-      <table className={['tbl fixed book', showSub && 'with-sub', showTax && 'with-tax'].filter(Boolean).join(' ')}>
+      <table
+        className={['tbl fixed book', showSub && 'with-sub', showTax && 'with-tax']
+          .filter(Boolean)
+          .join(' ')}
+      >
         <colgroup>
           <col className="day" />
           {paper && <TextCol least="44px" texts={rows.map(numberOf)} />}
-          <TextCol least={name} most="var(--col-name)" texts={rows.map((r) => nameText(r.counterAccount, r.counterSubAccount))} />
-          {showSub && <TextCol least="68px" most="var(--col-sub)" texts={rows.map((r) => r.subAccountName && shortCompany(r.subAccountName))} />}
+          <TextCol
+            least={name}
+            most="var(--col-name)"
+            texts={rows.map((r) => nameText(r.counterAccount, r.counterSubAccount))}
+          />
+          {showSub && (
+            <TextCol
+              least="68px"
+              most="var(--col-sub)"
+              texts={rows.map((r) => r.subAccountName && shortCompany(r.subAccountName))}
+            />
+          )}
           <col />
           {showTax && <TextCol least="58px" most="var(--col-tax)" texts={rows.map(taxText)} />}
           <YenCol least={yen} values={months.map((m) => m.cumulativeDebit)} />
@@ -76,7 +90,13 @@ export function LedgerTable({
         {months.map((m) => (
           <tbody key={m.month}>
             {m.rows.map((r, i) => (
-              <Row key={`${r.entryId}-${i}`} row={r} show={{ no: paper !== undefined, sub: showSub, tax: showTax }} selected={r.entryId === selectedId} onOpen={onOpen} />
+              <Row
+                key={`${r.entryId}-${i}`}
+                row={r}
+                show={{ no: paper !== undefined, sub: showSub, tax: showTax }}
+                selected={r.entryId === selectedId}
+                onOpen={onOpen}
+              />
             ))}
             <tr className="subtotal">
               <td colSpan={lead}>{Number(m.month.slice(5))}月計</td>
@@ -126,17 +146,39 @@ const numberOf = (r: LedgerRow): string => r.slipNo || String(r.entryId)
 
 const taxText = (r: LedgerRow): string => tableTaxLabel(r.taxCategoryLabel)
 
-function Row({ row, show, selected, onOpen }: { row: LedgerRow; show: { no: boolean; sub: boolean; tax: boolean }; selected: boolean; onOpen?: (entryId: number) => void }) {
+function Row({
+  row,
+  show,
+  selected,
+  onOpen,
+}: {
+  row: LedgerRow
+  show: { no: boolean; sub: boolean; tax: boolean }
+  selected: boolean
+  onOpen?: (entryId: number) => void
+}) {
   // 売掛金のように補助科目が取引先ごとなら、その名前は補助科目か相手科目の欄（か題）にある。
   const { counterpartyName: partner, description } = row
-  const named = partner !== null && ([row.subAccountName, row.counterSubAccount].includes(partner) || description?.includes(partner))
+  const named =
+    partner !== null &&
+    ([row.subAccountName, row.counterSubAccount].includes(partner) ||
+      description?.includes(partner))
   const text = [!named && partner, description].filter(Boolean).join('　')
   const day = monthDay(row.entryDate)
   return (
-    <tr className={[onOpen && 'clickable', selected && 'selected'].filter(Boolean).join(' ') || undefined} onClick={onOpen && (() => onOpen(row.entryId))}>
+    <tr
+      className={
+        [onOpen && 'clickable', selected && 'selected'].filter(Boolean).join(' ') || undefined
+      }
+      onClick={onOpen && (() => onOpen(row.entryId))}
+    >
       <td className="sub">
         {onOpen ? (
-          <button type="button" className="btn-link quiet" aria-label={`${day} ${text || row.counterAccount} の仕訳を開く`}>
+          <button
+            type="button"
+            className="btn-link quiet"
+            aria-label={`${day} ${text || row.counterAccount} の仕訳を開く`}
+          >
             {day}
           </button>
         ) : (

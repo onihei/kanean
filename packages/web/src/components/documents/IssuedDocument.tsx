@@ -2,7 +2,15 @@ import type { DocumentReceipt } from '@kanean/shared'
 import { useState, type ReactNode } from 'react'
 import { api, type DocumentDetail, type DocumentType } from '../../api.js'
 import { slashDate, todayIso } from '../../lib/date.js'
-import { daysOverdue, DOCUMENT_LABELS, dueText, headline, mailText, receiptText, statusLabel } from '../../lib/documents.js'
+import {
+  daysOverdue,
+  DOCUMENT_LABELS,
+  dueText,
+  headline,
+  mailText,
+  receiptText,
+  statusLabel,
+} from '../../lib/documents.js'
 import { yen } from '../../lib/format.js'
 import { useMasters } from '../../lib/masters.js'
 import { useQuery } from '../../lib/query.js'
@@ -32,14 +40,30 @@ export function IssuedDocument({ slot, doc }: { slot: string; doc: DocumentDetai
   const reopen = async () => {
     const { ok } = await ask({
       title: '下書きに戻しますか？',
-      body: doc.docType === 'invoice' ? '計上した売上と売掛金の仕訳を消します。直したら、もう一度発行してください。発行したときの控えは残ります。' : '直したら、もう一度発行してください。発行したときの控えは残ります。',
+      body:
+        doc.docType === 'invoice'
+          ? '計上した売上と売掛金の仕訳を消します。直したら、もう一度発行してください。発行したときの控えは残ります。'
+          : '直したら、もう一度発行してください。発行したときの控えは残ります。',
       okLabel: '下書きに戻す',
     })
     if (ok) await attempt(() => api.reopenDocument(doc.id), '下書きに戻しました')
   }
   const items: MenuItem[] = [
-    { label: `続きの${label}を作る`, icon: 'copy', onSelect: () => navigate({ tab: 'invoices', newDocument: { docType: doc.docType, fromId: doc.id } }) },
-    ...(doc.status === 'issued' ? [{ label: '下書きに戻して直す', icon: 'undo', onSelect: () => void reopen() } satisfies MenuItem] : []),
+    {
+      label: `続きの${label}を作る`,
+      icon: 'copy',
+      onSelect: () =>
+        navigate({ tab: 'invoices', newDocument: { docType: doc.docType, fromId: doc.id } }),
+    },
+    ...(doc.status === 'issued'
+      ? [
+          {
+            label: '下書きに戻して直す',
+            icon: 'undo',
+            onSelect: () => void reopen(),
+          } satisfies MenuItem,
+        ]
+      : []),
   ]
   const paperPath = `/api/documents/${doc.id}/paper.pdf`
 
@@ -55,9 +79,20 @@ export function IssuedDocument({ slot, doc }: { slot: string; doc: DocumentDetai
         lead={[doc.counterpartyName, doc.subject].filter(Boolean).join('　') || '\u00a0'}
         actions={
           <>
-            <Menu className="btn btn-icon" label="この書類の操作" align="right" button={<Icon name="more" />} items={items} />
+            <Menu
+              className="btn btn-icon"
+              label="この書類の操作"
+              align="right"
+              button={<Icon name="more" />}
+              items={items}
+            />
             <PrintFileLink path={paperPath} />
-            <button type="button" className={overdue > 0 ? 'btn' : 'btn btn-primary'} data-once onClick={() => void saveFile(paperPath, copy?.fileName ?? `${label}.pdf`)}>
+            <button
+              type="button"
+              className={overdue > 0 ? 'btn' : 'btn btn-primary'}
+              data-once
+              onClick={() => void saveFile(paperPath, copy?.fileName ?? `${label}.pdf`)}
+            >
               <Icon name="download" />
               PDF を保存
             </button>
@@ -68,7 +103,11 @@ export function IssuedDocument({ slot, doc }: { slot: string; doc: DocumentDetai
           <div className="stack">
             <Panel flush>
               <ul className="steps">
-                <Step icon="ok" done title={doc.issueDate ? `${slashDate(doc.issueDate)} 付で発行` : '発行済み'}>
+                <Step
+                  icon="ok"
+                  done
+                  title={doc.issueDate ? `${slashDate(doc.issueDate)} 付で発行` : '発行済み'}
+                >
                   <p>
                     {yen(headline(doc))}
                     {doc.docType === 'invoice' && 'を売掛金に計上しました'}
@@ -76,13 +115,25 @@ export function IssuedDocument({ slot, doc }: { slot: string; doc: DocumentDetai
                   <div className="row wrap step-links">
                     <CopyMail doc={doc} />
                     {doc.docType === 'invoice' && doc.journalEntryId != null && (
-                      <button type="button" className="btn-link small" onClick={() => setEntryId(doc.journalEntryId)}>
+                      <button
+                        type="button"
+                        className="btn-link small"
+                        onClick={() => setEntryId(doc.journalEntryId)}
+                      >
                         売上の仕訳を見る
                       </button>
                     )}
                   </div>
                 </Step>
-                {doc.docType === 'invoice' && <PaymentStep doc={doc} overdue={overdue} today={today} onPay={() => setPaying(true)} onEntry={() => setEntryId(doc.paymentEntryId)} />}
+                {doc.docType === 'invoice' && (
+                  <PaymentStep
+                    doc={doc}
+                    overdue={overdue}
+                    today={today}
+                    onPay={() => setPaying(true)}
+                    onEntry={() => setEntryId(doc.paymentEntryId)}
+                  />
+                )}
                 <NextDocuments doc={doc} />
               </ul>
             </Panel>
@@ -98,17 +149,43 @@ export function IssuedDocument({ slot, doc }: { slot: string; doc: DocumentDetai
             )}
           </div>
           <div className="doc-paper">
-            <Paper slot={slot} bytes={paper.data} error={paper.error} name={`${label} ${doc.docNo ?? ''}`} />
+            <Paper
+              slot={slot}
+              bytes={paper.data}
+              error={paper.error}
+              name={`${label} ${doc.docNo ?? ''}`}
+            />
           </div>
         </div>
       </Page>
       {paying && <PaymentDialog doc={doc} onClose={() => setPaying(false)} />}
-      {entryId != null && <EntryDrawer id={entryId} ids={[entryId]} onMove={setEntryId} onClose={() => setEntryId(null)} />}
+      {entryId != null && (
+        <EntryDrawer
+          id={entryId}
+          ids={[entryId]}
+          onMove={setEntryId}
+          onClose={() => setEntryId(null)}
+        />
+      )}
     </>
   )
 }
 
-function Step({ icon, done = false, warn = false, title, action, children }: { icon: IconName; done?: boolean; warn?: boolean; title: ReactNode; action?: ReactNode; children?: ReactNode }) {
+function Step({
+  icon,
+  done = false,
+  warn = false,
+  title,
+  action,
+  children,
+}: {
+  icon: IconName
+  done?: boolean
+  warn?: boolean
+  title: ReactNode
+  action?: ReactNode
+  children?: ReactNode
+}) {
   return (
     <li className={done ? 'done' : warn ? 'warn' : 'todo'}>
       <Icon name={icon} size={18} />
@@ -128,7 +205,19 @@ const CANCELED: Readonly<Record<DocumentReceipt['from'], string>> = {
   entry: '手で入れた仕訳との結び付きを外すだけで、仕訳は残ります。',
 }
 
-function PaymentStep({ doc, overdue, today, onPay, onEntry }: { doc: DocumentDetail; overdue: number; today: string; onPay: () => void; onEntry: () => void }) {
+function PaymentStep({
+  doc,
+  overdue,
+  today,
+  onPay,
+  onEntry,
+}: {
+  doc: DocumentDetail
+  overdue: number
+  today: string
+  onPay: () => void
+  onEntry: () => void
+}) {
   if (doc.status !== 'collected') {
     return (
       <Step
@@ -141,16 +230,28 @@ function PaymentStep({ doc, overdue, today, onPay, onEntry }: { doc: DocumentDet
           </button>
         }
       >
-        <p>{doc.dueDate ? `支払期限 ${slashDate(doc.dueDate)}（${dueText(doc.dueDate, today)}）` : '支払期限は決めていません'}</p>
+        <p>
+          {doc.dueDate
+            ? `支払期限 ${slashDate(doc.dueDate)}（${dueText(doc.dueDate, today)}）`
+            : '支払期限は決めていません'}
+        </p>
       </Step>
     )
   }
   const cancel = async () => {
-    const { ok } = await ask({ title: '入金の記録を取り消しますか？', body: `請求書を入金待ちに戻します。${CANCELED[doc.received?.from ?? 'here']}`, okLabel: '取り消す' })
+    const { ok } = await ask({
+      title: '入金の記録を取り消しますか？',
+      body: `請求書を入金待ちに戻します。${CANCELED[doc.received?.from ?? 'here']}`,
+      okLabel: '取り消す',
+    })
     if (ok) await attempt(() => api.uncollectDocument(doc.id), '入金待ちに戻しました')
   }
   return (
-    <Step icon="ok" done title={doc.paymentDate ? `${slashDate(doc.paymentDate)} に入金` : '入金済み'}>
+    <Step
+      icon="ok"
+      done
+      title={doc.paymentDate ? `${slashDate(doc.paymentDate)} に入金` : '入金済み'}
+    >
       {doc.received && <p>{receiptText(doc.received)}</p>}
       <div className="row wrap step-links">
         <button type="button" className="btn-link small" onClick={onEntry}>
@@ -174,12 +275,29 @@ const NEXT: Readonly<Record<DocumentType, { types: DocumentType[]; hint: string 
 
 function NextDocuments({ doc }: { doc: DocumentDetail }) {
   const { types, hint } = NEXT[doc.docType]
-  const missing = types.filter((t) => !doc.linked.some((l) => l.docType === t && l.id !== doc.convertedFromId))
+  const missing = types.filter(
+    (t) => !doc.linked.some((l) => l.docType === t && l.id !== doc.convertedFromId),
+  )
   return (
     <>
       {doc.linked.map((l) => (
-        <Step key={l.id} icon="link" done={l.status !== 'draft'} title={<a href={formatHash({ tab: 'invoices', documentId: l.id })}>{`${DOCUMENT_LABELS[l.docType]} ${l.docNo ?? ''}`}</a>}>
-          <p>{l.id === doc.convertedFromId ? 'もとにした書類です' : l.status === 'draft' ? 'この書類から作りました（下書き）' : 'この書類から作りました'}</p>
+        <Step
+          key={l.id}
+          icon="link"
+          done={l.status !== 'draft'}
+          title={
+            <a
+              href={formatHash({ tab: 'invoices', documentId: l.id })}
+            >{`${DOCUMENT_LABELS[l.docType]} ${l.docNo ?? ''}`}</a>
+          }
+        >
+          <p>
+            {l.id === doc.convertedFromId
+              ? 'もとにした書類です'
+              : l.status === 'draft'
+                ? 'この書類から作りました（下書き）'
+                : 'この書類から作りました'}
+          </p>
         </Step>
       ))}
       {missing.length > 0 && (
@@ -187,7 +305,11 @@ function NextDocuments({ doc }: { doc: DocumentDetail }) {
           icon="invoice"
           title={missing.map((t) => DOCUMENT_LABELS[t]).join('・')}
           action={missing.map((t) => (
-            <a key={t} className="btn" href={formatHash({ tab: 'invoices', newDocument: { docType: t, fromId: doc.id } })}>
+            <a
+              key={t}
+              className="btn"
+              href={formatHash({ tab: 'invoices', newDocument: { docType: t, fromId: doc.id } })}
+            >
               {DOCUMENT_LABELS[t]}を作る
             </a>
           ))}
@@ -203,7 +325,13 @@ function CopyMail({ doc }: { doc: DocumentDetail }) {
   const { counterparties } = useMasters()
   const copy = () =>
     attempt(async () => {
-      await navigator.clipboard.writeText(mailText(doc, counterparties.find((c) => c.id === doc.counterpartyId), await api.businessSettings()))
+      await navigator.clipboard.writeText(
+        mailText(
+          doc,
+          counterparties.find((c) => c.id === doc.counterpartyId),
+          await api.businessSettings(),
+        ),
+      )
       toast('メールの文面をコピーしました。PDF を添えて送ってください')
     })
   return (

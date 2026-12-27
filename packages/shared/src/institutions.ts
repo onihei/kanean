@@ -29,8 +29,16 @@ export interface Institution {
   payeeNames?: readonly string[]
 }
 
-const bank = (name: string, former?: string): Institution => ({ name, kind: 'bank', ...(former && { former }) })
-const card = (name: string, ...payeeNames: string[]): Institution => ({ name, kind: 'card', payeeNames })
+const bank = (name: string, former?: string): Institution => ({
+  name,
+  kind: 'bank',
+  ...(former && { former }),
+})
+const card = (name: string, ...payeeNames: string[]): Institution => ({
+  name,
+  kind: 'card',
+  payeeNames,
+})
 
 export const INSTITUTIONS: readonly Institution[] = [
   bank('三井住友銀行'),
@@ -57,11 +65,17 @@ export const INSTITUTIONS: readonly Institution[] = [
   card('au PAY カード', 'エーユーペイカード', 'auフィナンシャル', 'エーユーフィナンシャル'),
   card('ビューカード', 'ビューカード'),
   card('アメリカン・エキスプレス', 'アメリカンエキスプレス', 'アメックス', 'AMEX'),
-  card('ダイナースクラブカード', 'ダイナース', '三井住友トラストクラブ', 'ミツイスミトモトラストクラブ'),
+  card(
+    'ダイナースクラブカード',
+    'ダイナース',
+    '三井住友トラストクラブ',
+    'ミツイスミトモトラストクラブ',
+  ),
   card('オリコカード', 'オリコ', 'オリエントコーポレーション'),
   card('ライフカード', 'ライフカード'),
   card('ジャックスカード', 'ジャックス'),
 ]
 
 /** 登録した名前（「三井住友カード 仕事用」など）が、どの銀行・カードを指すか。 */
-export const institutionOf = (name: string): Institution | undefined => INSTITUTIONS.filter((i) => name.includes(i.name)).sort((a, b) => b.name.length - a.name.length)[0]
+export const institutionOf = (name: string): Institution | undefined =>
+  INSTITUTIONS.filter((i) => name.includes(i.name)).sort((a, b) => b.name.length - a.name.length)[0]

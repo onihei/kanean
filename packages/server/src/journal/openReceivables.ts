@@ -1,5 +1,12 @@
 import { and, asc, eq, isNotNull } from 'drizzle-orm'
-import { counterparties, documents, journalEntries, journalLines, openingBalances, subAccounts } from '../db/data/schema.js'
+import {
+  counterparties,
+  documents,
+  journalEntries,
+  journalLines,
+  openingBalances,
+  subAccounts,
+} from '../db/data/schema.js'
 import { findAccountIdByName, openFiscalYears } from '../db/lookups.js'
 import type { DataDb } from '../db/router.js'
 import type { Payer } from './payers.js'
@@ -38,7 +45,15 @@ interface Pile {
 
 export function openReceivables(db: DataDb): OpenReceivables {
   const accountId = findAccountIdByName(db, RECEIVABLE)
-  if (accountId === null) return { accountId, subOf: () => null, payerOf: () => null, waiting: () => [], due: () => [], take: () => {} }
+  if (accountId === null)
+    return {
+      accountId,
+      subOf: () => null,
+      payerOf: () => null,
+      waiting: () => [],
+      due: () => [],
+      take: () => {},
+    }
   const customers = db
     .select({ subAccountId: subAccounts.id, id: counterparties.id, name: counterparties.name })
     .from(subAccounts)
@@ -46,20 +61,42 @@ export function openReceivables(db: DataDb): OpenReceivables {
     .where(eq(subAccounts.accountId, accountId))
     .all()
   const subs = new Map(customers.map((c) => [c.id, c.subAccountId]))
-  const payers = new Map<number | null, Payer>(customers.map(({ subAccountId, id, name }) => [subAccountId, { id, name }]))
+  const payers = new Map<number | null, Payer>(
+    customers.map(({ subAccountId, id, name }) => [subAccountId, { id, name }]),
+  )
   const subOf = (counterpartyId: number) => subs.get(counterpartyId) ?? null
   const invoices = db
-    .select({ entryId: journalEntries.id, date: journalEntries.entryDate, counterpartyId: documents.counterpartyId, total: documents.total, withheld: documents.withholdingTotal })
+    .select({
+      entryId: journalEntries.id,
+      date: journalEntries.entryDate,
+      counterpartyId: documents.counterpartyId,
+      total: documents.total,
+      withheld: documents.withholdingTotal,
+    })
     .from(documents)
     .innerJoin(journalEntries, eq(documents.journalEntryId, journalEntries.id))
-    .where(and(eq(documents.docType, 'invoice'), eq(documents.status, 'issued'), isNotNull(documents.journalEntryId)))
+    .where(
+      and(
+        eq(documents.docType, 'invoice'),
+        eq(documents.status, 'issued'),
+        isNotNull(documents.journalEntryId),
+      ),
+    )
     .all()
   const invoiced = new Set(invoices.map((i) => i.entryId))
 
   const years = openFiscalYears(db).map((year) => {
     const piles = new Map<number | null, Pile>()
-    const pileOf = (sub: number | null) => piles.get(sub) ?? piles.set(sub, { opening: 0, debits: [], invoiced: [], settled: 0 }).get(sub)!
-    for (const o of db.select().from(openingBalances).where(and(eq(openingBalances.fiscalYearId, year.id), eq(openingBalances.accountId, accountId))).all()) {
+    const pileOf = (sub: number | null) =>
+      piles.get(sub) ??
+      piles.set(sub, { opening: 0, debits: [], invoiced: [], settled: 0 }).get(sub)!
+    for (const o of db
+      .select()
+      .from(openingBalances)
+      .where(
+        and(eq(openingBalances.fiscalYearId, year.id), eq(openingBalances.accountId, accountId)),
+      )
+      .all()) {
       pileOf(o.subAccountId).opening += o.side === 'debit' ? o.amount : -o.amount
     }
     for (const i of invoices) {
@@ -70,24 +107,45 @@ export function openReceivables(db: DataDb): OpenReceivables {
       pile.invoiced.push({ date: i.date, amount })
     }
     const lines = db
-      .select({ entryId: journalEntries.id, date: journalEntries.entryDate, sub: journalLines.subAccountId, side: journalLines.side, amount: journalLines.amount })
+      .select({
+        entryId: journalEntries.id,
+        date: journalEntries.entryDate,
+        sub: journalLines.subAccountId,
+        side: journalLines.side,
+        amount: journalLines.amount,
+      })
       .from(journalLines)
       .innerJoin(journalEntries, eq(journalLines.entryId, journalEntries.id))
-      .where(and(eq(journalEntries.fiscalYearId, year.id), eq(journalEntries.status, 'confirmed'), eq(journalLines.accountId, accountId)))
+      .where(
+        and(
+          eq(journalEntries.fiscalYearId, year.id),
+          eq(journalEntries.status, 'confirmed'),
+          eq(journalLines.accountId, accountId),
+        ),
+      )
       .orderBy(asc(journalEntries.entryDate), asc(journalEntries.id))
       .all()
     for (const l of lines) {
       const pile = pileOf(l.sub)
       if (l.side === 'credit') pile.settled += l.amount
-      else (invoiced.has(l.entryId) ? pile.invoiced : pile.debits).push({ date: l.date, amount: l.amount })
+      else
+        (invoiced.has(l.entryId) ? pile.invoiced : pile.debits).push({
+          date: l.date,
+          amount: l.amount,
+        })
     }
     return { year, piles, pileOf }
   })
-  const yearOf = (date: string) => years.find(({ year }) => date >= year.startDate && date <= year.endDate)
+  const yearOf = (date: string) =>
+    years.find(({ year }) => date >= year.startDate && date <= year.endDate)
   const due: OpenReceivables['due'] = (date, sub, withInvoices = false) => {
     const pile = yearOf(date)?.piles.get(sub)
     if (!pile) return []
-    const sold = [{ date: '', amount: Math.max(0, pile.opening) }, ...pile.debits, ...(withInvoices ? pile.invoiced : [])]
+    const sold = [
+      { date: '', amount: Math.max(0, pile.opening) },
+      ...pile.debits,
+      ...(withInvoices ? pile.invoiced : []),
+    ]
     let paid = pile.settled + Math.max(0, -pile.opening)
     return sold.flatMap((s) => {
       if (s.date > date) return []
@@ -100,7 +158,14 @@ export function openReceivables(db: DataDb): OpenReceivables {
     accountId,
     subOf,
     payerOf: (sub) => payers.get(sub) ?? null,
-    waiting: (date) => customers.map(({ subAccountId, id, name }) => ({ payer: { id, name }, subAccountId, due: due(date, subAccountId) })).filter((w) => w.due.length > 0),
+    waiting: (date) =>
+      customers
+        .map(({ subAccountId, id, name }) => ({
+          payer: { id, name },
+          subAccountId,
+          due: due(date, subAccountId),
+        }))
+        .filter((w) => w.due.length > 0),
     due,
     take(date, sub, amount) {
       const year = yearOf(date)

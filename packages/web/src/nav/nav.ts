@@ -32,10 +32,7 @@ export const NAV: readonly NavGroup[] = [
       {
         key: 'raw',
         icon: 'list',
-        tabs: [
-          { key: 'raw', tab: '明細の一覧' },
-          { key: 'reconcile' },
-        ],
+        tabs: [{ key: 'raw', tab: '明細の一覧' }, { key: 'reconcile' }],
       },
       { key: 'entry', icon: 'pen' },
       { key: 'invoices', icon: 'invoice' },
@@ -65,11 +62,7 @@ export const NAV: readonly NavGroup[] = [
       {
         key: 'closing',
         icon: 'closing',
-        tabs: [
-          { key: 'closing', tab: '決算の手順' },
-          { key: 'proration' },
-          { key: 'statement' },
-        ],
+        tabs: [{ key: 'closing', tab: '決算の手順' }, { key: 'proration' }, { key: 'statement' }],
       },
       { key: 'tax', icon: 'percent' },
       { key: 'incometax', icon: 'yen' },
@@ -96,33 +89,80 @@ export const SETTINGS: readonly { group: string; items: readonly SettingsItem[] 
         key: 'business',
         label: '事業者情報',
         reading: 'じぎょうしゃじょうほう',
-        words: '屋号/やごう 氏名/しめい 住所/じゅうしょ 税務署/ぜいむしょ インボイス/いんぼいす 登録番号/とうろくばんごう 振込先/ふりこみさき 青色申告/あおいろしんこく 白色申告/しろいろしんこく 簡易課税/かんいかぜい 免税/めんぜい 2割特例/とくれい',
+        words:
+          '屋号/やごう 氏名/しめい 住所/じゅうしょ 税務署/ぜいむしょ インボイス/いんぼいす 登録番号/とうろくばんごう 振込先/ふりこみさき 青色申告/あおいろしんこく 白色申告/しろいろしんこく 簡易課税/かんいかぜい 免税/めんぜい 2割特例/とくれい',
       },
-      { key: 'opening', label: '開始残高', reading: 'かいしざんだか', words: '期首残高/きしゅざんだか 元入金/もといれきん' },
+      {
+        key: 'opening',
+        label: '開始残高',
+        reading: 'かいしざんだか',
+        words: '期首残高/きしゅざんだか 元入金/もといれきん',
+      },
     ],
   },
   {
     group: 'マスタ',
     items: [
-      { key: 'accounts', label: '勘定科目', reading: 'かんじょうかもく', words: '補助科目/ほじょかもく 税区分/ぜいくぶん' },
-      { key: 'counterparties', label: '取引先', reading: 'とりひきさき', words: '得意先/とくいさき 顧客/こきゃく 仕入先/しいれさき' },
-      { key: 'items', label: '品目', reading: 'ひんもく', words: '商品/しょうひん サービス/さーびす 単価/たんか' },
+      {
+        key: 'accounts',
+        label: '勘定科目',
+        reading: 'かんじょうかもく',
+        words: '補助科目/ほじょかもく 税区分/ぜいくぶん',
+      },
+      {
+        key: 'counterparties',
+        label: '取引先',
+        reading: 'とりひきさき',
+        words: '得意先/とくいさき 顧客/こきゃく 仕入先/しいれさき',
+      },
+      {
+        key: 'items',
+        label: '品目',
+        reading: 'ひんもく',
+        words: '商品/しょうひん サービス/さーびす 単価/たんか',
+      },
       { key: 'departments', label: '部門', reading: 'ぶもん', words: '店舗/てんぽ' },
     ],
   },
   {
     group: '取込',
     items: [
-      { key: 'services', label: '口座・カード', reading: 'こうざ かーど', words: '銀行/ぎんこう 連携/れんけい CSV/しーえすぶい' },
-      { key: 'rules', label: '自動仕訳ルール', reading: 'じどうしわけるーる', words: '学習/がくしゅう' },
+      {
+        key: 'services',
+        label: '口座・カード',
+        reading: 'こうざ かーど',
+        words: '銀行/ぎんこう 連携/れんけい CSV/しーえすぶい',
+      },
+      {
+        key: 'rules',
+        label: '自動仕訳ルール',
+        reading: 'じどうしわけるーる',
+        words: '学習/がくしゅう',
+      },
     ],
   },
   {
     group: 'このアプリ',
     items: [
-      { key: 'books', label: '帳簿', reading: 'ちょうぼ', words: 'アーカイブ/あーかいぶ 事務所/じむしょ' },
-      { key: 'data', label: 'データの保管', reading: 'でーたのほかん', words: 'バックアップ/ばっくあっぷ 書き出し/かきだし エクスポート/えくすぽーと 復元/ふくげん 引っ越し/ひっこし 会計ソフトの乗り換え/かいけいそふとののりかえ 仕訳帳の取込/しわけちょうのとりこみ 移行/いこう インポート/いんぽーと' },
-      { key: 'ai', label: 'AI との連携', reading: 'えーあいとのれんけい', words: 'Claude/くろーど 分類の方針/ぶんるいのほうしん MCP/えむしーぴー' },
+      {
+        key: 'books',
+        label: '帳簿',
+        reading: 'ちょうぼ',
+        words: 'アーカイブ/あーかいぶ 事務所/じむしょ',
+      },
+      {
+        key: 'data',
+        label: 'データの保管',
+        reading: 'でーたのほかん',
+        words:
+          'バックアップ/ばっくあっぷ 書き出し/かきだし エクスポート/えくすぽーと 復元/ふくげん 引っ越し/ひっこし 会計ソフトの乗り換え/かいけいそふとののりかえ 仕訳帳の取込/しわけちょうのとりこみ 移行/いこう インポート/いんぽーと',
+      },
+      {
+        key: 'ai',
+        label: 'AI との連携',
+        reading: 'えーあいとのれんけい',
+        words: 'Claude/くろーど 分類の方針/ぶんるいのほうしん MCP/えむしーぴー',
+      },
     ],
   },
 ]
@@ -130,42 +170,91 @@ export const SETTINGS: readonly { group: string; items: readonly SettingsItem[] 
 const ITEMS: readonly NavItem[] = [...NAV.flatMap((g) => g.items), SETTINGS_ITEM]
 
 /** すべての画面と、その名前。 */
-export const SCREENS: readonly { key: TabKey; label: string; icon: IconName }[] = ITEMS.flatMap(({ key, icon, tabs }) =>
-  (tabs ?? [{ key }]).map((t) => ({ key: t.key, label: SCREEN_LABELS[t.key], icon })),
+export const SCREENS: readonly { key: TabKey; label: string; icon: IconName }[] = ITEMS.flatMap(
+  ({ key, icon, tabs }) =>
+    (tabs ?? [{ key }]).map((t) => ({ key: t.key, label: SCREEN_LABELS[t.key], icon })),
 )
 
 /** 画面が属するナビの項目。 */
-export const navItemOf = (tab: TabKey): NavItem => ITEMS.find((i) => i.key === tab || i.tabs?.some((t) => t.key === tab))!
+export const navItemOf = (tab: TabKey): NavItem =>
+  ITEMS.find((i) => i.key === tab || i.tabs?.some((t) => t.key === tab))!
 
 /** 画面の読みと、名前のほかに検索で当てたい言葉（「言葉/読み」を空白で区切る）。 */
 const SCREEN_WORDS: Record<TabKey, { reading: string; words: string }> = {
   home: { reading: 'ほーむ', words: 'トップ/とっぷ ダッシュボード/だっしゅぼーど' },
-  services: { reading: 'とりこみとかくにん', words: 'CSV/しーえすぶい 下書き/したがき 確定/かくてい 銀行/ぎんこう カード/かーど 領収書の取込/りょうしゅうしょ' },
+  services: {
+    reading: 'とりこみとかくにん',
+    words:
+      'CSV/しーえすぶい 下書き/したがき 確定/かくてい 銀行/ぎんこう カード/かーど 領収書の取込/りょうしゅうしょ',
+  },
   raw: { reading: 'とりこみめいさい', words: '入出金明細/にゅうしゅっきんめいさい' },
-  reconcile: { reading: 'ざんだかのかくにん', words: '残高照合/ざんだかしょうごう 通帳/つうちょう' },
-  entry: { reading: 'しわけにゅうりょく', words: '記帳/きちょう 経費/けいひ 振替伝票/ふりかえでんぴょう 現金/げんきん' },
-  invoices: { reading: 'せいきゅうしょ', words: '入金/にゅうきん 売掛金の回収/かいしゅう 毎月の請求/まいつきのせいきゅう' },
-  journal: { reading: 'しわけちょう', words: 'まとめて直す/まとめてなおす 変更の履歴/へんこうのりれき 訂正/ていせい 削除/さくじょ' },
+  reconcile: {
+    reading: 'ざんだかのかくにん',
+    words: '残高照合/ざんだかしょうごう 通帳/つうちょう',
+  },
+  entry: {
+    reading: 'しわけにゅうりょく',
+    words: '記帳/きちょう 経費/けいひ 振替伝票/ふりかえでんぴょう 現金/げんきん',
+  },
+  invoices: {
+    reading: 'せいきゅうしょ',
+    words: '入金/にゅうきん 売掛金の回収/かいしゅう 毎月の請求/まいつきのせいきゅう',
+  },
+  journal: {
+    reading: 'しわけちょう',
+    words: 'まとめて直す/まとめてなおす 変更の履歴/へんこうのりれき 訂正/ていせい 削除/さくじょ',
+  },
   ledger: { reading: 'そうかんじょうもとちょう', words: '補助元帳/ほじょもとちょう 残高/ざんだか' },
   trial: { reading: 'しさんひょう', words: '' },
-  pl: { reading: 'そんえきけいさんしょ', words: 'P／L/ぴーえる 利益/りえき 売上と経費/うりあげとけいひ' },
+  pl: {
+    reading: 'そんえきけいさんしょ',
+    words: 'P／L/ぴーえる 利益/りえき 売上と経費/うりあげとけいひ',
+  },
   bs: { reading: 'たいしゃくたいしょうひょう', words: 'B／S/びーえす 資産と負債/しさんとふさい' },
   trend: { reading: 'すいいひょう', words: '月別/つきべつ グラフ/ぐらふ 前年と比べる/ぜんねん' },
   dept: { reading: 'ぶもんべつ', words: '' },
-  assets: { reading: 'こていしさん', words: '減価償却/げんかしょうきゃく 台帳/だいちょう 償却資産税/しょうきゃくしさんぜい 売却/ばいきゃく 除却/じょきゃく' },
-  closing: { reading: 'けっさんせいり', words: '締め/しめ 棚卸/たなおろし 在庫/ざいこ 貸倒引当金/かしだおれひきあてきん 次の年度/つぎのねんど 繰越/くりこし' },
-  proration: { reading: 'かじあんぶん', words: '事業で使う割合/わりあい 自宅の家賃/じたくのやちん' },
-  statement: { reading: 'けっさんしょ', words: '青色申告決算書/あおいろしんこくけっさんしょ 収支内訳書/しゅうしうちわけしょ 青色申告特別控除/とくべつこうじょ 専従者/せんじゅうしゃ' },
-  tax: { reading: 'しょうひぜい', words: '簡易課税/かんいかぜい 納付税額/のうふぜいがく インボイス/いんぼいす' },
+  assets: {
+    reading: 'こていしさん',
+    words:
+      '減価償却/げんかしょうきゃく 台帳/だいちょう 償却資産税/しょうきゃくしさんぜい 売却/ばいきゃく 除却/じょきゃく',
+  },
+  closing: {
+    reading: 'けっさんせいり',
+    words:
+      '締め/しめ 棚卸/たなおろし 在庫/ざいこ 貸倒引当金/かしだおれひきあてきん 次の年度/つぎのねんど 繰越/くりこし',
+  },
+  proration: {
+    reading: 'かじあんぶん',
+    words: '事業で使う割合/わりあい 自宅の家賃/じたくのやちん',
+  },
+  statement: {
+    reading: 'けっさんしょ',
+    words:
+      '青色申告決算書/あおいろしんこくけっさんしょ 収支内訳書/しゅうしうちわけしょ 青色申告特別控除/とくべつこうじょ 専従者/せんじゅうしゃ',
+  },
+  tax: {
+    reading: 'しょうひぜい',
+    words: '簡易課税/かんいかぜい 納付税額/のうふぜいがく インボイス/いんぼいす',
+  },
   incometax: {
     reading: 'しょとくぜい',
-    words: '控除/こうじょ 源泉徴収/げんせんちょうしゅう ふるさと納税/ふるさとのうぜい 医療費/いりょうひ 社会保険料/しゃかいほけんりょう 生命保険料/せいめいほけんりょう 予定納税/よていのうぜい 還付/かんぷ 申告書/しんこくしょ 赤字の繰越/あかじ',
+    words:
+      '控除/こうじょ 源泉徴収/げんせんちょうしゅう ふるさと納税/ふるさとのうぜい 医療費/いりょうひ 社会保険料/しゃかいほけんりょう 生命保険料/せいめいほけんりょう 予定納税/よていのうぜい 還付/かんぷ 申告書/しんこくしょ 赤字の繰越/あかじ',
   },
-  filing: { reading: 'かくていしんこく', words: '提出/ていしゅつ 作成コーナー/さくせいこーなー e-Tax/いーたっくす 期限/きげん 納税/のうぜい' },
+  filing: {
+    reading: 'かくていしんこく',
+    words:
+      '提出/ていしゅつ 作成コーナー/さくせいこーなー e-Tax/いーたっくす 期限/きげん 納税/のうぜい',
+  },
   settings: { reading: 'せってい', words: '' },
 }
 
-const DOCUMENT_READINGS: Record<DocumentType, string> = { invoice: 'せいきゅうしょ', quote: 'みつもりしょ', delivery: 'のうひんしょ', receipt: 'りょうしゅうしょ' }
+const DOCUMENT_READINGS: Record<DocumentType, string> = {
+  invoice: 'せいきゅうしょ',
+  quote: 'みつもりしょ',
+  delivery: 'のうひんしょ',
+  receipt: 'りょうしゅうしょ',
+}
 const DOCUMENT_TYPES = Object.keys(DOCUMENT_READINGS) as DocumentType[]
 
 /** 検索・移動で開ける画面。 */
@@ -198,13 +287,28 @@ export const SCREEN_TARGETS: readonly ScreenTarget[] = [
     route: { tab: 'settings' as const, settingsSection: s.key },
   })),
   ...DOCUMENT_TYPES.flatMap((docType) => [
-    ...(docType === 'invoice' ? [] : [{ key: `list ${docType}`, label: DOCUMENT_LABELS[docType], hint: '画面', icon: 'invoice' as const, search: searchTarget(DOCUMENT_LABELS[docType], DOCUMENT_READINGS[docType]), weight: 3.5, route: { tab: 'invoices' as const, documentType: docType } }]),
+    ...(docType === 'invoice'
+      ? []
+      : [
+          {
+            key: `list ${docType}`,
+            label: DOCUMENT_LABELS[docType],
+            hint: '画面',
+            icon: 'invoice' as const,
+            search: searchTarget(DOCUMENT_LABELS[docType], DOCUMENT_READINGS[docType]),
+            weight: 3.5,
+            route: { tab: 'invoices' as const, documentType: docType },
+          },
+        ]),
     {
       key: `new ${docType}`,
       label: `${DOCUMENT_LABELS[docType]}を作る`,
       hint: '新しく作る',
       icon: 'plus' as const,
-      search: searchTarget(`${DOCUMENT_LABELS[docType]}を作る`, `${DOCUMENT_READINGS[docType]}をつくる`),
+      search: searchTarget(
+        `${DOCUMENT_LABELS[docType]}を作る`,
+        `${DOCUMENT_READINGS[docType]}をつくる`,
+      ),
       weight: 3.4,
       route: { tab: 'invoices' as const, newDocument: { docType } },
     },

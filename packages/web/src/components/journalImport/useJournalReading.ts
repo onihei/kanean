@@ -1,4 +1,9 @@
-import type { JournalAccountTarget, JournalImportAccount, JournalImportPlan, JournalImportPreview } from '@kanean/shared'
+import type {
+  JournalAccountTarget,
+  JournalImportAccount,
+  JournalImportPlan,
+  JournalImportPreview,
+} from '@kanean/shared'
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../../api.js'
 
@@ -6,7 +11,10 @@ import { api } from '../../api.js'
 export type Targets = Readonly<Record<string, JournalAccountTarget | null>>
 
 /** 選んだもの、無ければ推測した入れ先。 */
-export const targetOf = (targets: Targets, account: JournalImportAccount): JournalAccountTarget | null => (account.name in targets ? targets[account.name] : account.target)
+export const targetOf = (
+  targets: Targets,
+  account: JournalImportAccount,
+): JournalAccountTarget | null => (account.name in targets ? targets[account.name] : account.target)
 
 /** 仕訳帳を試し読みし、選び直すたびに読み直す。選んだことは、読み直しを待たずに画面に出す。 */
 export function useJournalReading(file: File) {
@@ -14,7 +22,12 @@ export function useJournalReading(file: File) {
   const [targets, setTargets] = useState<Targets>({})
   const [preview, setPreview] = useState<JournalImportPreview | null>(null)
   const [error, setError] = useState('')
-  const plan: JournalImportPlan = { ...rest, accounts: Object.fromEntries(Object.entries(targets).filter((t): t is [string, JournalAccountTarget] => t[1] !== null)) }
+  const plan: JournalImportPlan = {
+    ...rest,
+    accounts: Object.fromEntries(
+      Object.entries(targets).filter((t): t is [string, JournalAccountTarget] => t[1] !== null),
+    ),
+  }
   const key = JSON.stringify(plan)
   const latest = useRef(plan)
   latest.current = plan
@@ -43,7 +56,8 @@ export function useJournalReading(file: File) {
     error,
     plan,
     targets,
-    setTarget: (name: string, target: JournalAccountTarget | null) => setTargets((t) => ({ ...t, [name]: target })),
+    setTarget: (name: string, target: JournalAccountTarget | null) =>
+      setTargets((t) => ({ ...t, [name]: target })),
     change: (patch: Omit<JournalImportPlan, 'accounts'>) => setRest((r) => ({ ...r, ...patch })),
   }
 }

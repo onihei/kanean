@@ -18,7 +18,12 @@ import { attempt, Menu, type MenuItem } from '../ui/overlay.js'
 import { SearchBox } from '../ui/SearchBox.js'
 
 const PAGE_SIZE = 100
-const STATE_LABEL: Record<RawState, string> = { draft: '確認待ち', confirmed: '確定', ignored: '載せない', pending: '仕訳なし' }
+const STATE_LABEL: Record<RawState, string> = {
+  draft: '確認待ち',
+  confirmed: '確定',
+  ignored: '載せない',
+  pending: '仕訳なし',
+}
 
 interface View {
   state: RawState | 'all'
@@ -28,10 +33,23 @@ interface View {
   allYears: boolean
   offset: number
 }
-export const RAW_VIEW: View = { state: 'all', accountRef: '', month: null, q: '', allYears: false, offset: 0 }
+export const RAW_VIEW: View = {
+  state: 'all',
+  accountRef: '',
+  month: null,
+  q: '',
+  allYears: false,
+  offset: 0,
+}
 
 const stateOf = (r: RawTransactionView): RawState =>
-  r.status === 'journalized' ? (r.entryStatus === 'confirmed' ? 'confirmed' : 'draft') : r.status === 'ignored' ? 'ignored' : 'pending'
+  r.status === 'journalized'
+    ? r.entryStatus === 'confirmed'
+      ? 'confirmed'
+      : 'draft'
+    : r.status === 'ignored'
+      ? 'ignored'
+      : 'pending'
 
 /** 取り込んだ明細の控え。どの明細がどの仕訳になったか、帳簿に載せなかったものは何かを確かめる。 */
 export function RawTransactionsTab() {
@@ -56,13 +74,24 @@ export function RawTransactionsTab() {
   }
   const counts = query.data?.counts
   const filtered = view.state !== 'all' || !!view.accountRef || !!view.month || !!view.q
-  const isOpen = (date: string) => years.some((y) => y.status === 'open' && y.startDate <= date && date <= y.endDate)
+  const isOpen = (date: string) =>
+    years.some((y) => y.status === 'open' && y.startDate <= date && date <= y.endDate)
 
   return (
     <ScreenPage lead="口座やサービスから取り込んだ明細の控えです。">
       <div className="toolbar">
-        <SearchBox value={view.q} onChange={(q) => patch({ q })} placeholder="摘要・金額" label="取込明細を検索" width={200} />
-        <select aria-label="口座" value={view.accountRef} onChange={(e) => patch({ accountRef: e.target.value })}>
+        <SearchBox
+          value={view.q}
+          onChange={(q) => patch({ q })}
+          placeholder="摘要・金額"
+          label="取込明細を検索"
+          width={200}
+        />
+        <select
+          aria-label="口座"
+          value={view.accountRef}
+          onChange={(e) => patch({ accountRef: e.target.value })}
+        >
           <option value="">すべての口座</option>
           {services.data?.map((s) => (
             <option key={s.accountRef} value={s.accountRef}>
@@ -77,7 +106,9 @@ export function RawTransactionsTab() {
           options={[
             { value: 'all', label: 'すべて' },
             // 仕訳を削除したときだけ出る状態なので、無ければ並べない
-            ...RAW_STATES.filter((s) => s !== 'pending' || view.state === s || (counts?.pending ?? 0) > 0).map((s) => ({
+            ...RAW_STATES.filter(
+              (s) => s !== 'pending' || view.state === s || (counts?.pending ?? 0) > 0,
+            ).map((s) => ({
               value: s,
               label: (
                 <>
@@ -95,10 +126,19 @@ export function RawTransactionsTab() {
           <>
             <div className="row between list-summary">
               <span>
-                <b>{page.total.toLocaleString()}</b>件<span className="muted">　入金 {yenText(page.totalIn)}円　出金 {yenText(page.totalOut)}円　</span>
+                <b>{page.total.toLocaleString()}</b>件
+                <span className="muted">
+                  {'　'}入金 {yenText(page.totalIn)}円{'　'}出金 {yenText(page.totalOut)}円{'　'}
+                </span>
                 {(view.allYears || page.outOfYearTotal > 0) && (
-                  <button type="button" className="btn-link small" onClick={() => patch({ allYears: !view.allYears, month: null })}>
-                    {view.allYears ? '選んだ年度だけにする' : `ほかの年度の${page.outOfYearTotal.toLocaleString()}件も表示`}
+                  <button
+                    type="button"
+                    className="btn-link small"
+                    onClick={() => patch({ allYears: !view.allYears, month: null })}
+                  >
+                    {view.allYears
+                      ? '選んだ年度だけにする'
+                      : `ほかの年度の${page.outOfYearTotal.toLocaleString()}件も表示`}
                   </button>
                 )}
               </span>
@@ -107,7 +147,11 @@ export function RawTransactionsTab() {
             {page.rawTransactions.length === 0 ? (
               filtered ? (
                 <Empty title="条件に合う明細はありません">
-                  <button type="button" className="btn" onClick={() => setView({ ...RAW_VIEW, allYears: view.allYears })}>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => setView({ ...RAW_VIEW, allYears: view.allYears })}
+                  >
                     条件をすべて外す
                   </button>
                 </Empty>
@@ -120,14 +164,25 @@ export function RawTransactionsTab() {
               )
             ) : (
               <>
-                <RawTable rows={page.rawTransactions} fullDate={view.allYears} showAccount={!view.accountRef} isOpen={isOpen} onOpen={setOpenId} />
+                <RawTable
+                  rows={page.rawTransactions}
+                  fullDate={view.allYears}
+                  showAccount={!view.accountRef}
+                  isOpen={isOpen}
+                  onOpen={setOpenId}
+                />
                 <div className="row list-foot">
                   <Pager offset={view.offset} limit={PAGE_SIZE} total={page.total} onMove={move} />
                 </div>
               </>
             )}
             {openId != null && (
-              <EntryDrawer id={openId} ids={[...new Set(page.rawTransactions.flatMap((r) => r.journalEntryId ?? []))]} onMove={setOpenId} onClose={() => setOpenId(null)} />
+              <EntryDrawer
+                id={openId}
+                ids={[...new Set(page.rawTransactions.flatMap((r) => r.journalEntryId ?? []))]}
+                onMove={setOpenId}
+                onClose={() => setOpenId(null)}
+              />
             )}
           </>
         )}
@@ -158,7 +213,13 @@ function RawTable({
         <colgroup>
           <col className={fullDate ? 'date' : 'day'} />
           <col />
-          {showAccount && <TextCol least="96px" most="142px" texts={rows.map((r) => r.accountLabel ?? NO_ACCOUNT)} />}
+          {showAccount && (
+            <TextCol
+              least="96px"
+              most="142px"
+              texts={rows.map((r) => r.accountLabel ?? NO_ACCOUNT)}
+            />
+          )}
           <YenCol values={rows.map((r) => (r.direction === 'in' ? r.amount : null))} />
           <YenCol values={rows.map((r) => (r.direction === 'out' ? r.amount : null))} />
           {showBalance && <YenCol values={rows.map((r) => r.balance)} />}
@@ -179,7 +240,11 @@ function RawTable({
         </thead>
         <tbody>
           {rows.map((r) => (
-            <tr key={r.id} className={r.journalEntryId ? 'clickable' : undefined} onClick={() => r.journalEntryId && onOpen(r.journalEntryId)}>
+            <tr
+              key={r.id}
+              className={r.journalEntryId ? 'clickable' : undefined}
+              onClick={() => r.journalEntryId && onOpen(r.journalEntryId)}
+            >
               <td className="sub">{fullDate ? slashDate(r.txnDate) : monthDay(r.txnDate)}</td>
               <td title={r.description ?? undefined}>{r.description}</td>
               {showAccount && (
@@ -189,7 +254,9 @@ function RawTable({
               )}
               <td className="num">{r.direction === 'in' && <Money v={r.amount} />}</td>
               <td className="num">{r.direction === 'out' && <Money v={r.amount} />}</td>
-              {showBalance && <td className="num sub">{r.balance !== null && <Money v={r.balance} />}</td>}
+              {showBalance && (
+                <td className="num sub">{r.balance !== null && <Money v={r.balance} />}</td>
+              )}
               <td className="rule-l">
                 <Booked row={r} open={isOpen(r.txnDate)} />
               </td>
@@ -205,7 +272,8 @@ function RawTable({
 }
 
 /** ボタンを読み上げるときの、行の名前。 */
-const nameOf = (row: RawTransactionView): string => `${monthDay(row.txnDate)} ${row.description ?? ''}`
+const nameOf = (row: RawTransactionView): string =>
+  `${monthDay(row.txnDate)} ${row.description ?? ''}`
 
 /** 連携を外した口座の明細に出す、口座の名前。 */
 const NO_ACCOUNT = '（連携を外した口座）'
@@ -216,7 +284,11 @@ function Booked({ row, open }: { row: RawTransactionView; open: boolean }) {
   if (state === 'ignored' || state === 'pending') {
     return (
       <span className="row between">
-        {state === 'ignored' ? <span className="muted">帳簿に載せない</span> : <span className="badge warn">仕訳なし</span>}
+        {state === 'ignored' ? (
+          <span className="muted">帳簿に載せない</span>
+        ) : (
+          <span className="badge warn">仕訳なし</span>
+        )}
         <button
           type="button"
           className="btn-link"
@@ -233,22 +305,52 @@ function Booked({ row, open }: { row: RawTransactionView; open: boolean }) {
   return (
     <>
       {state === 'draft' && <span className="badge">確認待ち</span>}{' '}
-      <AccountName account={row.counterAccount ?? ''} sub={row.counterSubAccount} draft={state === 'draft'} />
+      <AccountName
+        account={row.counterAccount ?? ''}
+        sub={row.counterSubAccount}
+        draft={state === 'draft'}
+      />
     </>
   )
 }
 
-function RowActions({ row, onOpen }: { row: RawTransactionView; onOpen: (entryId: number) => void }) {
+function RowActions({
+  row,
+  onOpen,
+}: {
+  row: RawTransactionView
+  onOpen: (entryId: number) => void
+}) {
   const state = stateOf(row)
   const entryId = row.journalEntryId
   if (state === 'ignored' || state === 'pending') return null
-  const items: MenuItem[] = entryId === null ? [] : [{ label: '仕訳を見る', icon: 'journal', onSelect: () => onOpen(entryId) }]
+  const items: MenuItem[] =
+    entryId === null
+      ? []
+      : [{ label: '仕訳を見る', icon: 'journal', onSelect: () => onOpen(entryId) }]
   if (state === 'draft') {
     items.push(
       row.transfer
-        ? { label: '振替をやめて2件に戻す', icon: 'undo', onSelect: () => void attempt(() => api.unlinkTransfer(row.id), '2件の明細に戻しました') }
-        : { label: '帳簿に載せない', icon: 'x', onSelect: () => void attempt(() => api.ignoreRaw(row.id), '帳簿に載せない明細にしました') },
+        ? {
+            label: '振替をやめて2件に戻す',
+            icon: 'undo',
+            onSelect: () => void attempt(() => api.unlinkTransfer(row.id), '2件の明細に戻しました'),
+          }
+        : {
+            label: '帳簿に載せない',
+            icon: 'x',
+            onSelect: () =>
+              void attempt(() => api.ignoreRaw(row.id), '帳簿に載せない明細にしました'),
+          },
     )
   }
-  return <Menu className="btn btn-icon btn-sm btn-ghost" label={`${nameOf(row)}の操作`} align="right" button={<Icon name="more" />} items={items} />
+  return (
+    <Menu
+      className="btn btn-icon btn-sm btn-ghost"
+      label={`${nameOf(row)}の操作`}
+      align="right"
+      button={<Icon name="more" />}
+      items={items}
+    />
+  )
 }

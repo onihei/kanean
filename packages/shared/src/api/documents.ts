@@ -15,7 +15,12 @@ export interface AttachmentMeta {
 
 /** 見積書 / 納品書 / 請求書 / 領収書。 */
 export type DocumentType = 'quote' | 'delivery' | 'invoice' | 'receipt'
-export const DOCUMENT_LABELS: Readonly<Record<DocumentType, string>> = { quote: '見積書', delivery: '納品書', invoice: '請求書', receipt: '領収書' }
+export const DOCUMENT_LABELS: Readonly<Record<DocumentType, string>> = {
+  quote: '見積書',
+  delivery: '納品書',
+  invoice: '請求書',
+  receipt: '領収書',
+}
 /** 下書き / 発行済み（請求書は入金待ち）/ 入金済み / 削除。 */
 export type DocumentStatus = 'draft' | 'issued' | 'collected' | 'void'
 

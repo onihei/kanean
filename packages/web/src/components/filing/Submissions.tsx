@@ -16,7 +16,13 @@ import { useProblems } from '../../ui/problems.js'
 import { AttachmentList, EvidenceDrop } from '../Attachments.js'
 
 /** 提出した日・受付番号と、そのときの控え。 */
-export function Submissions({ records, consumption }: { records: FilingRecord[]; consumption: boolean }) {
+export function Submissions({
+  records,
+  consumption,
+}: {
+  records: FilingRecord[]
+  consumption: boolean
+}) {
   const deduction = useQuery('blueDeduction', null, api.blueDeduction)
   const [adding, setAdding] = useState(false)
   const { year } = useWorkspace()
@@ -25,15 +31,27 @@ export function Submissions({ records, consumption }: { records: FilingRecord[];
   return (
     <>
       {needs65Hint(records, deduction.data ?? null) && (
-        <Callout kind="warn" actions={<a className="btn btn-sm" href={formatHash({ tab: 'statement' })}>設定を見る</a>}>
-          e-Tax で提出した記録がありますが、青色申告特別控除は e-Tax を使わない設定で計算しています。
+        <Callout
+          kind="warn"
+          actions={
+            <a className="btn btn-sm" href={formatHash({ tab: 'statement' })}>
+              設定を見る
+            </a>
+          }
+        >
+          e-Tax で提出した記録がありますが、青色申告特別控除は e-Tax
+          を使わない設定で計算しています。
         </Callout>
       )}
       <Panel
         title="提出の記録"
         actions={
           !early && (
-            <button type="button" className={records.length === 0 ? 'btn btn-sm btn-primary' : 'btn btn-sm'} onClick={() => setAdding(true)}>
+            <button
+              type="button"
+              className={records.length === 0 ? 'btn btn-sm btn-primary' : 'btn btn-sm'}
+              onClick={() => setAdding(true)}
+            >
               <Icon name="plus" />
               提出を記録する
             </button>
@@ -45,7 +63,8 @@ export function Submissions({ records, consumption }: { records: FilingRecord[];
           <Empty icon="send" title="まだ記録がありません">
             <p>
               {early ? `${year.year}年分の申告書を出せるのは、${year.year + 1}年1月からです。` : ''}
-              提出したら、日付と受付番号を残します。そのときの申告書の PDF も、控えとして一緒に残せます。
+              提出したら、日付と受付番号を残します。そのときの申告書の PDF
+              も、控えとして一緒に残せます。
             </p>
           </Empty>
         ) : (
@@ -56,8 +75,16 @@ export function Submissions({ records, consumption }: { records: FilingRecord[];
           </ul>
         )}
       </Panel>
-      <p className="note">出したことの覚え書きです。受け付けられたかどうかは、e-Tax の受信通知で確かめてください。</p>
-      {adding && <RecordDialog records={records} consumption={consumption} onClose={() => setAdding(false)} />}
+      <p className="note">
+        出したことの覚え書きです。受け付けられたかどうかは、e-Tax の受信通知で確かめてください。
+      </p>
+      {adding && (
+        <RecordDialog
+          records={records}
+          consumption={consumption}
+          onClose={() => setAdding(false)}
+        />
+      )}
     </>
   )
 }
@@ -86,13 +113,16 @@ function Submission({ record: r }: { record: FilingRecord }) {
       <Icon name="ok" size={18} />
       <div className="grow">
         <b>
-          {FILING_TAX_KIND_LABELS[r.taxKind]}　{slashDate(r.submittedOn)}
+          {FILING_TAX_KIND_LABELS[r.taxKind]}
+          {'　'}
+          {slashDate(r.submittedOn)}
         </b>
         <p>
           {[
             FILING_METHOD_LABELS[r.method],
             r.receiptNumber && `受付番号 ${r.receiptNumber}`,
-            r.amount !== null && (r.amount < 0 ? `戻る税金 ${yen(-r.amount)}` : `納める税金 ${yen(r.amount)}`),
+            r.amount !== null &&
+              (r.amount < 0 ? `戻る税金 ${yen(-r.amount)}` : `納める税金 ${yen(r.amount)}`),
           ]
             .filter(Boolean)
             .join('・')}
@@ -101,7 +131,12 @@ function Submission({ record: r }: { record: FilingRecord }) {
         <AttachmentList items={r.attachments} readOnly={false} what="控え" />
         <EvidenceDrop label="受信通知などの控えを足す" busy={busy} onFiles={upload} />
       </div>
-      <button type="button" className="btn btn-icon btn-sm btn-ghost" aria-label="この記録を削除" onClick={() => void remove()}>
+      <button
+        type="button"
+        className="btn btn-icon btn-sm btn-ghost"
+        aria-label="この記録を削除"
+        onClick={() => void remove()}
+      >
         <Icon name="trash" size={14} />
       </button>
     </li>
@@ -109,12 +144,25 @@ function Submission({ record: r }: { record: FilingRecord }) {
 }
 
 /** 控えに残す書類。所得税の申告には、決算書も付ける。 */
-const COPIES: Record<FilingTaxKind, PaperKey[]> = { income_tax: ['incomeTax', 'statement'], consumption: ['consumption'] }
+const COPIES: Record<FilingTaxKind, PaperKey[]> = {
+  income_tax: ['incomeTax', 'statement'],
+  consumption: ['consumption'],
+}
 
-function RecordDialog({ records, consumption, onClose }: { records: FilingRecord[]; consumption: boolean; onClose: () => void }) {
+function RecordDialog({
+  records,
+  consumption,
+  onClose,
+}: {
+  records: FilingRecord[]
+  consumption: boolean
+  onClose: () => void
+}) {
   const { year } = useWorkspace()
   const kinds: FilingTaxKind[] = consumption ? ['income_tax', 'consumption'] : ['income_tax']
-  const [tax, setTax] = useState<FilingTaxKind>(kinds.find((k) => !records.some((r) => r.taxKind === k)) ?? 'income_tax')
+  const [tax, setTax] = useState<FilingTaxKind>(
+    kinds.find((k) => !records.some((r) => r.taxKind === k)) ?? 'income_tax',
+  )
   const [method, setMethod] = useState<FilingMethod>('corner_etax')
   const [date, setDate] = useState(todayIso())
   const [receipt, setReceipt] = useState('')
@@ -129,8 +177,18 @@ function RecordDialog({ records, consumption, onClose }: { records: FilingRecord
     setBusy(true)
     const ok = await attempt(async () => {
       // 控えを作れない（様式の無い年分など）なら、記録も残さずに理由を出す。
-      const copies = keepCopies ? await Promise.all(COPIES[tax].map((k) => api.file(PAPERS[k].path, paperFilename(k, year.year)))) : []
-      const record = await api.createFilingRecord({ taxKind: tax, method, submittedOn: date, receiptNumber: receipt.trim() || null, memo: memo.trim() || null })
+      const copies = keepCopies
+        ? await Promise.all(
+            COPIES[tax].map((k) => api.file(PAPERS[k].path, paperFilename(k, year.year))),
+          )
+        : []
+      const record = await api.createFilingRecord({
+        taxKind: tax,
+        method,
+        submittedOn: date,
+        receiptNumber: receipt.trim() || null,
+        memo: memo.trim() || null,
+      })
       for (const f of copies) await api.uploadFilingAttachment(record.id, f)
     }, '提出を記録しました')
     setBusy(false)
@@ -185,19 +243,40 @@ function RecordDialog({ records, consumption, onClose }: { records: FilingRecord
           </select>
         </Field>
         <Field label="受付番号" hint="e-Tax の受信通知に載っています">
-          <input data-autofocus value={receipt} inputMode="numeric" onChange={(e) => setReceipt(e.target.value)} />
+          <input
+            data-autofocus
+            value={receipt}
+            inputMode="numeric"
+            onChange={(e) => setReceipt(e.target.value)}
+          />
         </Field>
         <Field label="メモ" style={{ gridColumn: '1 / -1' }}>
-          <input value={memo} placeholder={again ? '例 経費の漏れを直して出し直し' : undefined} onChange={(e) => setMemo(e.target.value)} />
+          <input
+            value={memo}
+            placeholder={again ? '例 経費の漏れを直して出し直し' : undefined}
+            onChange={(e) => setMemo(e.target.value)}
+          />
         </Field>
         <label className="check option-check wide">
-          <input type="checkbox" checked={keepCopies} onChange={(e) => setKeepCopies(e.target.checked)} />
+          <input
+            type="checkbox"
+            checked={keepCopies}
+            onChange={(e) => setKeepCopies(e.target.checked)}
+          />
           <span>
             いまの申告書の PDF を控えに残す
-            <span className="muted small">{COPIES[tax].map((k) => PAPERS[k].name).join('・')}。後から帳簿を直しても、控えは変わりません</span>
+            <span className="muted small">
+              {COPIES[tax].map((k) => PAPERS[k].name).join('・')}
+              。後から帳簿を直しても、控えは変わりません
+            </span>
           </span>
         </label>
-        {again && <p className="note wide">{FILING_TAX_KIND_LABELS[tax]}はすでに記録があります。訂正や修正で出し直したものとして、別の記録にします。</p>}
+        {again && (
+          <p className="note wide">
+            {FILING_TAX_KIND_LABELS[tax]}
+            はすでに記録があります。訂正や修正で出し直したものとして、別の記録にします。
+          </p>
+        )}
       </form>
     </Dialog>
   )

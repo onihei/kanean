@@ -44,7 +44,10 @@ export function ledgerMonths(ledger: GeneralLedger | SubLedger): LedgerMonth[] {
 }
 
 /** 元帳のうち、見ている期間（month が null なら1年）の動きと、前後の残高。 */
-export function ledgerPeriod(ledger: GeneralLedger | SubLedger, month: string | null): { months: LedgerMonth[]; opening: number; closing: number } {
+export function ledgerPeriod(
+  ledger: GeneralLedger | SubLedger,
+  month: string | null,
+): { months: LedgerMonth[]; opening: number; closing: number } {
   const all = ledgerMonths(ledger)
   const months = month ? all.filter((m) => m.month === month) : all
   const before = month ? all.filter((m) => m.month < month).at(-1) : undefined

@@ -17,7 +17,14 @@ beforeEach(() => {
 })
 afterEach(() => fs.rmSync(tmp, { recursive: true, force: true }))
 
-function pay(db: DataDb, fyId: number, entryDate: string, description: string, amount: number, status: 'confirmed' | 'draft' = 'confirmed') {
+function pay(
+  db: DataDb,
+  fyId: number,
+  entryDate: string,
+  description: string,
+  amount: number,
+  status: 'confirmed' | 'draft' = 'confirmed',
+) {
   createManualEntry(db, {
     fiscalYearId: fyId,
     entryDate,
@@ -51,7 +58,11 @@ describe('personalPayments', () => {
   it('確定した事業主貸の支払いを、名前ごとに回数と合計でまとめる', () => {
     const db = new DbRouter().bookDb('u_personal_payments')
     seedDataPlane(db)
-    const fyId = db.insert(fiscalYears).values({ startDate: '2026-01-01', endDate: '2026-12-31', status: 'open', createdAt: 'x' }).returning().all()[0].id
+    const fyId = db
+      .insert(fiscalYears)
+      .values({ startDate: '2026-01-01', endDate: '2026-12-31', status: 'open', createdAt: 'x' })
+      .returning()
+      .all()[0].id
     pay(db, fyId, '2026-04-30', '国民年金保険料', 17_920)
     pay(db, fyId, '2026-05-31', '国民年金保険料', 17_920)
     pay(db, fyId, '2026-06-30', '国民健康保険料', 43_800)

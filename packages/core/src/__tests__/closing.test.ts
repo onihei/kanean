@@ -1,6 +1,12 @@
 import { describe, it, expect } from 'vitest'
 import { yen } from '@kanean/shared'
-import { ownerCapitalRollforward, blueSpecialDeduction, familyWorkerDeduction, toOpeningSide, rolloverOpeningBalances } from '../closing.js'
+import {
+  ownerCapitalRollforward,
+  blueSpecialDeduction,
+  familyWorkerDeduction,
+  toOpeningSide,
+  rolloverOpeningBalances,
+} from '../closing.js'
 
 describe('ownerCapitalRollforward — 期末元入金振替（accounting-spec §1.3）', () => {
   it('翌期首元入金 = 前期末元入金 + 当期所得 + 事業主借 − 事業主貸', () => {
@@ -59,7 +65,14 @@ describe('ownerCapitalRollforward — 期末元入金振替（accounting-spec §
 })
 
 describe('blueSpecialDeduction — 青色申告特別控除㊹・所得金額㊺', () => {
-  const base = { incomeBeforeDeduction: yen(3_000_000), filingType: 'blue', bookkeeping: 'double_entry', year: 2026, eTax: true, qualifiedBooks: false } as const
+  const base = {
+    incomeBeforeDeduction: yen(3_000_000),
+    filingType: 'blue',
+    bookkeeping: 'double_entry',
+    year: 2026,
+    eTax: true,
+    qualifiedBooks: false,
+  } as const
 
   it('令和8年分まで: 青色・複式・e-Tax または優良な電子帳簿 → 65万円', () => {
     expect(blueSpecialDeduction({ ...base, eTax: false, qualifiedBooks: true }).limit).toBe(650_000)
@@ -71,8 +84,11 @@ describe('blueSpecialDeduction — 青色申告特別控除㊹・所得金額㊺
   })
 
   it('紙で出したときの限度額: 優良な電子帳簿なら令和8年分までは変わらず、令和9年分からは10万円', () => {
-    const paper = (year: number, qualifiedBooks: boolean) => blueSpecialDeduction({ ...base, year, qualifiedBooks }).paperLimit
-    expect([paper(2026, false), paper(2026, true), paper(2027, true)]).toEqual([550_000, 650_000, 100_000])
+    const paper = (year: number, qualifiedBooks: boolean) =>
+      blueSpecialDeduction({ ...base, year, qualifiedBooks }).paperLimit
+    expect([paper(2026, false), paper(2026, true), paper(2027, true)]).toEqual([
+      550_000, 650_000, 100_000,
+    ])
   })
 
   it('令和8年分まで: 電子要件なし → 55万円（e-Tax で65万円になると案内）', () => {
@@ -123,7 +139,8 @@ describe('blueSpecialDeduction — 青色申告特別控除㊹・所得金額㊺
 })
 
 describe('familyWorkerDeduction — 白色申告の事業専従者控除', () => {
-  const of = (income: number, spouse: boolean, others = 0) => familyWorkerDeduction(yen(income), { spouse, others })
+  const of = (income: number, spouse: boolean, others = 0) =>
+    familyWorkerDeduction(yen(income), { spouse, others })
 
   it('配偶者は86万円、そのほかの家族は1人50万円まで', () => {
     expect(of(5_000_000, true)).toBe(860_000)
@@ -178,7 +195,11 @@ describe('rolloverOpeningBalances — 翌期 opening_balances 候補生成', () 
   })
 
   it('nextMotoire が負なら元入金は借方側で1行', () => {
-    const out = rolloverOpeningBalances({ assetLiabilityRows: [], motoireAccountId: 9, nextMotoire: yen(-100_000) })
+    const out = rolloverOpeningBalances({
+      assetLiabilityRows: [],
+      motoireAccountId: 9,
+      nextMotoire: yen(-100_000),
+    })
     expect(out).toEqual([{ accountId: 9, subAccountId: null, side: 'debit', amount: 100_000 }])
   })
 

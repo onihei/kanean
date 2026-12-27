@@ -19,7 +19,8 @@ function canvas(width = 1000, height = 1000) {
   const page = {
     getWidth: () => width,
     getHeight: () => height,
-    drawText: (text: string, o: { x: number; y: number; size: number }) => drawn.push({ text, x: o.x, y: o.y, size: o.size }),
+    drawText: (text: string, o: { x: number; y: number; size: number }) =>
+      drawn.push({ text, x: o.x, y: o.y, size: o.size }),
   } as unknown as PDFPage
   const font = { widthOfTextAtSize: widthOf } as unknown as PDFFont
   return { form: new FormPage(page, font, width), drawn, widthOf, height }
@@ -82,7 +83,9 @@ describe('FormPage', () => {
 
   it('印字済みの0と食い違う金額は書かずに止める', () => {
     const { form } = canvas()
-    expect(() => form.digits(box, 581_000, { pitch: 10, inset: 5 }, 4)).toThrow('10000円単位の欄に記入できません')
+    expect(() => form.digits(box, 581_000, { pitch: 10, inset: 5 }, 4)).toThrow(
+      '10000円単位の欄に記入できません',
+    )
   })
 })
 
@@ -94,7 +97,9 @@ function rectsOf(node: unknown, path = ''): [string, FormRect][] {
   if (!('cols' in node) || !('rows' in node)) return own
   const { cols, rows } = node as { cols: Record<string, [number, number]>; rows: number[] }
   const cells = Object.entries(cols).flatMap(([name, [x0, x1]]) =>
-    rows.slice(1).map((y1, i): [string, FormRect] => [`${path}.${name}[${i}]`, { x0, x1, y0: rows[i], y1 }]),
+    rows
+      .slice(1)
+      .map((y1, i): [string, FormRect] => [`${path}.${name}[${i}]`, { x0, x1, y0: rows[i], y1 }]),
   )
   return [...own, ...cells]
 }
@@ -109,17 +114,24 @@ describe('様式の欄の位置', () => {
     const rects = rectsOf(layout)
     expect(rects.length).toBeGreaterThan(60)
     const broken = rects.filter(
-      ([, r]) => !(r.x0 >= 0 && r.x0 < r.x1 && r.x1 <= width && r.y0 >= 0 && r.y0 < r.y1 && r.y1 <= height),
+      ([, r]) =>
+        !(r.x0 >= 0 && r.x0 < r.x1 && r.x1 <= width && r.y0 >= 0 && r.y0 < r.y1 && r.y1 <= height),
     )
     expect(broken).toEqual([])
   })
 
   it('年分に対応する様式だけを返す', () => {
     expect([2024, 2025, 2026, 2027].map((y) => kakuteiLayout(y)?.template)).toEqual([
-      undefined, 'kakutei_r07.pdf', 'kakutei_r08.pdf', 'kakutei_r08.pdf',
+      undefined,
+      'kakutei_r07.pdf',
+      'kakutei_r08.pdf',
+      'kakutei_r08.pdf',
     ])
     expect([2022, 2023, 2025, 2026].map((y) => aoiroLayout(y)?.template)).toEqual([
-      undefined, 'aoiro_r05.pdf', 'aoiro_r05.pdf', 'aoiro_r08.pdf',
+      undefined,
+      'aoiro_r05.pdf',
+      'aoiro_r05.pdf',
+      'aoiro_r08.pdf',
     ])
   })
 })

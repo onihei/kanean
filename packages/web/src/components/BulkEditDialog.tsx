@@ -4,7 +4,13 @@ import { api, type EntryView } from '../api.js'
 import { yen } from '../lib/format.js'
 import { usedAccounts } from '../lib/journal.js'
 import { shortTaxLabel } from '../lib/labels.js'
-import { defaultTaxCategory, parseAccountKey, useAccountOptions, useCounterpartyOptions, useMasters } from '../lib/masters.js'
+import {
+  defaultTaxCategory,
+  parseAccountKey,
+  useAccountOptions,
+  useCounterpartyOptions,
+  useMasters,
+} from '../lib/masters.js'
 import { useWorkspace } from '../lib/workspace.js'
 import { Combo } from '../ui/inputs.js'
 import { Field } from '../ui/layout.js'
@@ -24,30 +30,52 @@ interface Props {
 
 /** 選んだ仕訳を、まとめて直す。 */
 export const BulkEditDialog = ({ kind, ...props }: Props & { kind: BulkEditKind }) =>
-  kind === 'account' ? <ChangeAccount {...props} /> : kind === 'counterparty' ? <SetCounterparty {...props} /> : <SetDepartment {...props} />
+  kind === 'account' ? (
+    <ChangeAccount {...props} />
+  ) : kind === 'counterparty' ? (
+    <SetCounterparty {...props} />
+  ) : (
+    <SetDepartment {...props} />
+  )
 
 function ChangeAccount({ entries, filteredBy, onDone, onClose }: Props) {
   const { year } = useWorkspace()
   const masters = useMasters()
   const options = useAccountOptions()
   const used = usedAccounts(entries)
-  const isResult = (key: string) => masters.accounts.find((a) => a.id === parseAccountKey(key).accountId)?.reportType === 'PL'
+  const isResult = (key: string) =>
+    masters.accounts.find((a) => a.id === parseAccountKey(key).accountId)?.reportType === 'PL'
   const [chosen, setChosen] = useState<string | null>(null)
   // 絞り込んでいる科目か、経費・売上の科目を変えることがほとんど。
-  const usual = used.find((a) => a.key === filteredBy) ?? used.find((a) => filteredBy && a.key.startsWith(`${filteredBy}/`)) ?? used.find((a) => isResult(a.key)) ?? used[0]
+  const usual =
+    used.find((a) => a.key === filteredBy) ??
+    used.find((a) => filteredBy && a.key.startsWith(`${filteredBy}/`)) ??
+    used.find((a) => isResult(a.key)) ??
+    used[0]
   const from = chosen ?? usual.key
   const [to, setTo] = useState<string | null>(null)
   const [note, setNote] = useState('')
   const source = used.find((a) => a.key === from)!
-  const taxLabel = (key: string) => masters.taxCategories.find((t) => t.id === defaultTaxCategory(masters, parseAccountKey(key), year.endDate))?.label ?? '対象外'
+  const taxLabel = (key: string) =>
+    masters.taxCategories.find(
+      (t) => t.id === defaultTaxCategory(masters, parseAccountKey(key), year.endDate),
+    )?.label ?? '対象外'
   const tax = to && taxLabel(to)
-  const problems = useProblems({ to: to === null ? '新しい科目を選んでください' : to === from && 'いまと同じ科目です' })
+  const problems = useProblems({
+    to: to === null ? '新しい科目を選んでください' : to === from && 'いまと同じ科目です',
+  })
   return (
     <Frame
       problems={problems}
       title={`${entries.length}件の仕訳の科目を変える`}
       okLabel={`${source.count}件の科目を変える`}
-      send={() => api.bulkEdit({ ids: entries.map((e) => e.id), account: { from: parseAccountKey(from), to: parseAccountKey(to!) }, note: note.trim() || null })}
+      send={() =>
+        api.bulkEdit({
+          ids: entries.map((e) => e.id),
+          account: { from: parseAccountKey(from), to: parseAccountKey(to!) },
+          note: note.trim() || null,
+        })
+      }
       onDone={onDone}
       onClose={onClose}
     >
@@ -60,8 +88,22 @@ function ChangeAccount({ entries, filteredBy, onDone, onClose }: Props) {
           ))}
         </select>
       </Field>
-      <Field label="新しい科目" error={problems.of('to')} hint={tax && tax !== taxLabel(from) ? `自分で選んだもののほかは、税区分も「${shortTaxLabel(tax)}」に変わります` : undefined}>
-        <Combo data-autofocus placeholder="科目を選ぶ" value={to} options={options.filter((o) => o.key !== from)} onChange={setTo} />
+      <Field
+        label="新しい科目"
+        error={problems.of('to')}
+        hint={
+          tax && tax !== taxLabel(from)
+            ? `自分で選んだもののほかは、税区分も「${shortTaxLabel(tax)}」に変わります`
+            : undefined
+        }
+      >
+        <Combo
+          data-autofocus
+          placeholder="科目を選ぶ"
+          value={to}
+          options={options.filter((o) => o.key !== from)}
+          onChange={setTo}
+        />
       </Field>
       <Reason value={note} onChange={setNote} />
     </Frame>
@@ -81,23 +123,42 @@ function SetCounterparty({ entries, onDone, onClose }: Props) {
         problems={problems}
         title={`${entries.length}件の仕訳に取引先を付ける`}
         okLabel={to === 'none' ? '取引先を外す' : `${entries.length}件に付ける`}
-        send={() => api.bulkEdit({ ids: entries.map((e) => e.id), counterpartyId: id, note: note.trim() || null })}
+        send={() =>
+          api.bulkEdit({
+            ids: entries.map((e) => e.id),
+            counterpartyId: id,
+            note: note.trim() || null,
+          })
+        }
         onDone={onDone}
         onClose={onClose}
       >
-        <Field label="取引先" error={problems.of('to')} hint={to === null ? undefined : replaced(entries, 'counterparty', id)}>
+        <Field
+          label="取引先"
+          error={problems.of('to')}
+          hint={to === null ? undefined : replaced(entries, 'counterparty', id)}
+        >
           <Combo
             data-autofocus
             placeholder="取引先を選ぶ"
             value={to}
-            options={[...options, { key: 'none', label: '（取引先を外す）', search: '外す はずす hazusu なし' }]}
+            options={[
+              ...options,
+              { key: 'none', label: '（取引先を外す）', search: '外す はずす hazusu なし' },
+            ]}
             create={{ label: '取引先に追加', onSelect: setAdding }}
             onChange={setTo}
           />
         </Field>
         <Reason value={note} onChange={setNote} />
       </Frame>
-      {adding !== null && <CounterpartyDialog name={adding} onSaved={(saved) => setTo(String(saved))} onClose={() => setAdding(null)} />}
+      {adding !== null && (
+        <CounterpartyDialog
+          name={adding}
+          onSaved={(saved) => setTo(String(saved))}
+          onClose={() => setAdding(null)}
+        />
+      )}
     </>
   )
 }
@@ -113,11 +174,17 @@ function SetDepartment({ entries, onDone, onClose }: Props) {
       problems={problems}
       title={`${entries.length}件の仕訳に部門を付ける`}
       okLabel={to === 'none' ? '部門を外す' : `${entries.length}件に付ける`}
-      send={() => api.bulkEdit({ ids: entries.map((e) => e.id), departmentId: id, note: note.trim() || null })}
+      send={() =>
+        api.bulkEdit({ ids: entries.map((e) => e.id), departmentId: id, note: note.trim() || null })
+      }
       onDone={onDone}
       onClose={onClose}
     >
-      <Field label="部門" error={problems.of('to')} hint={to === '' ? undefined : replaced(entries, 'department', id)}>
+      <Field
+        label="部門"
+        error={problems.of('to')}
+        hint={to === '' ? undefined : replaced(entries, 'department', id)}
+      >
         <select data-autofocus value={to} onChange={(e) => setTo(e.target.value)}>
           <option value="">部門を選ぶ</option>
           {departments.map((d) => (
@@ -134,9 +201,17 @@ function SetDepartment({ entries, onDone, onClose }: Props) {
 }
 
 /** もう別のもの（id 以外）が付いている仕訳があれば、それが変わることを断る。 */
-function replaced(entries: readonly EntryView[], what: 'counterparty' | 'department', id: number | null): string | undefined {
+function replaced(
+  entries: readonly EntryView[],
+  what: 'counterparty' | 'department',
+  id: number | null,
+): string | undefined {
   const others = entries
-    .map((e) => e.lines.filter((l) => l[`${what}Id`] !== null && l[`${what}Id`] !== id).map((l) => l[`${what}Name`]))
+    .map((e) =>
+      e.lines
+        .filter((l) => l[`${what}Id`] !== null && l[`${what}Id`] !== id)
+        .map((l) => l[`${what}Name`]),
+    )
     .filter((names) => names.length > 0)
   if (others.length === 0) return undefined
   const names = [...new Set(others.flat())]
@@ -145,7 +220,11 @@ function replaced(entries: readonly EntryView[], what: 'counterparty' | 'departm
 
 const Reason = ({ value, onChange }: { value: string; onChange: (note: string) => void }) => (
   <Field label="直した理由（変更の履歴に残ります）">
-    <input value={value} placeholder="なくてもかまいません" onChange={(e) => onChange(e.target.value)} />
+    <input
+      value={value}
+      placeholder="なくてもかまいません"
+      onChange={(e) => onChange(e.target.value)}
+    />
   </Field>
 )
 

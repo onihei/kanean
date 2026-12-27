@@ -1,7 +1,9 @@
 import { useEffect } from 'react'
 
-const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled, [type="hidden"], [tabindex="-1"]), select:not(:disabled), textarea:not(:disabled)'
-const firstIn = (el: Element | null | undefined): HTMLElement | null => (el?.matches(FOCUSABLE) ? (el as HTMLElement) : (el?.querySelector<HTMLElement>(FOCUSABLE) ?? null))
+const FOCUSABLE =
+  'a[href], button:not(:disabled), input:not(:disabled, [type="hidden"], [tabindex="-1"]), select:not(:disabled), textarea:not(:disabled)'
+const firstIn = (el: Element | null | undefined): HTMLElement | null =>
+  el?.matches(FOCUSABLE) ? (el as HTMLElement) : (el?.querySelector<HTMLElement>(FOCUSABLE) ?? null)
 
 /** 焦点があった場所。その要素が消えても、代わりを探せるように覚えておく。 */
 interface Place {
@@ -14,10 +16,22 @@ interface Place {
 
 function placeOf(element: Element): Place {
   const levels: Place['levels'] = []
-  for (let node = element; node.parentElement && node !== document.body; node = node.parentElement) {
-    levels.push({ node, parent: node.parentElement, index: [...node.parentElement.children].indexOf(node) })
+  for (
+    let node = element;
+    node.parentElement && node !== document.body;
+    node = node.parentElement
+  ) {
+    levels.push({
+      node,
+      parent: node.parentElement,
+      index: [...node.parentElement.children].indexOf(node),
+    })
   }
-  return { element, levels, cell: [...(element.closest('tr')?.children ?? [])].findIndex((c) => c.contains(element)) }
+  return {
+    element,
+    levels,
+    cell: [...(element.closest('tr')?.children ?? [])].findIndex((c) => c.contains(element)),
+  }
 }
 
 /** 消えた要素の代わり。行が消えたなら同じ位置に来た行（無ければ最後の行）の同じ列、行が残っていればその中、どちらでもなければ窓か画面の見出し。 */
@@ -49,7 +63,12 @@ export function useFocusKeeper(): void {
     // 人が自分で外したとき（何も無いところを押したなど）は、要素が残っている。そのあとで消えても、焦点を奪わない。
     const forget = ({ target }: FocusEvent) =>
       setTimeout(() => {
-        if (last?.element === target && last?.element.isConnected && document.activeElement !== last.element) last = null
+        if (
+          last?.element === target &&
+          last?.element.isConnected &&
+          document.activeElement !== last.element
+        )
+          last = null
       })
     const observer = new MutationObserver(() => {
       if (!last || last.element.isConnected || document.activeElement !== document.body) return

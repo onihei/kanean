@@ -127,7 +127,11 @@ describe('現金レシートの draft 投入', () => {
     if (first.outcome !== 'registered') throw new Error('registered を期待')
 
     // 日付も金額も変えて送り直しても、画像が同じなら増えない。
-    const second = receiptImport(router, BOOK, args({ transactionDate: '2026-06-01', totalAmount: 9999 }))
+    const second = receiptImport(
+      router,
+      BOOK,
+      args({ transactionDate: '2026-06-01', totalAmount: 9999 }),
+    )
     expect(second.outcome).toBe('skipped')
     if (second.outcome !== 'skipped') return
     expect(second.reason).toBe('duplicate')
@@ -148,7 +152,12 @@ describe('現金レシートの draft 投入', () => {
     restoreRawTransaction(db, id)
     const again = db.select().from(journalEntries).all()
     expect(again).toMatchObject([{ status: 'draft', entryDate: args().transactionDate }])
-    const lines = db.select().from(journalLines).where(eq(journalLines.entryId, again[0].id)).orderBy(journalLines.lineNo).all()
+    const lines = db
+      .select()
+      .from(journalLines)
+      .where(eq(journalLines.entryId, again[0].id))
+      .orderBy(journalLines.lineNo)
+      .all()
     expect(lines.map((l) => [l.side, l.accountId, l.amount])).toEqual([
       ['credit', accId(db, '現金'), 1200],
       ['debit', accId(db, '消耗品費'), 1200],
@@ -161,19 +170,37 @@ describe('現金レシートの draft 投入', () => {
     const first = receiptImport(router, BOOK, args())
     if (first.outcome !== 'registered') throw new Error('registered を期待')
     deleteEntry(db, first.entryId)
-    const second = receiptImport(router, BOOK, args({ totalAmount: 1980, proposedAccount: '会議費' }))
-    expect(second).toMatchObject({ outcome: 'registered', attachmentId: first.attachmentId, totalAmount: 1980 })
-    expect(db.select().from(rawTransactions).all()).toMatchObject([{ status: 'journalized', amount: 1980 }])
+    const second = receiptImport(
+      router,
+      BOOK,
+      args({ totalAmount: 1980, proposedAccount: '会議費' }),
+    )
+    expect(second).toMatchObject({
+      outcome: 'registered',
+      attachmentId: first.attachmentId,
+      totalAmount: 1980,
+    })
+    expect(db.select().from(rawTransactions).all()).toMatchObject([
+      { status: 'journalized', amount: 1980 },
+    ])
     expect(db.select().from(attachments).all()).toHaveLength(1)
 
     ignoreRawTransaction(db, db.select().from(rawTransactions).all()[0].id)
-    expect(receiptImport(router, BOOK, args())).toMatchObject({ outcome: 'skipped', reason: 'duplicate', detail: expect.stringContaining('帳簿に載せない') })
+    expect(receiptImport(router, BOOK, args())).toMatchObject({
+      outcome: 'skipped',
+      reason: 'duplicate',
+      detail: expect.stringContaining('帳簿に載せない'),
+    })
     expect(db.select().from(journalEntries).all()).toEqual([])
   })
 
   it('日付か金額が欠けていれば起票せず不足項目を返す', () => {
     const { db, router } = setup()
-    const r = receiptImport(router, BOOK, args({ transactionDate: undefined, totalAmount: undefined }))
+    const r = receiptImport(
+      router,
+      BOOK,
+      args({ transactionDate: undefined, totalAmount: undefined }),
+    )
     expect(r.outcome).toBe('skipped')
     if (r.outcome !== 'skipped') return
     expect(r.reason).toBe('unreadable')
@@ -248,7 +275,10 @@ describe('撮影時の文脈', () => {
 
 describe('カード払いの突合候補', () => {
   /** カード明細相当の draft 仕訳（借 費用 / 貸 未払金）を1件置く。 */
-  function seedCardEntry(db: DataDb, over: { date?: string; amount?: number; description?: string } = {}) {
+  function seedCardEntry(
+    db: DataDb,
+    over: { date?: string; amount?: number; description?: string } = {},
+  ) {
     const amount = over.amount ?? 4980
     const expense = accId(db, '消耗品費')
     const payable = accId(db, '未払金')

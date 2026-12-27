@@ -5,12 +5,14 @@ const hits = (query: string, ...parts: string[]) => matcher(query)(searchTarget(
 
 describe('科目などの候補検索', () => {
   it('漢字・かな・カナ・ローマ字のどれでも当たる', () => {
-    for (const q of ['旅費', 'りょひ', 'リョヒ', 'ryohi', 'RYOHI', 'ｒｙｏｈｉ', 'ﾘｮﾋ']) expect(hits(q, '旅費交通費', 'りょひこうつうひ'), q).toBe(true)
+    for (const q of ['旅費', 'りょひ', 'リョヒ', 'ryohi', 'RYOHI', 'ｒｙｏｈｉ', 'ﾘｮﾋ'])
+      expect(hits(q, '旅費交通費', 'りょひこうつうひ'), q).toBe(true)
     expect(hits('shoumou', '旅費交通費', 'りょひこうつうひ')).toBe(false)
   })
 
   it('長音のゆれを同じに見る', () => {
-    for (const q of ['koutsuu', 'kotsu', 'こうつう']) expect(hits(q, '旅費交通費', 'りょひこうつうひ'), q).toBe(true)
+    for (const q of ['koutsuu', 'kotsu', 'こうつう'])
+      expect(hits(q, '旅費交通費', 'りょひこうつうひ'), q).toBe(true)
   })
 
   it('空白で区切った語はすべて含むものだけ', () => {
@@ -19,7 +21,8 @@ describe('科目などの候補検索', () => {
   })
 
   it('打ちかけの子音は、その先に来るかなで絞り込む', () => {
-    for (const q of ['s', 'sh', 'sho', 'shoum', 'shoumouh']) expect(hits(q, '消耗品費', 'しょうもうひんひ'), q).toBe(true)
+    for (const q of ['s', 'sh', 'sho', 'shoum', 'shoumouh'])
+      expect(hits(q, '消耗品費', 'しょうもうひんひ'), q).toBe(true)
     expect(hits('shoumouk', '消耗品費', 'しょうもうひんひ')).toBe(false)
     expect(hits('gen', '現金', 'げんきん')).toBe(true)
     expect(hits('jen', '現金', 'げんきん')).toBe(false)
@@ -27,10 +30,18 @@ describe('科目などの候補検索', () => {
 
   it('ローマ字を読む', () => {
     const read = (text: string) => readRomaji(text)?.kana
-    expect(['kkaigi', 'konna', 'hannbai', 'annai', "kin'yuu", 'matcha', 'chekku'].map(read)).toEqual(['っかいぎ', 'こんな', 'はんばい', 'あんない', 'きんゆう', 'まっちゃ', 'ちぇっく'])
+    expect(
+      ['kkaigi', 'konna', 'hannbai', 'annai', "kin'yuu", 'matcha', 'chekku'].map(read),
+    ).toEqual(['っかいぎ', 'こんな', 'はんばい', 'あんない', 'きんゆう', 'まっちゃ', 'ちぇっく'])
     expect(readRomaji('kinsh')).toEqual({ kana: 'きん', next: 'し' })
     expect(readRomaji('kin')?.next).toContain('ん')
-    expect(['ufj', 'jcb', 'smbc', 'paypay', 'constructor'].map(readRomaji)).toEqual([null, null, null, null, null])
+    expect(['ufj', 'jcb', 'smbc', 'paypay', 'constructor'].map(readRomaji)).toEqual([
+      null,
+      null,
+      null,
+      null,
+      null,
+    ])
   })
 
   it('ローマ字で読めないつづりは、名前の中のつづりとして探す', () => {
@@ -41,7 +52,8 @@ describe('科目などの候補検索', () => {
   })
 
   it('濁点のゆれでも見つかる', () => {
-    for (const q of ['みはらい', 'miharai', 'ミバライ']) expect(hits(q, '未払金', 'みばらいきん'), q).toBe(true)
+    for (const q of ['みはらい', 'miharai', 'ミバライ'])
+      expect(hits(q, '未払金', 'みばらいきん'), q).toBe(true)
     expect(ranker('みはらい')(searchTarget('未払金', 'みばらいきん'))).toBeNull()
     expect(ranker('みはらい', true)(searchTarget('未払金', 'みばらいきん'))).toBe(0)
   })

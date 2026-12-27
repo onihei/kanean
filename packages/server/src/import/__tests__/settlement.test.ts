@@ -5,7 +5,15 @@ import path from 'node:path'
 import { eq } from 'drizzle-orm'
 import { DbRouter, type DataDb } from '../../db/router.js'
 import { seedDataPlane } from '../../db/data/seed.js'
-import { fiscalYears, accounts, subAccounts, journalEntries, journalLines, mappingHistory, rawTransactions } from '../../db/data/schema.js'
+import {
+  fiscalYears,
+  accounts,
+  subAccounts,
+  journalEntries,
+  journalLines,
+  mappingHistory,
+  rawTransactions,
+} from '../../db/data/schema.js'
 import { importRows } from '../importer.js'
 import { parseBankShinsei, parseBankUfj } from '../parsers/banks.js'
 import { journalizeBatch } from '../../journal/journalize.js'
@@ -22,27 +30,71 @@ import {
 } from '../settlement.js'
 
 describe('matchTransferCandidates（純関数）', () => {
-  const row = (id: number, accountRef: string, amount: number, direction: 'in' | 'out', txnDate: string, description?: string): TransferMatchRow => ({ id, accountRef, amount, direction, txnDate, description })
+  const row = (
+    id: number,
+    accountRef: string,
+    amount: number,
+    direction: 'in' | 'out',
+    txnDate: string,
+    description?: string,
+  ): TransferMatchRow => ({ id, accountRef, amount, direction, txnDate, description })
 
   it('同額・逆方向・別口座・日付近接 → 振替候補（摘要に振替系語が無ければ weak）', () => {
-    const c = matchTransferCandidates([row(1, 'a', 100, 'out', '2026-05-10'), row(2, 'b', 100, 'in', '2026-05-11')])
+    const c = matchTransferCandidates([
+      row(1, 'a', 100, 'out', '2026-05-10'),
+      row(2, 'b', 100, 'in', '2026-05-11'),
+    ])
     expect(c).toEqual([{ outId: 1, inId: 2, amount: 100, dateDiffDays: 1, confidence: 'weak' }])
   })
 
   it('摘要に振替系の語（振替/振込/フリコミ等）があれば strong', () => {
-    expect(matchTransferCandidates([row(1, 'a', 100, 'out', '2026-05-10', '振替 B銀行'), row(2, 'b', 100, 'in', '2026-05-10')])[0].confidence).toBe('strong')
-    expect(matchTransferCandidates([row(1, 'a', 100, 'out', '2026-05-10'), row(2, 'b', 100, 'in', '2026-05-10', 'ﾌﾘｺﾐ')])[0].confidence).toBe('strong') // 半角カナも NFKC で一致
+    expect(
+      matchTransferCandidates([
+        row(1, 'a', 100, 'out', '2026-05-10', '振替 B銀行'),
+        row(2, 'b', 100, 'in', '2026-05-10'),
+      ])[0].confidence,
+    ).toBe('strong')
+    expect(
+      matchTransferCandidates([
+        row(1, 'a', 100, 'out', '2026-05-10'),
+        row(2, 'b', 100, 'in', '2026-05-10', 'ﾌﾘｺﾐ'),
+      ])[0].confidence,
+    ).toBe('strong') // 半角カナも NFKC で一致
   })
 
   it('同一口座・同方向・金額不一致・日付遠隔 は候補にしない', () => {
-    expect(matchTransferCandidates([row(1, 'a', 100, 'out', '2026-05-10'), row(2, 'a', 100, 'in', '2026-05-10')])).toEqual([]) // 同口座
-    expect(matchTransferCandidates([row(1, 'a', 100, 'out', '2026-05-10'), row(2, 'b', 100, 'out', '2026-05-10')])).toEqual([]) // 同方向
-    expect(matchTransferCandidates([row(1, 'a', 100, 'out', '2026-05-10'), row(2, 'b', 200, 'in', '2026-05-10')])).toEqual([]) // 金額不一致
-    expect(matchTransferCandidates([row(1, 'a', 100, 'out', '2026-05-10'), row(2, 'b', 100, 'in', '2026-05-20')])).toEqual([]) // 日付遠隔
+    expect(
+      matchTransferCandidates([
+        row(1, 'a', 100, 'out', '2026-05-10'),
+        row(2, 'a', 100, 'in', '2026-05-10'),
+      ]),
+    ).toEqual([]) // 同口座
+    expect(
+      matchTransferCandidates([
+        row(1, 'a', 100, 'out', '2026-05-10'),
+        row(2, 'b', 100, 'out', '2026-05-10'),
+      ]),
+    ).toEqual([]) // 同方向
+    expect(
+      matchTransferCandidates([
+        row(1, 'a', 100, 'out', '2026-05-10'),
+        row(2, 'b', 200, 'in', '2026-05-10'),
+      ]),
+    ).toEqual([]) // 金額不一致
+    expect(
+      matchTransferCandidates([
+        row(1, 'a', 100, 'out', '2026-05-10'),
+        row(2, 'b', 100, 'in', '2026-05-20'),
+      ]),
+    ).toEqual([]) // 日付遠隔
   })
 
   it('各明細は高々1ペア（貪欲）。出金2件・入金1件なら1ペアのみ', () => {
-    const c = matchTransferCandidates([row(1, 'a', 100, 'out', '2026-05-10'), row(3, 'a', 100, 'out', '2026-05-10'), row(2, 'b', 100, 'in', '2026-05-10')])
+    const c = matchTransferCandidates([
+      row(1, 'a', 100, 'out', '2026-05-10'),
+      row(3, 'a', 100, 'out', '2026-05-10'),
+      row(2, 'b', 100, 'in', '2026-05-10'),
+    ])
     expect(c).toHaveLength(1)
     expect(c[0].inId).toBe(2)
   })
@@ -64,26 +116,70 @@ function subId(db: DataDb, ref: string): number {
   return db.select().from(subAccounts).where(eq(subAccounts.linkedAccountRef, ref)).all()[0].id
 }
 function rawByAmount(db: DataDb, amount: number, direction: 'in' | 'out') {
-  return db.select().from(rawTransactions).where(eq(rawTransactions.amount, amount)).all().find((r) => r.direction === direction)!
+  return db
+    .select()
+    .from(rawTransactions)
+    .where(eq(rawTransactions.amount, amount))
+    .all()
+    .find((r) => r.direction === direction)!
 }
 
-const ufjCsv = ['"日付","摘要","摘要内容","支払い金額","預かり金額","差引残高"', '"2026/5/10","振替 シンセイ","","100,000","","900,000"'].join('\r\n')
-const shinseiCsv = ['"取引日","摘要","出金金額","入金金額","残高","メモ"', '"2026/05/11","振込 UFJ","","100000","1100000",""'].join('\r\n')
+const ufjCsv = [
+  '"日付","摘要","摘要内容","支払い金額","預かり金額","差引残高"',
+  '"2026/5/10","振替 シンセイ","","100,000","","900,000"',
+].join('\r\n')
+const shinseiCsv = [
+  '"取引日","摘要","出金金額","入金金額","残高","メモ"',
+  '"2026/05/11","振込 UFJ","","100000","1100000",""',
+].join('\r\n')
 
 /** seed＋年度＋2口座リンク＋両CSV取込＋仕訳化（各 raw が個別 draft を持つ状態）。 */
 function setup(): { db: DataDb; router: DbRouter } {
   const router = new DbRouter()
   const db = router.bookDb(USER)
   seedDataPlane(db)
-  db.insert(fiscalYears).values({ startDate: '2026-01-01', endDate: '2026-12-31', status: 'open', createdAt: '2026-01-01T00:00:00Z' }).run()
+  db.insert(fiscalYears)
+    .values({
+      startDate: '2026-01-01',
+      endDate: '2026-12-31',
+      status: 'open',
+      createdAt: '2026-01-01T00:00:00Z',
+    })
+    .run()
   const futsu = accId(db, '普通預金')
-  db.insert(subAccounts).values([
-    { accountId: futsu, name: 'UFJ普通', linkedAccountRef: 'ufj-1234', isActive: true, sortOrder: 0, createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z' },
-    { accountId: futsu, name: '新生普通', linkedAccountRef: 'shinsei-1', isActive: true, sortOrder: 1, createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z' },
-  ]).run()
-  const b1 = importRows(router, USER, { sourceType: 'bank_ufj', accountRef: 'ufj-1234', rows: parseBankUfj(ufjCsv).rows })
+  db.insert(subAccounts)
+    .values([
+      {
+        accountId: futsu,
+        name: 'UFJ普通',
+        linkedAccountRef: 'ufj-1234',
+        isActive: true,
+        sortOrder: 0,
+        createdAt: '2026-01-01T00:00:00Z',
+        updatedAt: '2026-01-01T00:00:00Z',
+      },
+      {
+        accountId: futsu,
+        name: '新生普通',
+        linkedAccountRef: 'shinsei-1',
+        isActive: true,
+        sortOrder: 1,
+        createdAt: '2026-01-01T00:00:00Z',
+        updatedAt: '2026-01-01T00:00:00Z',
+      },
+    ])
+    .run()
+  const b1 = importRows(router, USER, {
+    sourceType: 'bank_ufj',
+    accountRef: 'ufj-1234',
+    rows: parseBankUfj(ufjCsv).rows,
+  })
   journalizeBatch(db, b1.batchId)
-  const b2 = importRows(router, USER, { sourceType: 'bank_shinsei', accountRef: 'shinsei-1', rows: parseBankShinsei(shinseiCsv).rows })
+  const b2 = importRows(router, USER, {
+    sourceType: 'bank_shinsei',
+    accountRef: 'shinsei-1',
+    rows: parseBankShinsei(shinseiCsv).rows,
+  })
   journalizeBatch(db, b2.batchId)
   return { db, router }
 }
@@ -175,7 +271,10 @@ describe('口座間振替の名寄せ（settlement・Phase3）', () => {
     const { db } = setup()
     const out = rawByAmount(db, 100000, 'out')
     const inn = rawByAmount(db, 100000, 'in')
-    db.update(rawTransactions).set({ txnDate: '2026-06-30' }).where(eq(rawTransactions.id, inn.id)).run()
+    db.update(rawTransactions)
+      .set({ txnDate: '2026-06-30' })
+      .where(eq(rawTransactions.id, inn.id))
+      .run()
     expect(() => linkTransfer(db, out.id, inn.id)).toThrow(/離れすぎ/)
   })
 
@@ -199,7 +298,11 @@ describe('口座間振替の名寄せ（settlement・Phase3）', () => {
     const out = rawByAmount(db, 100000, 'out')
     const inn = rawByAmount(db, 100000, 'in')
     linkTransfer(db, out.id, inn.id)
-    const entryId = db.select().from(rawTransactions).where(eq(rawTransactions.id, out.id)).all()[0].journalEntryId!
+    const entryId = db
+      .select()
+      .from(rawTransactions)
+      .where(eq(rawTransactions.id, out.id))
+      .all()[0].journalEntryId!
     deleteEntry(db, entryId)
     const o = db.select().from(rawTransactions).where(eq(rawTransactions.id, out.id)).all()[0]
     const i = db.select().from(rawTransactions).where(eq(rawTransactions.id, inn.id)).all()[0]
@@ -213,7 +316,11 @@ describe('口座間振替の名寄せ（settlement・Phase3）', () => {
     const out = rawByAmount(db, 100000, 'out')
     const inn = rawByAmount(db, 100000, 'in')
     linkTransfer(db, out.id, inn.id)
-    const entryId = db.select().from(rawTransactions).where(eq(rawTransactions.id, out.id)).all()[0].journalEntryId!
+    const entryId = db
+      .select()
+      .from(rawTransactions)
+      .where(eq(rawTransactions.id, out.id))
+      .all()[0].journalEntryId!
     confirmEntry(db, entryId)
     expect(db.select().from(mappingHistory).all()).toHaveLength(0)
   })

@@ -7,7 +7,8 @@ export interface SharedExpense {
 }
 
 /** 家事分の重み（額 × 家事の千分率）。整数で掛けて桁落ちを避ける。 */
-export const householdWeight = ({ amount, businessRatio }: SharedExpense): number => amount * (1000 - Math.round(businessRatio * 10))
+export const householdWeight = ({ amount, businessRatio }: SharedExpense): number =>
+  amount * (1000 - Math.round(businessRatio * 10))
 
 /** 家事分の合計。円未満は最後に1度だけ切り捨てる。返金のほうが多ければ0。 */
 export function householdTotal(expenses: readonly SharedExpense[]): Yen {
@@ -25,10 +26,17 @@ export function allot(amount: Yen, weights: readonly number[]): Yen[] | null {
   const shares = weights.map((w, i) => {
     const product = BigInt(amount) * BigInt(w)
     const remainder = ((product % BigInt(total)) + BigInt(total)) % BigInt(total)
-    return { i, weight: w, remainder: Number(remainder), part: Number((product - remainder) / BigInt(total)) }
+    return {
+      i,
+      weight: w,
+      remainder: Number(remainder),
+      part: Number((product - remainder) / BigInt(total)),
+    }
   })
   const left = amount - shares.reduce((t, s) => t + s.part, 0)
-  const favoured = [...shares].sort((a, b) => b.remainder - a.remainder || b.weight - a.weight || a.i - b.i).slice(0, left)
+  const favoured = [...shares]
+    .sort((a, b) => b.remainder - a.remainder || b.weight - a.weight || a.i - b.i)
+    .slice(0, left)
   for (const s of favoured) s.part += 1
   return shares.map((s) => yen(s.part))
 }

@@ -46,7 +46,12 @@ export interface CarriedLossInput {
   blue: boolean
 }
 
-export function applyCarriedLosses({ year, totalIncome, losses, blue }: CarriedLossInput): CarriedLossResult {
+export function applyCarriedLosses({
+  year,
+  totalIncome,
+  losses,
+  blue,
+}: CarriedLossInput): CarriedLossResult {
   let income = Math.max(0, totalIncome)
   const years = Array.from({ length: LOSS_CARRY_YEARS }, (_, i): CarriedLossUse => {
     const from = year - LOSS_CARRY_YEARS + i
@@ -59,7 +64,10 @@ export function applyCarriedLosses({ year, totalIncome, losses, blue }: CarriedL
   return {
     years,
     used: yen(years.reduce((sum, y) => sum + y.used, 0)),
-    next: Object.fromEntries([...kept.map((y) => [y.year, y.left] as const), ...(blue && totalIncome < 0 ? [[year, -totalIncome] as const] : [])]),
+    next: Object.fromEntries([
+      ...kept.map((y) => [y.year, y.left] as const),
+      ...(blue && totalIncome < 0 ? [[year, -totalIncome] as const] : []),
+    ]),
     lossForm: totalIncome < 0 || years.some((y) => y.left > 0),
   }
 }

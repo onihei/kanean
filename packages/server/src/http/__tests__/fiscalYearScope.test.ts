@@ -38,11 +38,18 @@ async function setup() {
   const call = async (method: string, p: string, opts: { body?: unknown; year?: number } = {}) => {
     const res = await app.request(`/api${p}`, {
       method,
-      headers: { 'content-type': 'application/json', ...(opts.year ? { 'X-Fiscal-Year': String(opts.year) } : {}) },
+      headers: {
+        'content-type': 'application/json',
+        ...(opts.year ? { 'X-Fiscal-Year': String(opts.year) } : {}),
+      },
       body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
     })
     const type = res.headers.get('content-type') ?? ''
-    return { status: res.status, type, json: (type.includes('json') ? await res.json() : {}) as Json }
+    return {
+      status: res.status,
+      type,
+      json: (type.includes('json') ? await res.json() : {}) as Json,
+    }
   }
   const get = (p: string, year?: number) => call('GET', p, { year })
   const post = (p: string, body: unknown = {}, year?: number) => call('POST', p, { body, year })
@@ -99,8 +106,13 @@ describe('会計年度の選択', () => {
     await sale('2026-12-28', 100_000)
     const opening = (await get('/opening-balances', 2027)).json
     expect(opening.provisional).toBe(true)
-    expect(opening.balances.find((b: { accountId: number }) => b.accountId === id('普通預金'))).toMatchObject({ amount: 100_000 })
-    expect((await get('/reports/bs', 2027)).json.report).toMatchObject({ balanced: true, totalAssets: 100_000 })
+    expect(
+      opening.balances.find((b: { accountId: number }) => b.accountId === id('普通預金')),
+    ).toMatchObject({ amount: 100_000 })
+    expect((await get('/reports/bs', 2027)).json.report).toMatchObject({
+      balanced: true,
+      totalAssets: 100_000,
+    })
   })
 
   it('締めた年度は参照と帳票の出力ができ、更新は理由つきで断る', async () => {
@@ -140,7 +152,10 @@ describe('会計年度の選択', () => {
     const { get, post, sale } = await setup()
     await sale('2026-12-28', 100_000)
     await post('/fiscal-years/next')
-    const [a, b] = [await get('/reports/pl.csv?fiscalYear=2026'), await get('/reports/pl.csv?fiscalYear=2020')]
+    const [a, b] = [
+      await get('/reports/pl.csv?fiscalYear=2026'),
+      await get('/reports/pl.csv?fiscalYear=2020'),
+    ]
     expect(a.status).toBe(200)
     expect(b.status).toBe(400)
   })
@@ -159,7 +174,9 @@ describe('会計年度の選択', () => {
       })
     await draft('2027-01-05')
     await draft('2026-12-30')
-    const dates = ((await get('/drafts', 2027)).json.drafts as { entryDate: string }[]).map((d) => d.entryDate)
+    const dates = ((await get('/drafts', 2027)).json.drafts as { entryDate: string }[]).map(
+      (d) => d.entryDate,
+    )
     expect(dates.sort()).toEqual(['2026-12-30', '2027-01-05'])
   })
 })

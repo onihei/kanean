@@ -48,9 +48,12 @@ export async function embedJapaneseFont(doc: PDFDocument, fontFile: string): Pro
 const glyphs = new Map<string, Set<number>>()
 /** 書体に無くて、□ で出てしまう文字。 */
 export function missingGlyphs(text: string, fontFile = 'ipaexg.ttf'): string[] {
-  if (!glyphs.has(fontFile)) glyphs.set(fontFile, new Set(fontkit.create(fontBytes(fontFile)).characterSet))
+  if (!glyphs.has(fontFile))
+    glyphs.set(fontFile, new Set(fontkit.create(fontBytes(fontFile)).characterSet))
   const known = glyphs.get(fontFile)!
-  return [...new Set(text.replace(/[\p{Cc}\ufe0e\ufe0f\u200d]/gu, ''))].filter((ch) => !known.has(ch.codePointAt(0)!))
+  return [...new Set(text.replace(/[\p{Cc}\ufe0e\ufe0f\u200d]/gu, ''))].filter(
+    (ch) => !known.has(ch.codePointAt(0)!),
+  )
 }
 
 /** テンプレート PDF の1ページ。 */

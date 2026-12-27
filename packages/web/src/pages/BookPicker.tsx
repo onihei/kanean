@@ -32,7 +32,10 @@ export function BookPicker({
     })
 
   return (
-    <Welcome title="どの帳簿を開きますか？" lead="開いた帳簿だけが、このあとのすべての操作の対象になります。">
+    <Welcome
+      title="どの帳簿を開きますか？"
+      lead="開いた帳簿だけが、このあとのすべての操作の対象になります。"
+    >
       {books.map((b) => (
         <button key={b.id} type="button" className="choice" onClick={() => onSelect(b.id)}>
           <Icon name="journal" size={22} />
@@ -51,7 +54,12 @@ export function BookPicker({
           }}
         >
           <Field label="新しい帳簿の名前" style={{ flex: 1 }}>
-            <input autoFocus value={name} placeholder="例 青葉システムデザイン" onChange={(e) => setName(e.target.value)} />
+            <input
+              autoFocus
+              value={name}
+              placeholder="例 青葉システムデザイン"
+              onChange={(e) => setName(e.target.value)}
+            />
           </Field>
           <button type="submit" className="btn btn-primary" disabled={!name.trim()}>
             作成して開く
@@ -61,7 +69,12 @@ export function BookPicker({
           </button>
         </form>
       ) : (
-        <button type="button" className="btn" style={{ alignSelf: 'flex-start' }} onClick={() => setAdding(true)}>
+        <button
+          type="button"
+          className="btn"
+          style={{ alignSelf: 'flex-start' }}
+          onClick={() => setAdding(true)}
+        >
           <Icon name="plus" />
           帳簿を追加
         </button>

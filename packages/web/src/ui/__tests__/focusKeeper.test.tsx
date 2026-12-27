@@ -15,7 +15,13 @@ function List({ rows, done = [] }: { rows: readonly string[]; done?: readonly st
               <td>
                 <input aria-label={`${r}の名前`} />
               </td>
-              <td>{done.includes(r) ? <button type="button" aria-label={`${r}を戻す`} key="undo" /> : <button type="button" aria-label={`${r}を消す`} key="remove" />}</td>
+              <td>
+                {done.includes(r) ? (
+                  <button type="button" aria-label={`${r}を戻す`} key="undo" />
+                ) : (
+                  <button type="button" aria-label={`${r}を消す`} key="remove" />
+                )}
+              </td>
             </tr>
           ))}
         </tbody>
@@ -34,8 +40,10 @@ describe('焦点の置き場', () => {
         </StrictMode>,
       ),
     )
-  const at = () => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent
-  const focus = (label: string) => document.querySelector<HTMLElement>(`[aria-label="${label}"]`)!.focus()
+  const at = () =>
+    document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent
+  const focus = (label: string) =>
+    document.querySelector<HTMLElement>(`[aria-label="${label}"]`)!.focus()
 
   beforeEach(() => {
     ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true

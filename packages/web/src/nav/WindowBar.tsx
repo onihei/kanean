@@ -12,10 +12,24 @@ export function WindowBar() {
   const forward = useSyncExternalStore(subscribe, () => navigation.canGoForward)
   return (
     <div className="window-bar">
-      <button type="button" className="btn btn-icon btn-sm btn-ghost" aria-label="戻る" title="戻る（⌘[）" disabled={!back} onClick={() => history.back()}>
+      <button
+        type="button"
+        className="btn btn-icon btn-sm btn-ghost"
+        aria-label="戻る"
+        title="戻る（⌘[）"
+        disabled={!back}
+        onClick={() => history.back()}
+      >
         <Icon name="left" />
       </button>
-      <button type="button" className="btn btn-icon btn-sm btn-ghost" aria-label="進む" title="進む（⌘]）" disabled={!forward} onClick={() => history.forward()}>
+      <button
+        type="button"
+        className="btn btn-icon btn-sm btn-ghost"
+        aria-label="進む"
+        title="進む（⌘]）"
+        disabled={!forward}
+        onClick={() => history.forward()}
+      >
         <Icon name="right" />
       </button>
     </div>

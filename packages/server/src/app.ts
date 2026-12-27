@@ -90,7 +90,13 @@ export function createApp(options: CreateAppOptions = {}): CreatedApp {
   // 無制限ボディの遮断（/skill の bodyLimit と同趣旨）。証憑アップロードの上限20MB
   // （attachments/service.ts MAX_FILE_SIZE）が最大の正当ボディなので、それに余裕を持たせた値。
   // 以降に登録するルート（帳簿 API を含む）すべてに効かせる。
-  api.use('*', bodyLimit({ maxSize: 25 * 1024 * 1024, onError: (c) => c.json({ error: 'request body が大きすぎます' }, 413) }))
+  api.use(
+    '*',
+    bodyLimit({
+      maxSize: 25 * 1024 * 1024,
+      onError: (c) => c.json({ error: 'request body が大きすぎます' }, 413),
+    }),
+  )
   api.route('/', bookRoutes(router))
   api.route('/', backupRoutes(router)) // 帳簿の控え（自動の控え・控えに戻す）
   api.route('/', appModeRoutes(router)) // アプリモード（じぶんの帳簿 / 事務所。app-mode spec）

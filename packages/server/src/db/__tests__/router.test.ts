@@ -50,7 +50,10 @@ describe('migration + DbRouter（control/data 物理分離）', () => {
     const db = router.bookDb('u_001')
     expect(fs.existsSync(bookDbPath('u_001'))).toBe(true)
     // テーブルが存在し空である
-    const [{ count }] = db.select({ count: sql<number>`count(*)` }).from(fiscalYears).all()
+    const [{ count }] = db
+      .select({ count: sql<number>`count(*)` })
+      .from(fiscalYears)
+      .all()
     expect(count).toBe(0)
   })
 
@@ -68,33 +71,92 @@ describe('migration + DbRouter（control/data 物理分離）', () => {
   it('貸借一致の複合仕訳を登録できる', () => {
     const db = new DbRouter().bookDb('u_001')
     const now = '2026-03-01T00:00:00Z'
-    db.insert(fiscalYears).values({ startDate: '2026-01-01', endDate: '2026-12-31', status: 'open', createdAt: now }).run()
+    db.insert(fiscalYears)
+      .values({ startDate: '2026-01-01', endDate: '2026-12-31', status: 'open', createdAt: now })
+      .run()
     const fy = db.select().from(fiscalYears).all()[0]
 
     // 5階層の最小チェーンを作る（分類→決算書科目→勘定科目）。FK整合の確認も兼ねる。
-    const cat = db.insert(accountCategories).values({ reportType: 'BS', section: '流動資産', name: '現金及び預金' }).returning().all()[0]
-    const item = db.insert(statementItems).values({ categoryId: cat.id, name: '普通預金' }).returning().all()[0]
+    const cat = db
+      .insert(accountCategories)
+      .values({ reportType: 'BS', section: '流動資産', name: '現金及び預金' })
+      .returning()
+      .all()[0]
+    const item = db
+      .insert(statementItems)
+      .values({ categoryId: cat.id, name: '普通預金' })
+      .returning()
+      .all()[0]
     const acc = (name: string, nb: string) =>
-      db.insert(accounts).values({ statementItemId: item.id, name, normalBalance: nb, createdAt: now, updatedAt: now }).returning().all()[0]
+      db
+        .insert(accounts)
+        .values({
+          statementItemId: item.id,
+          name,
+          normalBalance: nb,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .returning()
+        .all()[0]
     const bank = acc('普通預金', 'debit')
     const owner = acc('事業主貸', 'debit')
     const sales = acc('売上高', 'credit')
 
     const entry = db
       .insert(journalEntries)
-      .values({ fiscalYearId: fy.id, entryDate: '2026-03-01', description: '売上(源泉あり)', source: 'manual', status: 'confirmed', createdAt: now, updatedAt: now })
+      .values({
+        fiscalYearId: fy.id,
+        entryDate: '2026-03-01',
+        description: '売上(源泉あり)',
+        source: 'manual',
+        status: 'confirmed',
+        createdAt: now,
+        updatedAt: now,
+      })
       .returning()
       .all()[0]
 
     // 借)普通預金99,790 借)事業主貸10,210 / 貸)売上110,000
-    db.insert(journalLines).values([
-      { entryId: entry.id, lineNo: 1, side: 'debit', accountId: bank.id, amount: 99_790, prorationApplied: false },
-      { entryId: entry.id, lineNo: 2, side: 'debit', accountId: owner.id, amount: 10_210, prorationApplied: false },
-      { entryId: entry.id, lineNo: 3, side: 'credit', accountId: sales.id, amount: 110_000, prorationApplied: false },
-    ]).run()
+    db.insert(journalLines)
+      .values([
+        {
+          entryId: entry.id,
+          lineNo: 1,
+          side: 'debit',
+          accountId: bank.id,
+          amount: 99_790,
+          prorationApplied: false,
+        },
+        {
+          entryId: entry.id,
+          lineNo: 2,
+          side: 'debit',
+          accountId: owner.id,
+          amount: 10_210,
+          prorationApplied: false,
+        },
+        {
+          entryId: entry.id,
+          lineNo: 3,
+          side: 'credit',
+          accountId: sales.id,
+          amount: 110_000,
+          prorationApplied: false,
+        },
+      ])
+      .run()
 
-    const [{ debit }] = db.select({ debit: sql<number>`coalesce(sum(amount),0)` }).from(journalLines).where(sql`side = 'debit'`).all()
-    const [{ credit }] = db.select({ credit: sql<number>`coalesce(sum(amount),0)` }).from(journalLines).where(sql`side = 'credit'`).all()
+    const [{ debit }] = db
+      .select({ debit: sql<number>`coalesce(sum(amount),0)` })
+      .from(journalLines)
+      .where(sql`side = 'debit'`)
+      .all()
+    const [{ credit }] = db
+      .select({ credit: sql<number>`coalesce(sum(amount),0)` })
+      .from(journalLines)
+      .where(sql`side = 'credit'`)
+      .all()
     expect(debit).toBe(110_000)
     expect(credit).toBe(110_000)
   })

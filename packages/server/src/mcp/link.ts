@@ -60,7 +60,11 @@ export function parseClientVersion(header: string | undefined | null): string | 
  * 到達を記録する。**拒否した要求も記録する** — 拒否こそが
  * 「一致しない版が使われている」ことの観測だからである（spec「拒否した要求も記録する」）。
  */
-export function recordSeen(router: DbRouter, version: string | null, now = new Date().toISOString()): void {
+export function recordSeen(
+  router: DbRouter,
+  version: string | null,
+  now = new Date().toISOString(),
+): void {
   writeSetting(router, LAST_VERSION_KEY, version ?? UNKNOWN_VERSION, now)
   writeSetting(router, LAST_SEEN_AT_KEY, now, now)
 }

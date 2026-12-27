@@ -14,7 +14,10 @@ import { Section } from './layout.js'
 export function BooksSection() {
   const query = useQuery('books', null, () => api.books(true), true)
   return (
-    <Section title="帳簿" lead="帳簿ごとに、仕訳・取引先・証憑などをまるごと分けて持ちます。名前は、押すとその場で直せます。">
+    <Section
+      title="帳簿"
+      lead="帳簿ごとに、仕訳・取引先・証憑などをまるごと分けて持ちます。名前は、押すとその場で直せます。"
+    >
       <Loaded query={query}>{(books) => <Books books={books} />}</Loaded>
       <Mode />
     </Section>
@@ -28,15 +31,23 @@ function Books({ books }: { books: readonly BookInfo[] }) {
   const active = books.filter((b) => b.archivedAt === null)
   const archived = books.filter((b) => b.archivedAt !== null)
   /** 変えたあと、開ける帳簿の一覧をアプリ全体に伝える。 */
-  const change = async (work: () => Promise<unknown>, done?: string) => (await attempt(work, done)) && attempt(async () => onBooksChanged(await api.books()))
+  const change = async (work: () => Promise<unknown>, done?: string) =>
+    (await attempt(work, done)) && attempt(async () => onBooksChanged(await api.books()))
 
   const create = async () => {
-    if (name.trim() && (await change(() => api.createBook(name.trim()), `「${name.trim()}」を作りました`))) setName('')
+    if (
+      name.trim() &&
+      (await change(() => api.createBook(name.trim()), `「${name.trim()}」を作りました`))
+    )
+      setName('')
   }
   const archive = async (b: BookInfo) => {
     const { ok } = await ask({
       title: `「${b.name}」をアーカイブしますか？`,
-      body: b.id === current.id ? 'いま開いている帳簿なので、アーカイブすると閉じます。データは残り、この画面からいつでも戻せます。' : '帳簿の一覧から外れます。データは残り、この画面からいつでも戻せます。',
+      body:
+        b.id === current.id
+          ? 'いま開いている帳簿なので、アーカイブすると閉じます。データは残り、この画面からいつでも戻せます。'
+          : '帳簿の一覧から外れます。データは残り、この画面からいつでも戻せます。',
       okLabel: 'アーカイブ',
     })
     if (ok) await change(() => api.archiveBook(b.id), `「${b.name}」をアーカイブしました`)
@@ -47,8 +58,17 @@ function Books({ books }: { books: readonly BookInfo[] }) {
         <ul className="name-list">
           {active.map((b) => (
             <li key={b.id}>
-              <SavedName value={b.name} label="帳簿の名前" onSave={async (to) => (await api.renameBook(b.id, to), onBooksChanged(await api.books()))} />
-              {b.id === current.id && active.length > 1 && <span className="badge ok">開いている帳簿</span>}
+              <SavedName
+                value={b.name}
+                label="帳簿の名前"
+                onSave={async (to) => (
+                  await api.renameBook(b.id, to),
+                  onBooksChanged(await api.books())
+                )}
+              />
+              {b.id === current.id && active.length > 1 && (
+                <span className="badge ok">開いている帳簿</span>
+              )}
               {active.length > 1 && (
                 <Menu
                   button={<Icon name="more" />}
@@ -72,20 +92,35 @@ function Books({ books }: { books: readonly BookInfo[] }) {
                 if (isPlainEnter(e)) void create()
               }}
             />
-            <button type="button" className="btn" disabled={!name.trim()} onClick={() => void create()}>
+            <button
+              type="button"
+              className="btn"
+              disabled={!name.trim()}
+              onClick={() => void create()}
+            >
               帳簿を追加
             </button>
           </div>
         )}
       </Panel>
       {archived.length > 0 && (
-        <Panel title="アーカイブした帳簿" note={office ? undefined : 'もう一度使うには、下で「事務所」に切り替えます'} flush>
+        <Panel
+          title="アーカイブした帳簿"
+          note={office ? undefined : 'もう一度使うには、下で「事務所」に切り替えます'}
+          flush
+        >
           <ul className="name-list">
             {archived.map((b) => (
               <li key={b.id}>
                 <span className="grow muted">{b.name}</span>
                 {office && (
-                  <button type="button" className="btn btn-sm" onClick={() => void change(() => api.unarchiveBook(b.id), `「${b.name}」を戻しました`)}>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() =>
+                      void change(() => api.unarchiveBook(b.id), `「${b.name}」を戻しました`)
+                    }
+                  >
                     戻す
                   </button>
                 )}
@@ -116,7 +151,12 @@ function Mode() {
       <div className="methods">
         {APP_MODE_CHOICES.map((c) => (
           <label key={c.mode}>
-            <input type="radio" name="appMode" checked={c.mode === mode} onChange={() => void change(c.mode)} />
+            <input
+              type="radio"
+              name="appMode"
+              checked={c.mode === mode}
+              onChange={() => void change(c.mode)}
+            />
             <span>
               {c.label}
               <span className="small muted">{c.detail}</span>
@@ -124,7 +164,11 @@ function Mode() {
           </label>
         ))}
       </div>
-      {blocked && <Callout kind="warn">「じぶんの帳簿」にするには、使う帳簿を1冊だけ残して、ほかをアーカイブしてください。</Callout>}
+      {blocked && (
+        <Callout kind="warn">
+          「じぶんの帳簿」にするには、使う帳簿を1冊だけ残して、ほかをアーカイブしてください。
+        </Callout>
+      )}
     </Panel>
   )
 }

@@ -18,7 +18,12 @@ export interface ChartScale {
 }
 
 /** 0 を含む縦の目盛りを作る。すべて0でも有効な座標を返す。 */
-export function chartScale(values: readonly number[], top: number, bottom: number, tickCount = 4): ChartScale {
+export function chartScale(
+  values: readonly number[],
+  top: number,
+  bottom: number,
+  tickCount = 4,
+): ChartScale {
   const lo = Math.min(0, ...values)
   const hi = Math.max(0, ...values)
   const step = Math.max(1, niceStep((hi - lo) / tickCount)) // 円に端数の目盛りは要らない
@@ -33,13 +38,24 @@ export function chartScale(values: readonly number[], top: number, bottom: numbe
 export function axisLabel(v: number): string {
   const abs = Math.abs(v)
   const short = (n: number) => (Math.round(n * 10) / 10).toLocaleString()
-  const text = abs >= 1e8 ? `${short(abs / 1e8)}億` : abs >= 1e4 ? `${short(abs / 1e4)}万` : abs.toLocaleString()
+  const text =
+    abs >= 1e8
+      ? `${short(abs / 1e8)}億`
+      : abs >= 1e4
+        ? `${short(abs / 1e4)}万`
+        : abs.toLocaleString()
   return v < 0 ? `△${text}` : text
 }
 
 const GAP = 2
 /** 並べた棒の X 座標と幅。棒どうしは 2px あけ、幅は 18px まで。1か月ぶんの帯の中央に寄せる。 */
-export function columnX(index: number, series: number, seriesCount: number, band: number, left: number): { x: number; w: number } {
+export function columnX(
+  index: number,
+  series: number,
+  seriesCount: number,
+  band: number,
+  left: number,
+): { x: number; w: number } {
   const w = Math.min(18, Math.max(2, (band * 0.68 - GAP * (seriesCount - 1)) / seriesCount))
   const group = w * seriesCount + GAP * (seriesCount - 1)
   return { x: left + band * index + (band - group) / 2 + series * (w + GAP), w }

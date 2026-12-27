@@ -275,7 +275,12 @@ export interface ConsumptionTaxReturn {
    * 基準期間（前々年）の課税売上高。source: input=入力 / book=この帳簿の前々年。
    * untaxed は、免税だったので税抜きにせずに数えた期間（all=1年 / part=年の途中まで）。
    */
-  basePeriod: { year: number; sales: Yen | null; source: 'input' | 'book' | null; untaxed: 'all' | 'part' | null }
+  basePeriod: {
+    year: number
+    sales: Yen | null
+    source: 'input' | 'book' | null
+    untaxed: 'all' | 'part' | null
+  }
   /** 翌年の中間申告の回数（0・1・3・11）。 */
   nextYearInterimCount: 0 | 1 | 3 | 11
   inputs: ConsumptionInputsView
@@ -375,11 +380,21 @@ export interface DeductionWorksheet {
   /** ひとり親・寡婦。 */
   widowSingleParent?: { status: 'single_parent' | 'widow' }
   /** 勤労学生と障害者（人数。本人・配偶者・扶養親族を合わせる）。 */
-  studentDisability?: { student: boolean; general: number; special: number; cohabitingSpecial: number }
+  studentDisability?: {
+    student: boolean
+    general: number
+    special: number
+    cohabitingSpecial: number
+  }
   /** 配偶者の合計所得金額と、70歳以上か。 */
   spouse?: { income: number; elderly: boolean }
   /** 扶養親族の人数（16歳以上）。 */
-  dependents?: { general: number; specific: number; elderlyCohabiting: number; elderlyOther: number }
+  dependents?: {
+    general: number
+    specific: number
+    elderlyCohabiting: number
+    elderlyOther: number
+  }
   /** 特定親族（19〜22歳）それぞれの合計所得金額。 */
   specificRelatives?: { incomes: number[] }
   /** 医療費。selfMedication=true はセルフメディケーション税制（選択適用）。 */
@@ -397,7 +412,11 @@ export type BookedInputKey = 'socialInsurance' | 'smallBusinessMutualAid' | 'est
  * 直接入力した控除額・住宅借入金等特別控除（税額控除）・予定納税額（円）。
  * null は入力が無いこと（帳簿の支払いの合計を使っている）。
  */
-export type TaxReturnInputsView = Record<Exclude<ManualDeductionKey, BookedInputKey> | 'housingLoanCredit', number> & Record<BookedInputKey, number | null>
+export type TaxReturnInputsView = Record<
+  Exclude<ManualDeductionKey, BookedInputKey> | 'housingLoanCredit',
+  number
+> &
+  Record<BookedInputKey, number | null>
 
 /** 確定申告書の入力の保存（POST /tax-return/income-tax/inputs）。渡した項目だけ更新する。{@link BookedInputKey} に null を渡すと帳簿の額に戻る。 */
 export interface TaxReturnInputsPatch extends Partial<TaxReturnInputsView> {

@@ -41,13 +41,51 @@ function tierAmount(tiers: readonly Tier[], income: number): number {
 
 const BASIC_DEDUCTION: readonly YearRow<readonly Tier[]>[] = [
   // 令和10年分〜
-  { from: 2028, value: [[1_320_000, 990_000], [23_500_000, 620_000], [24_000_000, 480_000], [24_500_000, 320_000], [25_000_000, 160_000]] },
+  {
+    from: 2028,
+    value: [
+      [1_320_000, 990_000],
+      [23_500_000, 620_000],
+      [24_000_000, 480_000],
+      [24_500_000, 320_000],
+      [25_000_000, 160_000],
+    ],
+  },
   // 令和8・9年分
-  { from: 2026, value: [[4_890_000, 1_040_000], [6_550_000, 670_000], [23_500_000, 620_000], [24_000_000, 480_000], [24_500_000, 320_000], [25_000_000, 160_000]] },
+  {
+    from: 2026,
+    value: [
+      [4_890_000, 1_040_000],
+      [6_550_000, 670_000],
+      [23_500_000, 620_000],
+      [24_000_000, 480_000],
+      [24_500_000, 320_000],
+      [25_000_000, 160_000],
+    ],
+  },
   // 令和7年分
-  { from: 2025, value: [[1_320_000, 950_000], [3_360_000, 880_000], [4_890_000, 680_000], [6_550_000, 630_000], [23_500_000, 580_000], [24_000_000, 480_000], [24_500_000, 320_000], [25_000_000, 160_000]] },
+  {
+    from: 2025,
+    value: [
+      [1_320_000, 950_000],
+      [3_360_000, 880_000],
+      [4_890_000, 680_000],
+      [6_550_000, 630_000],
+      [23_500_000, 580_000],
+      [24_000_000, 480_000],
+      [24_500_000, 320_000],
+      [25_000_000, 160_000],
+    ],
+  },
   // 令和2〜6年分
-  { from: 2020, value: [[24_000_000, 480_000], [24_500_000, 320_000], [25_000_000, 160_000]] },
+  {
+    from: 2020,
+    value: [
+      [24_000_000, 480_000],
+      [24_500_000, 320_000],
+      [25_000_000, 160_000],
+    ],
+  },
   // 令和元年分以前（所得制限なし）
   { from: 0, value: [[Number.POSITIVE_INFINITY, 380_000]] },
 ]
@@ -58,7 +96,14 @@ export function basicDeduction(year: number, totalIncome: Yen): Yen {
 }
 
 const RESIDENT_BASIC_DEDUCTION: readonly YearRow<readonly Tier[]>[] = [
-  { from: 2020, value: [[24_000_000, 430_000], [24_500_000, 290_000], [25_000_000, 150_000]] },
+  {
+    from: 2020,
+    value: [
+      [24_000_000, 430_000],
+      [24_500_000, 290_000],
+      [25_000_000, 150_000],
+    ],
+  },
   { from: 0, value: [[Number.POSITIVE_INFINITY, 330_000]] },
 ]
 
@@ -126,11 +171,14 @@ export function blueDeductionLimits(year: number): BlueDeductionLimits {
 
 /** その年に事業をしていた月数。開業した年は、開業した月から12月まで（暦のとおりに数え、1か月に満たない月も1か月）。 */
 export function monthsInBusiness(openedOn: string | null, year: number): number {
-  return openedOn !== null && Number(openedOn.slice(0, 4)) === year ? 13 - Number(openedOn.slice(5, 7)) : 12
+  return openedOn !== null && Number(openedOn.slice(0, 4)) === year
+    ? 13 - Number(openedOn.slice(5, 7))
+    : 12
 }
 
 /** 少額減価償却資産の特例の、1年の合計の上限（300万円）。年の途中で開業した年は、事業をしていた月の分だけ（租税特別措置法28条の2）。 */
-export const minorAssetAnnualCap = (monthsOfBusiness: number): Yen => yen((3_000_000 / 12) * monthsOfBusiness)
+export const minorAssetAnnualCap = (monthsOfBusiness: number): Yen =>
+  yen((3_000_000 / 12) * monthsOfBusiness)
 
 /**
  * 少額減価償却資産の特例を使える取得価額（この金額**未満**）。取得日で決まる。

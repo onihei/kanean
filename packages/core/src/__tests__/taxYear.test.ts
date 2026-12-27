@@ -75,8 +75,18 @@ describe('年分で変わるその他の数値', () => {
     expect(singleParentDeduction(2027)).toBe(380_000)
   })
   it('青色申告特別控除の段階は令和9年分で変わる', () => {
-    expect(blueDeductionLimits(2026)).toEqual({ eTaxAndBooks: 650_000, eTax: 650_000, books: 650_000, paper: 550_000 })
-    expect(blueDeductionLimits(2027)).toEqual({ eTaxAndBooks: 750_000, eTax: 650_000, books: 100_000, paper: 100_000 })
+    expect(blueDeductionLimits(2026)).toEqual({
+      eTaxAndBooks: 650_000,
+      eTax: 650_000,
+      books: 650_000,
+      paper: 550_000,
+    })
+    expect(blueDeductionLimits(2027)).toEqual({
+      eTaxAndBooks: 750_000,
+      eTax: 650_000,
+      books: 100_000,
+      paper: 100_000,
+    })
   })
   it('少額減価償却資産の上限は取得日で変わる（令和8年4月1日から40万円未満）', () => {
     expect(minorAssetLimit('2026-03-31')).toBe(300_000)

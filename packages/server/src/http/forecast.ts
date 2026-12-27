@@ -34,10 +34,17 @@ export function forecastRoutes(router: DbRouter): Hono<{ Variables: BookVariable
     const extraExpense = yenQuery(c.req.query('extraExpense'))
     const extraDeduction = yenQuery(c.req.query('extraDeduction'))
     if (extraExpense === null || extraDeduction === null) {
-      return c.json({ error: 'extraExpense / extraDeduction は0以上の整数（円）で指定してください' }, 400)
+      return c.json(
+        { error: 'extraExpense / extraDeduction は0以上の整数（円）で指定してください' },
+        400,
+      )
     }
 
-    return c.json({ forecast: withYearOrNull(c, (db, fyId) => buildTaxForecast(db, fyId, { extraExpense, extraDeduction })) })
+    return c.json({
+      forecast: withYearOrNull(c, (db, fyId) =>
+        buildTaxForecast(db, fyId, { extraExpense, extraDeduction }),
+      ),
+    })
   })
 
   return app

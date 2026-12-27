@@ -29,7 +29,11 @@ const SECTIONS: Record<string, ComponentType> = {
 }
 
 /** 前の版の URL で使っていた名前。 */
-const RENAMED: Record<string, string> = { subAccounts: 'accounts', mode: 'books', formats: 'services' }
+const RENAMED: Record<string, string> = {
+  subAccounts: 'accounts',
+  mode: 'books',
+  formats: 'services',
+}
 
 /** 設定。左の一覧から項目を選び、右で直す。どの項目を開いているかは URL が持つ（知らない名前なら事業者情報）。 */
 export function SettingsTab({ section = '' }: { section?: string }) {
@@ -44,7 +48,12 @@ export function SettingsTab({ section = '' }: { section?: string }) {
             <div key={g.group}>
               <h3>{g.group}</h3>
               {g.items.map((s) => (
-                <a key={s.key} href={formatHash({ tab: 'settings', settingsSection: s.key })} className={s.key === key ? 'active' : undefined} aria-current={s.key === key ? 'page' : undefined}>
+                <a
+                  key={s.key}
+                  href={formatHash({ tab: 'settings', settingsSection: s.key })}
+                  className={s.key === key ? 'active' : undefined}
+                  aria-current={s.key === key ? 'page' : undefined}
+                >
                   {s.label}
                 </a>
               ))}

@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { categoryOnDate, foodTaxRate, isReducedRate } from '../taxRate.js'
 
-const category = (rate: number | null, direction: string, adjustment = 'none', simplifiedCategory: string | null = null) => ({ rate, direction, adjustment, simplifiedCategory })
+const category = (
+  rate: number | null,
+  direction: string,
+  adjustment = 'none',
+  simplifiedCategory: string | null = null,
+) => ({ rate, direction, adjustment, simplifiedCategory })
 const purchase8 = category(8, 'purchase')
 const purchase1 = category(1, 'purchase')
 const sale8 = category(8, 'sale')
@@ -13,7 +18,9 @@ const all = [purchase10, purchase8, purchase1, sale8Second, sale8, sale1, purcha
 
 describe('foodTaxRate', () => {
   it('令和9年4月1日から令和11年3月31日までの2年間だけ 1%', () => {
-    expect(['2027-03-31', '2027-04-01', '2029-03-31', '2029-04-01'].map(foodTaxRate)).toEqual([8, 1, 1, 8])
+    expect(['2027-03-31', '2027-04-01', '2029-03-31', '2029-04-01'].map(foodTaxRate)).toEqual([
+      8, 1, 1, 8,
+    ])
   })
   it('1% も 8% も、軽減税率の対象として表示する', () => {
     expect([10, 8, 1, 0, null].map(isReducedRate)).toEqual([false, true, true, false, false])

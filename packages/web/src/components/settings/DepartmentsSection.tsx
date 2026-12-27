@@ -15,7 +15,8 @@ export function DepartmentsSection() {
       title="部門"
       lead={
         <>
-          店・事業・案件など、損益を分けて見たいときに作ります。仕訳に付けた部門ごとの成績は<a href={formatHash({ tab: 'dept' })}>部門別の損益</a>で見られます。
+          店・事業・案件など、損益を分けて見たいときに作ります。仕訳に付けた部門ごとの成績は
+          <a href={formatHash({ tab: 'dept' })}>部門別の損益</a>で見られます。
         </>
       }
     >
@@ -34,13 +35,25 @@ function Departments({ list }: { list: readonly Department[] }) {
           .filter((d) => all || d.isActive)
           .map((d) => (
             <li key={d.id} className={d.isActive ? undefined : 'muted'}>
-              <SavedName value={d.name} label={`${d.name}の名前`} onSave={(to) => api.updateDepartment(d.id, to)} />
+              <SavedName
+                value={d.name}
+                label={`${d.name}の名前`}
+                onSave={(to) => api.updateDepartment(d.id, to)}
+              />
               <Menu
                 button={<Icon name="more" />}
                 className="btn btn-icon btn-sm btn-ghost"
                 label={`${d.name}の操作`}
                 align="right"
-                items={[{ label: d.isActive ? 'この部門を使わない' : 'この部門を使う', onSelect: () => void setUsed(d.name, !d.isActive, (used) => api.setDepartmentActive(d.id, used)) }]}
+                items={[
+                  {
+                    label: d.isActive ? 'この部門を使わない' : 'この部門を使う',
+                    onSelect: () =>
+                      void setUsed(d.name, !d.isActive, (used) =>
+                        api.setDepartmentActive(d.id, used),
+                      ),
+                  },
+                ]}
               />
             </li>
           ))}

@@ -5,7 +5,13 @@ import path from 'node:path'
 import { sql } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { DbRouter, migrateControlDb } from '../../db/router.js'
-import { listBooks, createBook, renameBook, ensureAtLeastOneBook, DEFAULT_BOOK_NAME } from '../resolve.js'
+import {
+  listBooks,
+  createBook,
+  renameBook,
+  ensureAtLeastOneBook,
+  DEFAULT_BOOK_NAME,
+} from '../resolve.js'
 import { withBook, BOOK_HEADER, type BookVariables } from '../middleware.js'
 import { books } from '../../db/control/schema.js'
 import { taxCategories } from '../../db/data/schema.js'
@@ -151,7 +157,9 @@ describe('withBook の解決順（ヘッダ → クエリ → 1冊なら暗黙 �
     const router = new DbRouter()
     const a = createBook(router, 'A')
     const b = createBook(router, 'B')
-    const res = await appWith(router).request(`/probe?bookId=${b.id}`, { headers: { [BOOK_HEADER]: a.id } })
+    const res = await appWith(router).request(`/probe?bookId=${b.id}`, {
+      headers: { [BOOK_HEADER]: a.id },
+    })
     expect((await res.json()).bookId).toBe(a.id)
   })
 })

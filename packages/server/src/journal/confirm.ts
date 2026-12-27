@@ -1,5 +1,19 @@
-import type { DraftOriginSource, DraftOrigin, DraftLineView, DraftView, ListDraftsOpts, BatchConfirmResult } from '@kanean/shared'
-export type { DraftOriginSource, DraftOrigin, DraftLineView, DraftView, ListDraftsOpts, BatchConfirmResult }
+import type {
+  DraftOriginSource,
+  DraftOrigin,
+  DraftLineView,
+  DraftView,
+  ListDraftsOpts,
+  BatchConfirmResult,
+} from '@kanean/shared'
+export type {
+  DraftOriginSource,
+  DraftOrigin,
+  DraftLineView,
+  DraftView,
+  ListDraftsOpts,
+  BatchConfirmResult,
+}
 import { yen } from '@kanean/shared'
 import { assertBalanced, type Side } from '@kanean/core'
 import { SUSPENSE_ACCOUNT } from '../import/precondition.js'
@@ -45,13 +59,18 @@ const EC_ADJUSTMENT_REASON: Record<string, string> = {
  * reason/confidence を上書きする（issue #144）。取込時の推測（[journal/counterAccount.ts]）の理由と確かさも同じ場所に入る。
  * 壊れた JSON・未知形式でも throw しない（best-effort。レビュー一覧を1行の破損で落とさない）。
  */
-export function extractOrigin(rawPayload: string | null, source: string, proposalJson: string | null = null): DraftOrigin {
+export function extractOrigin(
+  rawPayload: string | null,
+  source: string,
+  proposalJson: string | null = null,
+): DraftOrigin {
   let payload: Record<string, unknown> | null = null
   if (rawPayload != null) {
     try {
       const p: unknown = JSON.parse(rawPayload)
       // 配列（UI CSV の元列）やプリミティブはスキル payload ではない → CSV/不明として扱う。
-      if (p != null && typeof p === 'object' && !Array.isArray(p)) payload = p as Record<string, unknown>
+      if (p != null && typeof p === 'object' && !Array.isArray(p))
+        payload = p as Record<string, unknown>
     } catch {
       payload = null
     }
@@ -62,7 +81,12 @@ export function extractOrigin(rawPayload: string | null, source: string, proposa
   // high）が残っている。それを表示すると振替が「high の AI 仕訳」として一括確定に掃き込まれてしまう。
   // proposal_json も重ねない（振替の統合 entry を AI 仕訳に見せない）。
   if (source === 'transfer') {
-    return { source: 'transfer', reason: '口座間の振替としてまとめた2件', confidence: null, evidence: null }
+    return {
+      source: 'transfer',
+      reason: '口座間の振替としてまとめた2件',
+      confidence: null,
+      evidence: null,
+    }
   }
 
   const base = payloadOrigin(payload, source)
@@ -95,7 +119,10 @@ function payloadOrigin(payload: Record<string, unknown> | null, source: string):
     // EC は track='ec_skill'（issue #126 で bank と対称化）。マーカーを持たない世代の
     // 既存行は識別子 orderId で拾う（フォールバック＝マイグレーション不要）。
     if (payload.track === 'ec_skill' || typeof payload.orderId === 'string') {
-      const adjReason = typeof payload.adjustment === 'string' ? (EC_ADJUSTMENT_REASON[payload.adjustment] ?? null) : null
+      const adjReason =
+        typeof payload.adjustment === 'string'
+          ? (EC_ADJUSTMENT_REASON[payload.adjustment] ?? null)
+          : null
       return { source: 'ec_skill', reason: reason ?? adjReason, confidence, evidence }
     }
   }
@@ -105,7 +132,12 @@ function payloadOrigin(payload: Record<string, unknown> | null, source: string):
     case 'manual':
       return { source: 'manual', reason: null, confidence: null, evidence: null }
     case 'auto_rule':
-      return { source: 'csv', reason: '自動仕訳ルールか過去の仕訳に一致', confidence: null, evidence: null }
+      return {
+        source: 'csv',
+        reason: '自動仕訳ルールか過去の仕訳に一致',
+        confidence: null,
+        evidence: null,
+      }
     case 'auto_institution':
       return { source: 'csv', reason: '金融機関の決まった形', confidence: null, evidence: null }
     case 'import':
@@ -116,11 +148,20 @@ function payloadOrigin(payload: Record<string, unknown> | null, source: string):
 }
 
 /** 仕訳の件数。 */
-export function countEntries(db: DataDb, fiscalYearIds: readonly number[], status: 'draft' | 'confirmed'): number {
+export function countEntries(
+  db: DataDb,
+  fiscalYearIds: readonly number[],
+  status: 'draft' | 'confirmed',
+): number {
   return db
     .select({ n: sql<number>`count(*)` })
     .from(journalEntries)
-    .where(and(inArray(journalEntries.fiscalYearId, [...fiscalYearIds]), eq(journalEntries.status, status)))
+    .where(
+      and(
+        inArray(journalEntries.fiscalYearId, [...fiscalYearIds]),
+        eq(journalEntries.status, status),
+      ),
+    )
     .all()[0].n
 }
 
@@ -137,8 +178,15 @@ function chunked<T>(items: T[], size: number): T[][] {
  * journalize は取込元口座を line_no=1・サービスの補助科目で起票する（[journal/journalize.ts]）。
  * 明細・取込明細は entry id で一括取得してメモリ結合する（entry 毎の再クエリ＝N+1 を避ける）。
  */
-export function listDrafts(db: DataDb, fiscalYearIds: readonly number[], opts: ListDraftsOpts = {}): DraftView[] {
-  const conds = [inArray(journalEntries.fiscalYearId, [...fiscalYearIds]), eq(journalEntries.status, 'draft')]
+export function listDrafts(
+  db: DataDb,
+  fiscalYearIds: readonly number[],
+  opts: ListDraftsOpts = {},
+): DraftView[] {
+  const conds = [
+    inArray(journalEntries.fiscalYearId, [...fiscalYearIds]),
+    eq(journalEntries.status, 'draft'),
+  ]
   if (opts.from) conds.push(gte(journalEntries.entryDate, opts.from))
   if (opts.to) conds.push(lte(journalEntries.entryDate, opts.to))
   // 「素の substring 一致」（メタ文字エスケープ）。listEntries と共有（db/like.ts・issue #143）。
@@ -167,7 +215,16 @@ export function listDrafts(db: DataDb, fiscalYearIds: readonly number[], opts: L
   // 口座間振替（transfer）は out/in の2明細が同一 entry を指す。origin 抽出には先勝ちで1件あれば足りる。
   // journal_entry_id の一括取得には raw_txn_journal_entry_idx が効く。
   const allIds = entries.map((e) => e.id)
-  const rawByEntry = new Map<number, { id: number; rawPayload: string | null; proposalJson: string | null; suggestedAccountId: number | null; suggestedSubAccountId: number | null }>()
+  const rawByEntry = new Map<
+    number,
+    {
+      id: number
+      rawPayload: string | null
+      proposalJson: string | null
+      suggestedAccountId: number | null
+      suggestedSubAccountId: number | null
+    }
+  >()
   for (const chunk of chunked(allIds, 500)) {
     const raws = db
       .select({
@@ -181,7 +238,8 @@ export function listDrafts(db: DataDb, fiscalYearIds: readonly number[], opts: L
       .from(rawTransactions)
       .where(inArray(rawTransactions.journalEntryId, chunk))
       .all()
-    for (const { entryId, ...raw } of raws) if (entryId != null && !rawByEntry.has(entryId)) rawByEntry.set(entryId, raw)
+    for (const { entryId, ...raw } of raws)
+      if (entryId != null && !rawByEntry.has(entryId)) rawByEntry.set(entryId, raw)
   }
 
   let heads = entries.map((e) => ({
@@ -189,7 +247,11 @@ export function listDrafts(db: DataDb, fiscalYearIds: readonly number[], opts: L
     entryDate: e.entryDate,
     description: e.description,
     source: e.source,
-    origin: extractOrigin(rawByEntry.get(e.id)?.rawPayload ?? null, e.source, rawByEntry.get(e.id)?.proposalJson ?? null),
+    origin: extractOrigin(
+      rawByEntry.get(e.id)?.rawPayload ?? null,
+      e.source,
+      rawByEntry.get(e.id)?.proposalJson ?? null,
+    ),
   }))
   // confidence は raw_payload/proposal_json 由来なので SQL では絞れない（メモリフィルタ）。
   if (opts.confidence) heads = heads.filter((h) => h.origin.confidence === opts.confidence)
@@ -228,13 +290,21 @@ export function listDrafts(db: DataDb, fiscalYearIds: readonly number[], opts: L
   // 一括取得は entry を跨いで返るため、従来の per-entry クエリと同じ並び（line_no 昇順）に揃える。
   return heads.map((h) => {
     const lines = (linesByEntry.get(h.id) ?? []).sort((a, b) => a.lineNo - b.lineNo)
-    return { ...h, ...changedFromImport(rawByEntry.get(h.id), h.source, lines), suggestion: null, card: null, lines }
+    return {
+      ...h,
+      ...changedFromImport(rawByEntry.get(h.id), h.source, lines),
+      suggestion: null,
+      card: null,
+      lines,
+    }
   })
 }
 
 /** 取り込んだときの科目から、利用者（や後付けの分類）が選び直したか。 */
 function changedFromImport(
-  raw: { id: number; suggestedAccountId: number | null; suggestedSubAccountId: number | null } | undefined,
+  raw:
+    | { id: number; suggestedAccountId: number | null; suggestedSubAccountId: number | null }
+    | undefined,
   source: string,
   lines: readonly DraftLineView[],
 ): { rawId: number | null; edited: boolean } {
@@ -243,7 +313,12 @@ function changedFromImport(
   const guessed = raw.suggestedAccountId != null
   return {
     rawId: raw.id,
-    edited: counter != null && (guessed ? counter.accountId !== raw.suggestedAccountId || counter.subAccountId !== raw.suggestedSubAccountId : counter.accountName !== SUSPENSE_ACCOUNT),
+    edited:
+      counter != null &&
+      (guessed
+        ? counter.accountId !== raw.suggestedAccountId ||
+          counter.subAccountId !== raw.suggestedSubAccountId
+        : counter.accountName !== SUSPENSE_ACCOUNT),
   }
 }
 
@@ -275,30 +350,51 @@ export function updateLineAccount(
   if (entry.status !== 'draft') throw new Error('すでに確定しています。仕訳帳から直してください')
   requireOpenYearId(db, entry.fiscalYearId)
 
-  const accountId = 'accountId' in patch && patch.accountId != null ? patch.accountId : line.accountId
+  const accountId =
+    'accountId' in patch && patch.accountId != null ? patch.accountId : line.accountId
   const accountChanged = accountId !== line.accountId
   // 補助科目: 明示指定があれば従う。無指定なら科目変更時はクリア（補助は科目固有）、不変なら維持。
-  const subAccountId = 'subAccountId' in patch ? (patch.subAccountId ?? null) : accountChanged ? null : line.subAccountId
+  const subAccountId =
+    'subAccountId' in patch
+      ? (patch.subAccountId ?? null)
+      : accountChanged
+        ? null
+        : line.subAccountId
   // 税区分の明示入力: patch指定 > （科目変更なら自動再解決=null）> 現状維持。
   let explicitTax: number | null
   if ('taxCategoryId' in patch) explicitTax = patch.taxCategoryId ?? null
   else explicitTax = accountChanged ? null : line.taxCategoryId
 
   if (accountChanged) {
-    const acc = db.select({ id: accounts.id }).from(accounts).where(eq(accounts.id, accountId)).all()[0]
+    const acc = db
+      .select({ id: accounts.id })
+      .from(accounts)
+      .where(eq(accounts.id, accountId))
+      .all()[0]
     if (!acc) throw new Error(`勘定科目 ${accountId} が見つかりません`)
   }
   if (subAccountId != null) {
     const sub = db.select().from(subAccounts).where(eq(subAccounts.id, subAccountId)).all()[0]
     if (!sub) throw new Error(`補助科目 ${subAccountId} が見つかりません`)
-    if (sub.accountId !== accountId) throw new Error(`補助科目 ${subAccountId} は勘定科目 ${accountId} に属しません`)
+    if (sub.accountId !== accountId)
+      throw new Error(`補助科目 ${subAccountId} は勘定科目 ${accountId} に属しません`)
   }
   if (explicitTax != null) {
-    const tc = db.select({ id: taxCategories.id }).from(taxCategories).where(eq(taxCategories.id, explicitTax)).all()[0]
+    const tc = db
+      .select({ id: taxCategories.id })
+      .from(taxCategories)
+      .where(eq(taxCategories.id, explicitTax))
+      .all()[0]
     if (!tc) throw new Error(`税区分 ${explicitTax} が見つかりません`)
   }
 
-  const tax = resolveLineTax(db, { accountId, subAccountId, taxCategoryId: explicitTax, amount: line.amount, date: entry.entryDate })
+  const tax = resolveLineTax(db, {
+    accountId,
+    subAccountId,
+    taxCategoryId: explicitTax,
+    amount: line.amount,
+    date: entry.entryDate,
+  })
   db.update(journalLines)
     .set({ accountId, subAccountId, taxCategoryId: tax.taxCategoryId, taxAmount: tax.taxAmount })
     .where(eq(journalLines.id, lineId))
@@ -323,11 +419,18 @@ export function confirmEntryIn(tx: DataTx, entryId: number): void {
   // mapping_history の使用回数を重複加算してサジェスト重みを歪める（リトライ・重複IDで顕在化）。
   if (entry.status !== 'draft') throw new Error('すでに確定している仕訳です')
   requireOpenYearId(tx, entry.fiscalYearId)
-  const lines = tx.select({ side: journalLines.side, amount: journalLines.amount }).from(journalLines).where(eq(journalLines.entryId, entryId)).all()
+  const lines = tx
+    .select({ side: journalLines.side, amount: journalLines.amount })
+    .from(journalLines)
+    .where(eq(journalLines.entryId, entryId))
+    .all()
   assertBalanced(lines.map((l) => ({ side: l.side as Side, amount: yen(l.amount) })))
 
   const now = new Date().toISOString()
-  tx.update(journalEntries).set({ status: 'confirmed', updatedAt: now }).where(eq(journalEntries.id, entryId)).run()
+  tx.update(journalEntries)
+    .set({ status: 'confirmed', updatedAt: now })
+    .where(eq(journalEntries.id, entryId))
+    .run()
 
   recordMappingFromEntry(tx, entryId)
 }
@@ -354,13 +457,21 @@ export function confirmEntriesBatch(db: DataDb, entryIds: number[]): BatchConfir
 
 /** 確定した仕訳の科目を、取込明細の摘要と結びつけて覚える。 */
 export function recordMappingFromEntry(db: DataDb | DataTx, entryId: number): void {
-  const raw = db.select().from(rawTransactions).where(eq(rawTransactions.journalEntryId, entryId)).all()[0]
+  const raw = db
+    .select()
+    .from(rawTransactions)
+    .where(eq(rawTransactions.journalEntryId, entryId))
+    .all()[0]
   if (!raw || !raw.description) return
   // 既定自動仕訳（auto_institution）・口座間振替（transfer）は学習しない。いずれも入力（source_type/摘要/口座ペア）から
   // 毎回決定的に再導出されるため履歴は不要で、coarse pattern として焼き付けると誤推測の温床になる:
   // - institution: 「同日利息あり時のみ源泉」の文脈依存マッピングが同日ガードを後続取込で迂回する。
   // - transfer: 振替相手として「自分の出金側口座」を相手科目に焼き付け、振替系摘要を含む明細が自口座へ誤サジェストされる。
-  const entry = db.select({ source: journalEntries.source }).from(journalEntries).where(eq(journalEntries.id, entryId)).all()[0]
+  const entry = db
+    .select({ source: journalEntries.source })
+    .from(journalEntries)
+    .where(eq(journalEntries.id, entryId))
+    .all()[0]
   if (entry?.source === 'auto_institution' || entry?.source === 'transfer') return
   const batch = db.select().from(importBatches).where(eq(importBatches.id, raw.batchId)).all()[0]
   if (!batch) return
@@ -373,14 +484,26 @@ export function recordMappingFromEntry(db: DataDb | DataTx, entryId: number): vo
 
   // 未確定勘定は学習しない（item_name/摘要→未確定 を焼き付けると次回の提案が無意味/有害になる）。
   // 事業主貸（私用）はユーザーの明示判断なので学習してよい。
-  const suspenseId = db.select({ id: accounts.id }).from(accounts).where(eq(accounts.name, SUSPENSE_ACCOUNT)).all()[0]?.id
+  const suspenseId = db
+    .select({ id: accounts.id })
+    .from(accounts)
+    .where(eq(accounts.name, SUSPENSE_ACCOUNT))
+    .all()[0]?.id
   if (counter.accountId === suspenseId) return
-  const isSplit = new Set(lines.filter((l) => l.lineNo !== 1).map((l) => `${l.accountId}/${l.subAccountId ?? ''}`)).size > 1
+  const isSplit =
+    new Set(
+      lines.filter((l) => l.lineNo !== 1).map((l) => `${l.accountId}/${l.subAccountId ?? ''}`),
+    ).size > 1
 
   const existing = db
     .select()
     .from(mappingHistory)
-    .where(and(eq(mappingHistory.sourceType, batch.sourceType), eq(mappingHistory.pattern, raw.description)))
+    .where(
+      and(
+        eq(mappingHistory.sourceType, batch.sourceType),
+        eq(mappingHistory.pattern, raw.description),
+      ),
+    )
     .all()[0]
 
   const now = new Date().toISOString()

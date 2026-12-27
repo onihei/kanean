@@ -1,5 +1,14 @@
 import { FILING_PARTS } from '@kanean/shared'
-import type { BlueReturnSummary, FiledDifference, FilingIssue, FilingPart, FilingRecord, FilingSheetGroup, FilingSheetItem, McpLinkStatus } from '../api.js'
+import type {
+  BlueReturnSummary,
+  FiledDifference,
+  FilingIssue,
+  FilingPart,
+  FilingRecord,
+  FilingSheetGroup,
+  FilingSheetItem,
+  McpLinkStatus,
+} from '../api.js'
 import type { TabKey } from '../nav/nav.js'
 import { ledgerRoute, type Route } from '../nav/route.js'
 import type { ClosingStep, StepKey } from './closing.js'
@@ -45,7 +54,8 @@ const TASK: Partial<Record<StepKey, string>> = {
 /** 残っている手順を並べる。同じ用事がいくつもあれば、1つにまとめて数を添える。 */
 function taskList(steps: readonly ClosingStep[]): string {
   const counts = new Map<string, number>()
-  for (const { key, title } of steps) counts.set(TASK[key] ?? title, (counts.get(TASK[key] ?? title) ?? 0) + 1)
+  for (const { key, title } of steps)
+    counts.set(TASK[key] ?? title, (counts.get(TASK[key] ?? title) ?? 0) + 1)
   return [...counts].map(([name, n]) => (n > 1 ? `${name}（${n}件）` : name)).join('・')
 }
 
@@ -78,9 +88,15 @@ const OPEN: Partial<Record<TabKey, string>> = {
  * 提出前に確かめるところ。数字が正しくならないものを先に出す。
  * 決算整理の手順（pending＝まだ残っている手順）で片付くものは、1行にまとめて決算整理へ送る。同じ用事を、2つの画面で別々に数えない。
  */
-export function checkRows(issues: readonly FilingIssue[], pending: readonly ClosingStep[], readOnly = false): CheckRow[] {
+export function checkRows(
+  issues: readonly FilingIssue[],
+  pending: readonly ClosingStep[],
+  readOnly = false,
+): CheckRow[] {
   const inClosing = new Set(pending.map((s) => s.key))
-  const rest = issues.filter(({ code }) => !(code in CLOSING_STEP_OF && inClosing.has(CLOSING_STEP_OF[code])))
+  const rest = issues.filter(
+    ({ code }) => !(code in CLOSING_STEP_OF && inClosing.has(CLOSING_STEP_OF[code])),
+  )
   const rows = rest.map((i) => issueRow(i, readOnly))
   const closing: CheckRow[] =
     pending.length > 0
@@ -97,14 +113,21 @@ export function checkRows(issues: readonly FilingIssue[], pending: readonly Clos
   return [...rows.filter((r) => r.blocking), ...closing, ...rows.filter((r) => !r.blocking)]
 }
 
-function issueRow({ level, code, message, screen, ledger }: FilingIssue, readOnly: boolean): CheckRow {
+function issueRow(
+  { level, code, message, screen, ledger }: FilingIssue,
+  readOnly: boolean,
+): CheckRow {
   const blocking = level === 'blocking'
-  const [title, ...detail] = [...message.split('。'), ...(blocking ? ['直すまで、申告書の数字は正しくなりません'] : [])]
+  const [title, ...detail] = [
+    ...message.split('。'),
+    ...(blocking ? ['直すまで、申告書の数字は正しくなりません'] : []),
+  ]
   const open = (): CheckRow['open'] => {
     if (ledger) return { route: ledgerRoute('filing', ledger), action: '元帳を見る' }
     if (!screen) return null
     // 事業者の情報は、設定の中のその欄まで開く。
-    const route: Route = screen === 'settings' ? { tab: 'settings', settingsSection: 'business' } : { tab: screen }
+    const route: Route =
+      screen === 'settings' ? { tab: 'settings', settingsSection: 'business' } : { tab: screen }
     return { route, action: (!readOnly && FILL_IN[code]) || (OPEN[screen] ?? '開く') }
   }
   return { key: message, blocking, title, detail: detail.join('。'), open: open() }
@@ -140,9 +163,15 @@ export function needs65Hint(records: FilingRecord[], summary: BlueReturnSummary 
 }
 
 /** 提出した後に税額が変わったときの、直しかた。 */
-export function amendmentAdvice({ filed, now }: FiledDifference, due: string, today: string): string {
+export function amendmentAdvice(
+  { filed, now }: FiledDifference,
+  due: string,
+  today: string,
+): string {
   if (today <= due) return '期限までは、出し直せば最後に出したものが申告になります'
-  return now > filed ? '納める額が増えるときは「修正申告」を出します' : '納める額が減るときは、期限から5年以内なら「更正の請求」ができます'
+  return now > filed
+    ? '納める額が増えるときは「修正申告」を出します'
+    : '納める額が減るときは、期限から5年以内なら「更正の請求」ができます'
 }
 
 // --- 作成コーナーへの入力 -------------------------------------------------------
@@ -169,11 +198,17 @@ export function sheetParts(groups: readonly FilingSheetGroup[]): SheetPart[] {
 }
 
 /** 0円の入力欄。コーナーでは空欄のままでよいので、画面に出さない。 */
-export const isBlank = (item: FilingSheetItem): boolean => item.kind === 'input' && item.amount === 0
+export const isBlank = (item: FilingSheetItem): boolean =>
+  item.kind === 'input' && item.amount === 0
 
 export type SheetBlock =
   | { kind: 'fields'; items: FilingSheetItem[] }
-  | { kind: 'table'; name: string; columns: string[]; rows: { name: string; cells: (FilingSheetItem | null)[] }[] }
+  | {
+      kind: 'table'
+      name: string
+      columns: string[]
+      rows: { name: string; cells: (FilingSheetItem | null)[] }[]
+    }
 
 /** 1画面ぶんの項目を、続けて並べる欄と、表に組む欄に分ける。0円の欄と、0円しかない列は外す。 */
 export function sheetBlocks(items: readonly FilingSheetItem[]): SheetBlock[] {
@@ -199,32 +234,45 @@ export function sheetBlocks(items: readonly FilingSheetItem[]): SheetBlock[] {
 }
 
 /** 全角と半角の違いを除いて同じ文字か。コーナーの欄に合わせて全角にした名前を、元の名前と比べる。 */
-export const sameText = (a: string, b: string): boolean => a.normalize('NFKC') === b.normalize('NFKC')
+export const sameText = (a: string, b: string): boolean =>
+  a.normalize('NFKC') === b.normalize('NFKC')
 
 function tableOf(items: readonly FilingSheetItem[]) {
-  const at = (row: string, column: string) => items.find((i) => i.cell!.row === row && i.cell!.column === column) ?? null
+  const at = (row: string, column: string) =>
+    items.find((i) => i.cell!.row === row && i.cell!.column === column) ?? null
   const unique = (values: string[]) => [...new Set(values)]
   const names = unique(items.map((i) => i.cell!.row))
   // 合計まで0円の列（仕入の無い人の「仕入金額」）は、見比べるものも無い。
-  const columns = unique(items.map((i) => i.cell!.column)).filter((column) => items.some((i) => i.cell!.column === column && i.amount !== 0))
-  return { columns, rows: names.map((name) => ({ name, cells: columns.map((column) => at(name, column)) })) }
+  const columns = unique(items.map((i) => i.cell!.column)).filter((column) =>
+    items.some((i) => i.cell!.column === column && i.amount !== 0),
+  )
+  return {
+    columns,
+    rows: names.map((name) => ({ name, cells: columns.map((column) => at(name, column)) })),
+  }
 }
 
 /** コーナーに入れた値（`画面/欄` → 入れたときの値）。入れた後に帳簿が変わったかを、これで見分ける。 */
 export type Entered = Readonly<Record<string, string>>
 
-export const entryKey = (group: FilingSheetGroup, item: FilingSheetItem): string => `${group.id}/${item.field}`
+export const entryKey = (group: FilingSheetGroup, item: FilingSheetItem): string =>
+  `${group.id}/${item.field}`
 /** 画面そのものの済みの印。入れる欄が1つも無い画面にも付けられる。 */
 const doneKey = (group: FilingSheetGroup): string => `${group.id}/`
 
 /** この画面を入れ終えたことにする。前に入れて、今は無い欄は忘れる。 */
 export function markEntered(entered: Entered, group: FilingSheetGroup): Entered {
   const others = Object.entries(entered).filter(([key]) => !key.startsWith(`${group.id}/`))
-  return Object.fromEntries([...others, [doneKey(group), ''], ...group.items.filter((i) => !isBlank(i)).map((i) => [entryKey(group, i), i.value])])
+  return Object.fromEntries([
+    ...others,
+    [doneKey(group), ''],
+    ...group.items.filter((i) => !isBlank(i)).map((i) => [entryKey(group, i), i.value]),
+  ])
 }
 
 /** この画面を、まだ入れていないことに戻す。 */
-export const unmarkEntered = (entered: Entered, group: FilingSheetGroup): Entered => Object.fromEntries(Object.entries(entered).filter(([key]) => !key.startsWith(`${group.id}/`)))
+export const unmarkEntered = (entered: Entered, group: FilingSheetGroup): Entered =>
+  Object.fromEntries(Object.entries(entered).filter(([key]) => !key.startsWith(`${group.id}/`)))
 
 export interface GroupProgress {
   /** 済みの印があり、どの欄もそのときの値のまま。 */
@@ -240,11 +288,17 @@ export function groupProgress(entered: Entered, group: FilingSheetGroup): GroupP
   const items = group.items.filter((i) => !isBlank(i))
   const now = new Map(items.map((i) => [entryKey(group, i), i.value]))
   const inputs = items.filter((i) => i.kind === 'input')
-  const before = Object.entries(entered).filter(([key]) => key.startsWith(`${group.id}/`) && key !== doneKey(group))
+  const before = Object.entries(entered).filter(
+    ([key]) => key.startsWith(`${group.id}/`) && key !== doneKey(group),
+  )
   return {
     done: doneKey(group) in entered && items.every((i) => entered[entryKey(group, i)] === i.value),
     copied: inputs.filter((i) => entered[entryKey(group, i)] === i.value).length,
     total: inputs.length,
-    changed: before.flatMap(([key, value]) => (now.get(key) === value ? [] : [{ field: key.slice(group.id.length + 1), before: value, now: now.get(key) ?? null }])),
+    changed: before.flatMap(([key, value]) =>
+      now.get(key) === value
+        ? []
+        : [{ field: key.slice(group.id.length + 1), before: value, now: now.get(key) ?? null }],
+    ),
   }
 }

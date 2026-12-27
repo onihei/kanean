@@ -78,7 +78,12 @@ export function usedAccounts(entries: readonly EntryView[]): UsedAccount[] {
     const seen = new Set<string>()
     for (const l of lines) {
       const key = accountKey(l)
-      const row = found.get(key) ?? { key, label: l.subAccountName ? `${l.accountName} ／ ${l.subAccountName}` : l.accountName, count: 0, amount: 0 }
+      const row = found.get(key) ?? {
+        key,
+        label: l.subAccountName ? `${l.accountName} ／ ${l.subAccountName}` : l.accountName,
+        count: 0,
+        amount: 0,
+      }
       if (!seen.has(key)) row.count++
       seen.add(key)
       row.amount += l.amount

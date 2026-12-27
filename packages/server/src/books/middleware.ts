@@ -37,7 +37,10 @@ export function withBook(router: DbRouter): MiddlewareHandler<{ Variables: BookV
     if (requested) {
       const book = findBook(router, requested)
       if (!book) {
-        return c.json({ error: { code: 'book_not_found', message: '指定された帳簿が存在しません' } }, 404)
+        return c.json(
+          { error: { code: 'book_not_found', message: '指定された帳簿が存在しません' } },
+          404,
+        )
       }
       if (book.archivedAt != null && MUTATING.has(c.req.method)) {
         return c.json(

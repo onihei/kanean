@@ -1,8 +1,19 @@
 import { describe, it, expect } from 'vitest'
 import { yen, type BusinessCategory, type TaxRate } from '@kanean/shared'
-import { basePeriodTurnover, computeConsumptionTax, interimFilingCount, specialReliefOf, type ConsumptionSalesLine, type TaxableSales } from '../consumptionTax.js'
+import {
+  basePeriodTurnover,
+  computeConsumptionTax,
+  interimFilingCount,
+  specialReliefOf,
+  type ConsumptionSalesLine,
+  type TaxableSales,
+} from '../consumptionTax.js'
 
-const line = (rate: TaxRate, category: BusinessCategory, gross: number): ConsumptionSalesLine => ({ rate, category, gross: yen(gross) })
+const line = (rate: TaxRate, category: BusinessCategory, gross: number): ConsumptionSalesLine => ({
+  rate,
+  category,
+  gross: yen(gross),
+})
 
 describe('computeConsumptionTax — 簡易課税', () => {
   it('ゴールデン: 税込1,100万円@10%（第5種）→ 国390,000 / 地方110,000 / 合計500,000', () => {
@@ -14,7 +25,12 @@ describe('computeConsumptionTax — 簡易課税', () => {
     expect(r.localTax).toBe(110_000)
     expect(r.payable).toBe(500_000)
     expect(r.creditOptions).toEqual([
-      { kind: 'only', box: '⑤', categories: [5], credit: { food: 0, reduced: 0, standard: 390_000, total: 390_000 } },
+      {
+        kind: 'only',
+        box: '⑤',
+        categories: [5],
+        credit: { food: 0, reduced: 0, standard: 390_000, total: 390_000 },
+      },
     ])
   })
 
@@ -26,10 +42,25 @@ describe('computeConsumptionTax — 簡易課税', () => {
       sales: [line(8, 2, 10_240_000), line(10, 2, 7_680_000), line(10, 4, 280_000)],
     })
     // 付表4-3
-    expect(r.taxableSales).toEqual({ food: 0, reduced: 9_481_481, standard: 7_236_363, total: 16_717_844 }) // ①-1
-    expect(r.taxBase).toEqual({ food: 0, reduced: 9_481_000, standard: 7_236_000, total: 16_717_000 }) // ①
+    expect(r.taxableSales).toEqual({
+      food: 0,
+      reduced: 9_481_481,
+      standard: 7_236_363,
+      total: 16_717_844,
+    }) // ①-1
+    expect(r.taxBase).toEqual({
+      food: 0,
+      reduced: 9_481_000,
+      standard: 7_236_000,
+      total: 16_717_000,
+    }) // ①
     expect(r.salesTax).toEqual({ food: 0, reduced: 591_614, standard: 564_408, total: 1_156_022 }) // ②
-    expect(r.purchaseCredit).toEqual({ food: 0, reduced: 473_291, standard: 451_526, total: 924_817 }) // ④
+    expect(r.purchaseCredit).toEqual({
+      food: 0,
+      reduced: 473_291,
+      standard: 451_526,
+      total: 924_817,
+    }) // ④
     expect(r.creditTotal.total).toBe(924_817) // ⑦
     expect(r.nationalTax).toBe(231_200) // ⑨
     expect(r.localTax).toBe(65_200) // ⑬
@@ -52,8 +83,18 @@ describe('computeConsumptionTax — 簡易課税', () => {
     ])
     // 付表5-3 Ⅲ(3): 原則計算⑳より、1種類で75%以上の特例㉑のほうが控除額が大きい
     expect(r.creditOptions).toEqual([
-      { kind: 'one75', box: '㉑', categories: [2], credit: { food: 0, reduced: 473_291, standard: 451_526, total: 924_817 } },
-      { kind: 'principle', box: '⑳', categories: [2, 4], credit: { food: 0, reduced: 473_291, standard: 447_554, total: 920_845 } },
+      {
+        kind: 'one75',
+        box: '㉑',
+        categories: [2],
+        credit: { food: 0, reduced: 473_291, standard: 451_526, total: 924_817 },
+      },
+      {
+        kind: 'principle',
+        box: '⑳',
+        categories: [2, 4],
+        credit: { food: 0, reduced: 473_291, standard: 447_554, total: 920_845 },
+      },
     ])
   })
 
@@ -65,7 +106,12 @@ describe('computeConsumptionTax — 簡易課税', () => {
     })
     expect(r.salesTax.total).toBe(780_000)
     // 390,000×90% + (780,000−390,000)×70% = 351,000 + 273,000
-    expect(r.creditOptions[0]).toMatchObject({ kind: 'two75', box: '㉓', categories: [1, 3], credit: { total: 624_000 } })
+    expect(r.creditOptions[0]).toMatchObject({
+      kind: 'two75',
+      box: '㉓',
+      categories: [1, 3],
+      credit: { total: 624_000 },
+    })
     // 原則: 390,000×90% + 234,000×70% + 156,000×50% = 351,000 + 163,800 + 78,000
     expect(r.creditOptions.find((o) => o.kind === 'principle')?.credit.total).toBe(592_800)
     // 50%+20%=70% の組（第1種と第5種）は75%に届かないので選べない
@@ -127,14 +173,22 @@ describe('computeConsumptionTax — 中間納付', () => {
   const sales = [line(10, 5, 11_000_000)] // 差引税額 390,000 / 譲渡割額 110,000
 
   it('中間納付を差し引いて、納付税額を出す', () => {
-    const r = computeConsumptionTax({ method: 'simplified', sales, interim: { national: yen(150_000), local: yen(42_300) } })
+    const r = computeConsumptionTax({
+      method: 'simplified',
+      sales,
+      interim: { national: yen(150_000), local: yen(42_300) },
+    })
     expect(r.nationalPayable).toBe(240_000)
     expect(r.localPayable).toBe(67_700)
     expect(r.payable).toBe(307_700)
   })
 
   it('中間納付のほうが多ければ、還付になる', () => {
-    const r = computeConsumptionTax({ method: 'simplified', sales, interim: { national: yen(400_000), local: yen(112_800) } })
+    const r = computeConsumptionTax({
+      method: 'simplified',
+      sales,
+      interim: { national: yen(400_000), local: yen(112_800) },
+    })
     expect(r.nationalPayable).toBe(0)
     expect(r.nationalInterimRefund).toBe(10_000)
     expect(r.localInterimRefund).toBe(2_800)
@@ -151,7 +205,12 @@ describe('computeConsumptionTax — 飲食料品の税率 1%', () => {
   it('簡易課税: 1% の売上は税額と同じ額を控除し、残りだけにみなし仕入率を掛ける（納付6万円）', () => {
     const r = computeConsumptionTax({ method: 'simplified', sales: [food, goods] })
     expect(r.salesTax).toEqual({ food: 156_000, reduced: 0, standard: 234_000, total: 390_000 })
-    expect(r.purchaseCredit).toEqual({ food: 156_000, reduced: 0, standard: 187_200, total: 343_200 })
+    expect(r.purchaseCredit).toEqual({
+      food: 156_000,
+      reduced: 0,
+      standard: 187_200,
+      total: 343_200,
+    })
     expect(r.payable).toBe(60_000)
     expect(r.periodSales).toBe(23_000_000)
   })
@@ -159,18 +218,39 @@ describe('computeConsumptionTax — 飲食料品の税率 1%', () => {
   it('外食（第4種）もあるとき: 原則計算の控除は 20万円＋30万円（Q&A 問3-6）', () => {
     const r = computeConsumptionTax({ method: 'simplified', sales: [food, goods, eatIn] })
     const principle = r.creditOptions.find((o) => o.kind === 'principle')!
-    expect(principle.credit).toEqual({ food: 156_000, reduced: 0, standard: 234_000, total: 390_000 }) // 20万円＋30万円の国税分
+    expect(principle.credit).toEqual({
+      food: 156_000,
+      reduced: 0,
+      standard: 234_000,
+      total: 390_000,
+    }) // 20万円＋30万円の国税分
   })
 
   it('75% ルールは、1% の売上を除いて判定する（Q&A 問3-7: 800万円÷1,000万円＝80%）', () => {
-    const r = computeConsumptionTax({ method: 'simplified', sales: [line(1, 2, 25_250_000), line(10, 2, 8_800_000), line(10, 4, 2_200_000)] })
-    expect(r.categories.map((c) => [c.category, c.sharePercent])).toEqual([[2, 80], [4, 20]])
-    expect(r.creditOptions[0]).toEqual({ kind: 'one75', box: '㉑', categories: [2], credit: { food: 195_000, reduced: 0, standard: 624_000, total: 819_000 } })
+    const r = computeConsumptionTax({
+      method: 'simplified',
+      sales: [line(1, 2, 25_250_000), line(10, 2, 8_800_000), line(10, 4, 2_200_000)],
+    })
+    expect(r.categories.map((c) => [c.category, c.sharePercent])).toEqual([
+      [2, 80],
+      [4, 20],
+    ])
+    expect(r.creditOptions[0]).toEqual({
+      kind: 'one75',
+      box: '㉑',
+      categories: [2],
+      credit: { food: 195_000, reduced: 0, standard: 624_000, total: 819_000 },
+    })
   })
 
   it('3割特例でも、1% の売上の税額は全額控除する', () => {
     const r = computeConsumptionTax({ method: 'special30', sales: [food, goods] })
-    expect(r.purchaseCredit).toEqual({ food: 156_000, reduced: 0, standard: 163_800, total: 319_800 })
+    expect(r.purchaseCredit).toEqual({
+      food: 156_000,
+      reduced: 0,
+      standard: 163_800,
+      total: 319_800,
+    })
   })
 
   it('1% の売上だけなら、納める税額は無い', () => {
@@ -180,7 +260,12 @@ describe('computeConsumptionTax — 飲食料品の税率 1%', () => {
   })
 
   it('値引き・貸倒れがあっても、1% の分は納付も還付も貸倒れの税額だけになる', () => {
-    const r = computeConsumptionTax({ method: 'simplified', sales: [food], returns: [line(1, 2, 101_000)], badDebts: { 1: yen(202_000) } })
+    const r = computeConsumptionTax({
+      method: 'simplified',
+      sales: [food],
+      returns: [line(1, 2, 101_000)],
+      badDebts: { 1: yen(202_000) },
+    })
     expect(r.nationalTax).toBe(0)
     expect(r.nationalRefund).toBe(1_560) // 202,000 × 0.78/101
   })
@@ -203,19 +288,36 @@ describe('computeConsumptionTax — 2割特例・3割特例', () => {
 
   it('個人が使える年分: 2割特例は令和5〜8年分、3割特例は令和9・10年分', () => {
     expect([2022, 2023, 2026, 2027, 2028, 2029].map(specialReliefOf)).toEqual([
-      null, 'special20', 'special20', 'special30', 'special30', null,
+      null,
+      'special20',
+      'special20',
+      'special30',
+      'special30',
+      null,
     ])
   })
 })
 
 describe('interimFilingCount — 翌年の中間申告', () => {
   it('差引税額（国税）が48万円・400万円・4,800万円を超えると回数が増える', () => {
-    expect([480_000, 480_100, 4_000_000, 4_000_100, 48_000_100].map((n) => interimFilingCount(yen(n)))).toEqual([0, 1, 1, 3, 11])
+    expect(
+      [480_000, 480_100, 4_000_000, 4_000_100, 48_000_100].map((n) => interimFilingCount(yen(n))),
+    ).toEqual([0, 1, 1, 3, 11])
   })
 })
 
 describe('basePeriodTurnover — 基準期間の課税売上高', () => {
-  const sales = (over: Partial<TaxableSales>): TaxableSales => ({ sales: [], assetSales: [], returns: [], badDebts: {}, exports: yen(0), exportReturns: yen(0), nonTaxable: yen(0), outOfScope: yen(0), ...over })
+  const sales = (over: Partial<TaxableSales>): TaxableSales => ({
+    sales: [],
+    assetSales: [],
+    returns: [],
+    badDebts: {},
+    exports: yen(0),
+    exportReturns: yen(0),
+    nonTaxable: yen(0),
+    outOfScope: yen(0),
+    ...over,
+  })
 
   // 国税庁「令和8年分 消費税及び地方消費税の確定申告の手引き」の計算例: 1〜9月は免税で 7,500,000円、10月から課税で 3,300,000円。
   it('手引きの計算例: 免税だった月の売上はそのまま、課税事業者になってからは税抜き', () => {
@@ -227,14 +329,28 @@ describe('basePeriodTurnover — 基準期間の課税売上高', () => {
   })
 
   it('輸出の免税売上を足し、返品を引く。非課税と対象外は数えない', () => {
-    const of = sales({ sales: [line(10, 5, 8_800_000)], returns: [line(10, 5, 110_000)], exports: yen(4_100_000), exportReturns: yen(100_000), nonTaxable: yen(50_000), outOfScope: yen(30_000) })
+    const of = sales({
+      sales: [line(10, 5, 8_800_000)],
+      returns: [line(10, 5, 110_000)],
+      exports: yen(4_100_000),
+      exportReturns: yen(100_000),
+      nonTaxable: yen(50_000),
+      outOfScope: yen(30_000),
+    })
     expect(basePeriodTurnover({ untaxed: null, taxed: of })).toBe(8_000_000 - 100_000 + 4_000_000)
     expect(basePeriodTurnover({ untaxed: of, taxed: null })).toBe(8_800_000 - 110_000 + 4_000_000)
   })
 
   it('輸出の免税売上は、この期間の課税売上高に入り、税額には影響しない', () => {
-    const domestic = computeConsumptionTax({ method: 'simplified', sales: [line(10, 5, 8_800_000)] })
-    const both = computeConsumptionTax({ method: 'simplified', sales: [line(10, 5, 8_800_000)], exports: yen(4_000_000) })
+    const domestic = computeConsumptionTax({
+      method: 'simplified',
+      sales: [line(10, 5, 8_800_000)],
+    })
+    const both = computeConsumptionTax({
+      method: 'simplified',
+      sales: [line(10, 5, 8_800_000)],
+      exports: yen(4_000_000),
+    })
     expect(both.periodSales).toBe(12_000_000)
     expect({ ...both, periodSales: 0 }).toEqual({ ...domestic, periodSales: 0 })
   })

@@ -11,22 +11,35 @@ import { splitSuggestions } from './split.js'
 /** 手入力の日付と明細の日付のずれとして見込む日数。 */
 const MAX_DAYS = 3
 
-const shiftDays = (date: string, days: number): string => new Date(Date.parse(date) + days * 86_400_000).toISOString().slice(0, 10)
-const daysApart = (a: string, b: string): number => Math.abs(Date.parse(a) - Date.parse(b)) / 86_400_000
+const shiftDays = (date: string, days: number): string =>
+  new Date(Date.parse(date) + days * 86_400_000).toISOString().slice(0, 10)
+const daysApart = (a: string, b: string): number =>
+  Math.abs(Date.parse(a) - Date.parse(b)) / 86_400_000
 
 /** 取込明細から起こした下書きと、その1行目（取り込んだ口座）。口座間の振替としてまとめた下書きは除く。 */
-const imported = (drafts: readonly DraftView[]) => drafts.filter((d) => d.rawId != null && d.source !== 'transfer' && d.lines.length > 0).map((d) => ({ ...d, own: d.lines[0] }))
+const imported = (drafts: readonly DraftView[]) =>
+  drafts
+    .filter((d) => d.rawId != null && d.source !== 'transfer' && d.lines.length > 0)
+    .map((d) => ({ ...d, own: d.lines[0] }))
 
 /**
  * 同じ口座・同じ向き・同じ額の仕訳が、その口座の取込とは別に記帳してあるか（手入力、相手口座の明細から確定した振替など）。
  * 1件の仕訳は1件の明細にしか当てない。同じ口座から取り込んだ仕訳は、額が同じでも別の取引なので数えない。
  */
 function recordedElsewhere(db: DataDb, drafts: readonly DraftView[]): Map<number, DraftSuggestion> {
-  const targets = imported(drafts).sort((a, b) => a.entryDate.localeCompare(b.entryDate) || a.id - b.id)
+  const targets = imported(drafts).sort(
+    (a, b) => a.entryDate.localeCompare(b.entryDate) || a.id - b.id,
+  )
   const found = new Map<number, DraftSuggestion>()
   if (targets.length === 0) return found
 
-  const refOf = new Map(db.select({ id: subAccounts.id, ref: subAccounts.linkedAccountRef }).from(subAccounts).all().map((s) => [s.id, s.ref]))
+  const refOf = new Map(
+    db
+      .select({ id: subAccounts.id, ref: subAccounts.linkedAccountRef })
+      .from(subAccounts)
+      .all()
+      .map((s) => [s.id, s.ref]),
+  )
   const rows = db
     .select({
       entryId: journalEntries.id,
@@ -52,9 +65,12 @@ function recordedElsewhere(db: DataDb, drafts: readonly DraftView[]): Map<number
     .all()
   // 振替でまとめた仕訳は両方の口座の明細につながる。どちらかの明細から来ていれば、その口座では「別に記帳」ではない。
   const importedFrom = new Map<number, Set<string>>()
-  for (const r of rows) if (r.importedFrom) importedFrom.set(r.entryId, (importedFrom.get(r.entryId) ?? new Set()).add(r.importedFrom))
+  for (const r of rows)
+    if (r.importedFrom)
+      importedFrom.set(r.entryId, (importedFrom.get(r.entryId) ?? new Set()).add(r.importedFrom))
 
-  const keyOf = (l: { accountId: number; side: string; amount: number }) => `${l.accountId}:${l.side}:${l.amount}`
+  const keyOf = (l: { accountId: number; side: string; amount: number }) =>
+    `${l.accountId}:${l.side}:${l.amount}`
   const byAmount = new Map<string, typeof rows>()
   for (const r of rows) byAmount.set(keyOf(r), [...(byAmount.get(keyOf(r)) ?? []), r])
   const used = new Set<number>()
@@ -64,7 +80,10 @@ function recordedElsewhere(db: DataDb, drafts: readonly DraftView[]): Map<number
       .filter((r) => !used.has(r.entryId) && daysApart(r.date, entryDate) <= MAX_DAYS)
       .filter((r) => r.subAccountId == null || r.subAccountId === own.subAccountId)
       .filter((r) => !ref || !importedFrom.get(r.entryId)?.has(ref))
-      .sort((a, b) => daysApart(a.date, entryDate) - daysApart(b.date, entryDate) || a.entryId - b.entryId)
+      .sort(
+        (a, b) =>
+          daysApart(a.date, entryDate) - daysApart(b.date, entryDate) || a.entryId - b.entryId,
+      )
     if (!best) continue
     used.add(best.entryId)
     found.set(id, {
@@ -85,20 +104,58 @@ export function withSuggestions(db: DataDb, drafts: DraftView[]): DraftView[] {
   const recorded = recordedElsewhere(db, drafts)
   const deposits = imported(drafts).filter((d) => d.own.side === 'debit')
   const payers = payersOf(db, deposits)
-  const invoices = invoiceSuggestions(db, deposits.map((d) => ({ id: d.id, date: d.entryDate, amount: d.own.amount, description: d.description ?? '', payerId: payers.get(d.id)?.id ?? null })))
+  const invoices = invoiceSuggestions(
+    db,
+    deposits.map((d) => ({
+      id: d.id,
+      date: d.entryDate,
+      amount: d.own.amount,
+      description: d.description ?? '',
+      payerId: payers.get(d.id)?.id ?? null,
+    })),
+  )
   const transfers = new Map<number, DraftSuggestion>()
   for (const { out, in: into, confidence } of listTransferCandidates(db)) {
-    const pair = { kind: 'transfer', outRawId: out.id, inRawId: into.id, confidence: confidence === 'strong' ? 'high' : 'medium' } as const
+    const pair = {
+      kind: 'transfer',
+      outRawId: out.id,
+      inRawId: into.id,
+      confidence: confidence === 'strong' ? 'high' : 'medium',
+    } as const
     transfers.set(out.id, { ...pair, label: into.label })
     transfers.set(into.id, { ...pair, label: out.label })
   }
-  const candidates = new Map(drafts.map((d) => [d.id, [recorded.get(d.id), invoices.get(d.id), d.rawId == null ? undefined : transfers.get(d.rawId)].filter((s) => s !== undefined)]))
-  const { splits, uncovered } = splitSuggestions(db, drafts.filter((d) => !candidates.get(d.id)!.some((s) => s.confidence === 'high')), payers)
+  const candidates = new Map(
+    drafts.map((d) => [
+      d.id,
+      [
+        recorded.get(d.id),
+        invoices.get(d.id),
+        d.rawId == null ? undefined : transfers.get(d.rawId),
+      ].filter((s) => s !== undefined),
+    ]),
+  )
+  const { splits, uncovered } = splitSuggestions(
+    db,
+    drafts.filter((d) => !candidates.get(d.id)!.some((s) => s.confidence === 'high')),
+    payers,
+  )
   const cards = unlinkedCards(db, drafts)
   return drafts.map((d) => {
     const found = [...candidates.get(d.id)!, ...(splits.has(d.id) ? [splits.get(d.id)!] : [])]
     // 売上を立てずに回収だけを確定すると、売上が抜けて売掛金がマイナスになるので、そのまま確定させない。
-    const origin = uncovered.has(d.id) ? { ...d.origin, confidence: 'medium' as const, reason: '売掛金の残りより多い入金（売上をまだ入れていないかもしれません）' } : d.origin
-    return { ...d, origin, suggestion: found.find((s) => s.confidence === 'high') ?? found[0] ?? null, card: cards.get(d.id) ?? null }
+    const origin = uncovered.has(d.id)
+      ? {
+          ...d.origin,
+          confidence: 'medium' as const,
+          reason: '売掛金の残りより多い入金（売上をまだ入れていないかもしれません）',
+        }
+      : d.origin
+    return {
+      ...d,
+      origin,
+      suggestion: found.find((s) => s.confidence === 'high') ?? found[0] ?? null,
+      card: cards.get(d.id) ?? null,
+    }
   })
 }

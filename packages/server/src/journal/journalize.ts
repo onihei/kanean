@@ -29,9 +29,15 @@ interface SourceAccount {
 
 /** account_ref（取込元口座識別子）→ 補助科目とその親勘定科目。 */
 export function resolveSourceAccount(db: DataDb, accountRef: string): SourceAccount {
-  const sub = db.select().from(subAccounts).where(eq(subAccounts.linkedAccountRef, accountRef)).all()[0]
+  const sub = db
+    .select()
+    .from(subAccounts)
+    .where(eq(subAccounts.linkedAccountRef, accountRef))
+    .all()[0]
   if (!sub) {
-    throw new Error(`account_ref "${accountRef}" に対応する補助科目が未設定（linked_account_ref を設定してください）`)
+    throw new Error(
+      `account_ref "${accountRef}" に対応する補助科目が未設定（linked_account_ref を設定してください）`,
+    )
   }
   return { accountId: sub.accountId, subAccountId: sub.id }
 }
@@ -83,7 +89,12 @@ function journalizeRow(db: DataDb, raw: RawRow, ctx: JournalizeContext): void {
   })
 
   // 取込元口座（資産/負債）の税区分も既定で解決（通常は対象外）。手入力経路と表現を揃える。
-  const sourceResolved = ctx.tax({ accountId: ctx.source.accountId, subAccountId: ctx.source.subAccountId, amount: raw.amount, date: raw.txnDate })
+  const sourceResolved = ctx.tax({
+    accountId: ctx.source.accountId,
+    subAccountId: ctx.source.subAccountId,
+    amount: raw.amount,
+    date: raw.txnDate,
+  })
 
   // 資産口座の増減: 入金→借方 / 出金→貸方。相手は反対側。
   const sourceSide = direction === 'in' ? 'debit' : 'credit'
@@ -91,9 +102,27 @@ function journalizeRow(db: DataDb, raw: RawRow, ctx: JournalizeContext): void {
 
   const entryId = createTwoLineDraftEntry(
     db,
-    { fiscalYearId: fiscalYear.id, entryDate: raw.txnDate, description: raw.description, source: guess?.source ?? 'import', sourceRef: String(raw.id) },
-    { side: sourceSide, accountId: ctx.source.accountId, subAccountId: ctx.source.subAccountId, tax: sourceResolved, amount: raw.amount },
-    { side: counterSide, accountId: counterAccountId, subAccountId: counterSub, tax: counterResolved, amount: raw.amount },
+    {
+      fiscalYearId: fiscalYear.id,
+      entryDate: raw.txnDate,
+      description: raw.description,
+      source: guess?.source ?? 'import',
+      sourceRef: String(raw.id),
+    },
+    {
+      side: sourceSide,
+      accountId: ctx.source.accountId,
+      subAccountId: ctx.source.subAccountId,
+      tax: sourceResolved,
+      amount: raw.amount,
+    },
+    {
+      side: counterSide,
+      accountId: counterAccountId,
+      subAccountId: counterSub,
+      tax: counterResolved,
+      amount: raw.amount,
+    },
   )
 
   db.update(rawTransactions)
@@ -141,8 +170,17 @@ export function journalizeRawById(db: DataDb, rawId: number): void {
   if (raw.status !== 'pending') throw new Error('未仕訳(pending)の明細のみ仕訳化できます')
   db.transaction(() => {
     journalizeByTrack(db, raw)
-    const { journalEntryId } = db.select({ journalEntryId: rawTransactions.journalEntryId }).from(rawTransactions).where(eq(rawTransactions.id, rawId)).all()[0]
-    if (journalEntryId !== null) moveAttachments(db, { type: 'raw_transaction', id: rawId }, { type: 'journal_entry', id: journalEntryId })
+    const { journalEntryId } = db
+      .select({ journalEntryId: rawTransactions.journalEntryId })
+      .from(rawTransactions)
+      .where(eq(rawTransactions.id, rawId))
+      .all()[0]
+    if (journalEntryId !== null)
+      moveAttachments(
+        db,
+        { type: 'raw_transaction', id: rawId },
+        { type: 'journal_entry', id: journalEntryId },
+      )
   })
 }
 

@@ -9,7 +9,14 @@ import {
   yen,
 } from '@kanean/shared'
 
-export type { TaxExcludedPlRow, TaxExcludedPlSection, TaxExcludedProfitAndLoss, TaxSalesBase, TaxSalesRow, TaxSalesSummary }
+export type {
+  TaxExcludedPlRow,
+  TaxExcludedPlSection,
+  TaxExcludedProfitAndLoss,
+  TaxSalesBase,
+  TaxSalesRow,
+  TaxSalesSummary,
+}
 import { accountBalance } from '@kanean/core'
 import type { DataDb } from '../db/router.js'
 import { businessSettings, journalEntries, journalLines, taxCategories } from '../db/data/schema.js'
@@ -19,7 +26,6 @@ import { accountMetaById, assertValidPeriod, signed, type Period } from './base.
 /** 消費税まわりの集計（税区分別 課税売上・税抜損益計算書）。reports.ts（B3=#116）から分割。 */
 
 // --- 税区分別 課税売上集計（消費税申告の入力源 / roadmap Phase2） -----------
-
 
 /**
  * 税区分別 課税売上集計（消費税申告の入力源。accounting-spec §3）。
@@ -82,7 +88,9 @@ export function taxSalesSummary(db: DataDb, fiscalYearId: number): TaxSalesSumma
   // 税率降順・通常→返還→貸倒の順。
   const adjOrder: Record<string, number> = { none: 0, return: 1, bad_debt: 2 }
   const rows = [...byCat.values()].sort(
-    (a, b) => (b.rate ?? 0) - (a.rate ?? 0) || (adjOrder[a.adjustment] ?? 9) - (adjOrder[b.adjustment] ?? 9),
+    (a, b) =>
+      (b.rate ?? 0) - (a.rate ?? 0) ||
+      (adjOrder[a.adjustment] ?? 9) - (adjOrder[b.adjustment] ?? 9),
   )
 
   // 税率別の税抜の課税売上（通常の売上だけ。返還・貸倒れは控除側）。明細ごとの税抜額の合計なので、
@@ -112,7 +120,6 @@ export function taxSalesSummary(db: DataDb, fiscalYearId: number): TaxSalesSumma
 
 // --- 税抜損益計算書（消費税申告の入力源 / roadmap Phase2） -------------------
 
-
 /**
  * 税抜損益計算書（roadmap Phase2 / 消費税申告の入力源）。
  * 税込経理で記帳された confirmed 仕訳の PL 科目について、行単位の内税（tax_amount）を
@@ -121,7 +128,11 @@ export function taxSalesSummary(db: DataDb, fiscalYearId: number): TaxSalesSumma
  * - 開始残高は PL に存在しないため発生高のみで算出。
  * ⚠️ 納付税額の算定・申告様式は Phase4（税理士サインオフ必須）。本表は集計のみ。
  */
-export function taxExcludedProfitAndLoss(db: DataDb, fiscalYearId: number, period?: Period): TaxExcludedProfitAndLoss {
+export function taxExcludedProfitAndLoss(
+  db: DataDb,
+  fiscalYearId: number,
+  period?: Period,
+): TaxExcludedProfitAndLoss {
   assertValidPeriod(period)
   const bs = db.select().from(businessSettings).all()[0]
   const accountingMethod = bs?.accountingMethod ?? 'tax_included'
@@ -206,4 +217,3 @@ export function taxExcludedProfitAndLoss(db: DataDb, fiscalYearId: number, perio
     netIncomeGross: yen(sales.gross - costOfSales.gross - expenses.gross + otherIncome.gross),
   }
 }
-

@@ -19,7 +19,15 @@ describe('書類の発行', () => {
     const id = createDocument(db, input)
     await issueDocument(db, BOOK, id)
     const doc = getDocument(db, id)
-    expect(doc).toMatchObject({ status: 'issued', copies: [{ fileName: '20260331_株式会社ソラノワ_請求書_2026-001.pdf', contentType: 'application/pdf' }] })
+    expect(doc).toMatchObject({
+      status: 'issued',
+      copies: [
+        {
+          fileName: '20260331_株式会社ソラノワ_請求書_2026-001.pdf',
+          contentType: 'application/pdf',
+        },
+      ],
+    })
     expect(doc.journalEntryId).not.toBeNull()
     const copy = readAttachmentBytes(BOOK, getAttachmentRow(db, doc.copies[0].id)!)
     expect(copy.equals(Buffer.from(await renderDocument(db, input)))).toBe(true)
@@ -27,9 +35,16 @@ describe('書類の発行', () => {
 
   it('見積書は発行済みにするだけで、仕訳は作らない', async () => {
     const { db } = openBook()
-    const id = createDocument(db, invoice({ docType: 'quote', counterpartyId: createCounterparty(db, { name: 'ソラノワ' }) }))
+    const id = createDocument(
+      db,
+      invoice({ docType: 'quote', counterpartyId: createCounterparty(db, { name: 'ソラノワ' }) }),
+    )
     await issueDocument(db, BOOK, id)
-    expect(getDocument(db, id)).toMatchObject({ status: 'issued', journalEntryId: null, copies: [{}] })
+    expect(getDocument(db, id)).toMatchObject({
+      status: 'issued',
+      journalEntryId: null,
+      copies: [{}],
+    })
     expect(db.select().from(journalEntries).all()).toEqual([])
   })
 
@@ -55,13 +70,18 @@ describe('書類の発行', () => {
 
   it('入金まで済んだ請求書は、入金を取り消してから下書きに戻す', async () => {
     const { db } = openBook()
-    const id = createDocument(db, invoice({ counterpartyId: createCounterparty(db, { name: 'ソラノワ' }) }))
+    const id = createDocument(
+      db,
+      invoice({ counterpartyId: createCounterparty(db, { name: 'ソラノワ' }) }),
+    )
     await issueDocument(db, BOOK, id)
     collectPayment(db, { documentId: id, paymentDate: '2026-04-30' })
     expect(() => reopenDocument(db, id)).toThrow(/先に入金を取り消して/)
     cancelPayment(db, id)
     reopenDocument(db, id)
-    expect(db.select().from(journalEntries).where(eq(journalEntries.source, 'invoice')).all()).toEqual([])
+    expect(
+      db.select().from(journalEntries).where(eq(journalEntries.source, 'invoice')).all(),
+    ).toEqual([])
   })
 })
 
@@ -74,8 +94,15 @@ describe('書類の紙面', () => {
 
   it('明細が多ければページを増やす。書きかけでも描ける', async () => {
     const { db } = openBook()
-    const pages = async (n: number) => (await PDFDocument.load(await renderDocument(db, invoice({ lines: Array.from({ length: n }, () => line(1000)) })))).getPageCount()
+    const pages = async (n: number) =>
+      (
+        await PDFDocument.load(
+          await renderDocument(db, invoice({ lines: Array.from({ length: n }, () => line(1000)) })),
+        )
+      ).getPageCount()
     expect([await pages(1), await pages(40), await pages(80)]).toEqual([1, 2, 4])
-    await expect(renderDocument(db, { docType: 'invoice', lines: [] })).resolves.toBeInstanceOf(Uint8Array)
+    await expect(renderDocument(db, { docType: 'invoice', lines: [] })).resolves.toBeInstanceOf(
+      Uint8Array,
+    )
   })
 })

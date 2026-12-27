@@ -55,7 +55,10 @@ export interface NewDocument {
 }
 
 /** ある画面に重ねて開く、科目（または補助科目）の元帳。 */
-export const ledgerRoute = (tab: TabKey, { accountId, subAccountId }: { accountId: number; subAccountId: number | null }): Route => ({
+export const ledgerRoute = (
+  tab: TabKey,
+  { accountId, subAccountId }: { accountId: number; subAccountId: number | null },
+): Route => ({
   tab,
   ledgerAccountId: accountId,
   ledgerSubId: subAccountId ?? undefined,
@@ -80,24 +83,35 @@ function parsePath(path: string): Route {
     return route
   }
   if (tab === 'settings' && rest[0]) return { tab, settingsSection: rest[0] }
-  if (tab === 'services' && /^[0-9]+$/.test(rest[0] ?? '')) return { tab, serviceSubId: Number(rest[0]) }
+  if (tab === 'services' && /^[0-9]+$/.test(rest[0] ?? ''))
+    return { tab, serviceSubId: Number(rest[0]) }
   if (tab === 'assets' && rest[0] === 'schedule' && /^[0-9]+$/.test(rest[1] ?? ''))
     return { tab, assetScheduleId: Number(rest[1]) }
   if (tab === 'invoices') return { tab, ...parseDocumentPath(rest) }
   return { tab }
 }
 
-const isDocumentType = (s: string | undefined): s is DocumentType => s !== undefined && Object.hasOwn(DOCUMENT_LABELS, s)
+const isDocumentType = (s: string | undefined): s is DocumentType =>
+  s !== undefined && Object.hasOwn(DOCUMENT_LABELS, s)
 
-function parseDocumentPath([first, second, third, fourth]: readonly string[]): Pick<Route, 'documentType' | 'documentId' | 'newDocument'> {
+function parseDocumentPath([first, second, third, fourth]: readonly string[]): Pick<
+  Route,
+  'documentType' | 'documentId' | 'newDocument'
+> {
   if (/^[0-9]+$/.test(first ?? '')) return { documentId: Number(first) }
   if (isDocumentType(first)) return first === 'invoice' ? {} : { documentType: first }
   if (first !== 'new' || !isDocumentType(second)) return {}
-  return { newDocument: { docType: second, ...(third === 'from' && /^[0-9]+$/.test(fourth ?? '') && { fromId: Number(fourth) }) } }
+  return {
+    newDocument: {
+      docType: second,
+      ...(third === 'from' && /^[0-9]+$/.test(fourth ?? '') && { fromId: Number(fourth) }),
+    },
+  }
 }
 
 /** いまの URL が指す会計年度。既定の年度なら undefined。 */
-export const hashYear = (): number | undefined => (typeof window === 'undefined' ? undefined : (parseHash(window.location.hash).year ?? undefined))
+export const hashYear = (): number | undefined =>
+  typeof window === 'undefined' ? undefined : (parseHash(window.location.hash).year ?? undefined)
 
 export function formatHash(route: Route): string {
   const year = route.year === undefined ? hashYear() : route.year
@@ -110,12 +124,15 @@ function formatPath(route: Route): string {
     return route.ledgerSubId != null ? `${base}/sub/${route.ledgerSubId}` : base
   }
   if (route.tab === 'settings' && route.settingsSection) return `#settings/${route.settingsSection}`
-  if (route.tab === 'services' && route.serviceSubId != null) return `#services/${route.serviceSubId}`
-  if (route.tab === 'assets' && route.assetScheduleId != null) return `#assets/schedule/${route.assetScheduleId}`
+  if (route.tab === 'services' && route.serviceSubId != null)
+    return `#services/${route.serviceSubId}`
+  if (route.tab === 'assets' && route.assetScheduleId != null)
+    return `#assets/schedule/${route.assetScheduleId}`
   if (route.tab === 'invoices') {
     const { documentId, documentType, newDocument } = route
     if (documentId != null) return `#invoices/${documentId}`
-    if (newDocument) return `#invoices/new/${newDocument.docType}${newDocument.fromId ? `/from/${newDocument.fromId}` : ''}`
+    if (newDocument)
+      return `#invoices/new/${newDocument.docType}${newDocument.fromId ? `/from/${newDocument.fromId}` : ''}`
     if (documentType && documentType !== 'invoice') return `#invoices/${documentType}`
   }
   return `#${route.tab}`

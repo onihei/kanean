@@ -300,7 +300,8 @@ export interface ComparativeRow extends CompareCell {
   contra: boolean
 }
 /** 比べる試算表の、補助科目1つの行。 */
-export interface ComparativeSubRow extends CompareCell, Pick<TrialSubRow, 'subAccountId' | 'name'> {}
+export interface ComparativeSubRow
+  extends CompareCell, Pick<TrialSubRow, 'subAccountId' | 'name'> {}
 export interface ComparativeTrialRow extends ComparativeRow {
   /** 補助科目ごとの内訳。どちらの年も補助科目を使っていない科目では空。 */
   subs: ComparativeSubRow[]

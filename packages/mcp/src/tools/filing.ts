@@ -3,7 +3,12 @@ import path from 'node:path'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { FILING_PART_LABELS, FILING_PARTS } from '@kanean/shared'
 import { z } from 'zod'
-import type { FilingInstructionSheet, FilingPrecheck, FilingRecord, FilingSheetGroup } from '../apiTypes.js'
+import type {
+  FilingInstructionSheet,
+  FilingPrecheck,
+  FilingRecord,
+  FilingSheetGroup,
+} from '../apiTypes.js'
 import { ok, problem } from '../result.js'
 import { bookArg, defineTool, query, yearArg, type ToolDeps } from './register.js'
 
@@ -25,13 +30,33 @@ const CONTENT_TYPES: Record<string, string> = {
   '.heif': 'image/heif',
 }
 
-const screenName = ({ screen, subject }: FilingSheetGroup): string => (subject ? `${screen}（${subject}）` : screen)
+const screenName = ({ screen, subject }: FilingSheetGroup): string =>
+  subject ? `${screen}（${subject}）` : screen
 
 /** 始める前に見る全体。画面の一覧と、帳簿に無いので利用者に聞くこと。 */
-const overviewOf = ({ year, groups, checksum, consumptionApplicable, disclaimer }: FilingInstructionSheet) => ({
+const overviewOf = ({
   year,
-  parts: FILING_PARTS.map((part) => ({ part, label: FILING_PART_LABELS[part], screens: groups.filter((g) => g.part === part).map(screenName) })).filter((p) => p.screens.length > 0),
-  askFirst: groups.flatMap((g) => g.items.filter((i) => i.kind === 'ask').map((i) => ({ part: g.part, screen: screenName(g), field: i.field, note: i.note ?? undefined }))),
+  groups,
+  checksum,
+  consumptionApplicable,
+  disclaimer,
+}: FilingInstructionSheet) => ({
+  year,
+  parts: FILING_PARTS.map((part) => ({
+    part,
+    label: FILING_PART_LABELS[part],
+    screens: groups.filter((g) => g.part === part).map(screenName),
+  })).filter((p) => p.screens.length > 0),
+  askFirst: groups.flatMap((g) =>
+    g.items
+      .filter((i) => i.kind === 'ask')
+      .map((i) => ({
+        part: g.part,
+        screen: screenName(g),
+        field: i.field,
+        note: i.note ?? undefined,
+      })),
+  ),
   checksum,
   consumptionApplicable,
   disclaimer,
@@ -43,7 +68,12 @@ const screenOf = (g: FilingSheetGroup) => ({
   guide: g.guide ?? undefined,
   items: g.items
     .filter((i) => i.kind !== 'input' || i.amount !== 0)
-    .map(({ kind, field, value, note }) => ({ kind, field, value: kind === 'ask' ? undefined : value, note: note ?? undefined })),
+    .map(({ kind, field, value, note }) => ({
+      kind,
+      field,
+      value: kind === 'ask' ? undefined : value,
+      note: note ?? undefined,
+    })),
 })
 
 export function registerFilingTools(server: McpServer, deps: ToolDeps): void {
@@ -98,13 +128,18 @@ export function registerFilingTools(server: McpServer, deps: ToolDeps): void {
         '項目は input（入力する）/ select（選ぶ）/ ask（帳簿に無いので利用者が答える）/ ' +
         'verify（コーナーが計算する欄。入力せず、同じ値かを確かめる）の4種。0円の欄は省いてある（空欄のまま）。',
       inputSchema: {
-        part: z.enum(FILING_PARTS).optional().describe('statement=決算書 / income_tax=所得税 / consumption=消費税。この順に進める'),
+        part: z
+          .enum(FILING_PARTS)
+          .optional()
+          .describe('statement=決算書 / income_tax=所得税 / consumption=消費税。この順に進める'),
         ...yearArg,
         ...bookArg,
       },
     },
     async ({ part }, call) => {
-      const { sheet } = await call<{ sheet: FilingInstructionSheet | null }>('/api/filing/instruction-sheet')
+      const { sheet } = await call<{ sheet: FilingInstructionSheet | null }>(
+        '/api/filing/instruction-sheet',
+      )
       if (!sheet) {
         return problem('開いている会計年度がありません。', {
           code: 'no_open_year',
@@ -128,12 +163,19 @@ export function registerFilingTools(server: McpServer, deps: ToolDeps): void {
       if (groups.length === 0) {
         return problem(`${FILING_PART_LABELS[part]}の申告書は、この帳簿では作れません。`, {
           code: 'part_not_applicable',
-          nextActions: ['免税か、計算に対応していない課税方式です。Kanean の「消費税」の画面で理由を確かめる'],
+          nextActions: [
+            '免税か、計算に対応していない課税方式です。Kanean の「消費税」の画面で理由を確かめる',
+          ],
           openInApp: 'tax',
         })
       }
       return ok({
-        data: { year: sheet.year, part, screens: groups.map(screenOf), checksum: part === 'statement' ? undefined : sheet.checksum },
+        data: {
+          year: sheet.year,
+          part,
+          screens: groups.map(screenOf),
+          checksum: part === 'statement' ? undefined : sheet.checksum,
+        },
         counts: { screens: groups.length },
         nextActions: [
           '転記する数値・選択はこの指示書のみを源とする（計算・推測・補完で値を作らない）',
@@ -166,7 +208,9 @@ export function registerFilingTools(server: McpServer, deps: ToolDeps): void {
         attachmentPaths: z
           .array(z.string())
           .optional()
-          .describe('控えファイル（PDF 等）のローカルパス。受信通知・申告書控えのダウンロード先を指定する'),
+          .describe(
+            '控えファイル（PDF 等）のローカルパス。受信通知・申告書控えのダウンロード先を指定する',
+          ),
         ...yearArg,
         ...bookArg,
       },
@@ -219,7 +263,9 @@ export function registerFilingTools(server: McpServer, deps: ToolDeps): void {
         nextActions: [
           '記録と控えは Kanean の確定申告画面から確認できる',
           ...(args.method === 'corner_etax' && args.taxKind === 'income_tax'
-            ? ['e-Tax 送信を記録した。青色申告特別控除（65万円）の設定が実態と合っているか、画面の案内から確認する']
+            ? [
+                'e-Tax 送信を記録した。青色申告特別控除（65万円）の設定が実態と合っているか、画面の案内から確認する',
+              ]
             : []),
         ],
         openInApp: 'filing',

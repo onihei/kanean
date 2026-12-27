@@ -1,6 +1,16 @@
 import { type Yen, yen, applyRate } from '@kanean/shared'
-import type { DeductionBox, DeductionKey, DeductionWorksheet, ManualDeductionKey } from '@kanean/shared'
-import { basicDeduction, dependentIncomeLimit, singleParentDeduction, studentIncomeLimit } from './taxYear.js'
+import type {
+  DeductionBox,
+  DeductionKey,
+  DeductionWorksheet,
+  ManualDeductionKey,
+} from '@kanean/shared'
+import {
+  basicDeduction,
+  dependentIncomeLimit,
+  singleParentDeduction,
+  studentIncomeLimit,
+} from './taxYear.js'
 
 /**
  * 所得控除の計算（確定申告書 第一表 ⑬〜㉙）。
@@ -20,7 +30,10 @@ export interface DeductionResult {
   note: string | null
 }
 
-const result = (amount: number, note: string | null = null): DeductionResult => ({ amount: yen(amount), note })
+const result = (amount: number, note: string | null = null): DeductionResult => ({
+  amount: yen(amount),
+  note,
+})
 
 // --- ⑮ 生命保険料控除 --------------------------------------------------------
 
@@ -125,15 +138,21 @@ export function spouseDeduction(
     return { ...result(man((w.elderly ? [48, 32, 16] : [38, 26, 13])[col])), special: false }
   }
   const row = SPOUSE_SPECIAL.find(([upTo]) => w.income <= man(upTo))
-  if (!row) return { ...result(0, '配偶者の合計所得金額が133万円を超えるため対象外'), special: false }
+  if (!row)
+    return { ...result(0, '配偶者の合計所得金額が133万円を超えるため対象外'), special: false }
   return { ...result(man(row[col + 1])), special: true }
 }
 
 // --- ㉓㉔ 扶養控除・特定親族特別控除 --------------------------------------------
 
-export function dependentsDeduction(w: NonNullable<DeductionWorksheet['dependents']>): DeductionResult {
+export function dependentsDeduction(
+  w: NonNullable<DeductionWorksheet['dependents']>,
+): DeductionResult {
   return result(
-    w.general * man(38) + w.specific * man(63) + w.elderlyCohabiting * man(58) + w.elderlyOther * man(48),
+    w.general * man(38) +
+      w.specific * man(63) +
+      w.elderlyCohabiting * man(58) +
+      w.elderlyOther * man(48),
   )
 }
 
@@ -196,7 +215,9 @@ export function medicalDeduction(
   const amount = Math.min(man(200), Math.max(0, net - floorAmount))
   return result(
     amount,
-    net > 0 && amount === 0 ? `足切り額 ${floorAmount.toLocaleString('ja-JP')}円以下のため控除なし` : null,
+    net > 0 && amount === 0
+      ? `足切り額 ${floorAmount.toLocaleString('ja-JP')}円以下のため控除なし`
+      : null,
   )
 }
 
@@ -206,28 +227,32 @@ export function donationDeduction(
 ): DeductionResult {
   const paid = w.furusato + w.other
   const cap = applyRate(yen(Math.max(0, income)), 40, 100)
-  return result(Math.max(0, Math.min(paid, cap) - 2_000), paid > cap ? '所得の40%を超える分は対象外' : null)
+  return result(
+    Math.max(0, Math.min(paid, cap) - 2_000),
+    paid > cap ? '所得の40%を超える分は対象外' : null,
+  )
 }
 
 // --- 第一表の並びへ組み立て ---------------------------------------------------
 
 /** 第一表の所得控除欄（印字順・令和8年分以降の様式の欄番号）。 */
-export const DEDUCTION_BOXES: readonly { key: DeductionKey; box: string | null; label: string }[] = [
-  { key: 'socialInsurance', box: '⑬', label: '社会保険料控除' },
-  { key: 'smallBusinessMutualAid', box: '⑭', label: '小規模企業共済等掛金控除' },
-  { key: 'lifeInsurance', box: '⑮', label: '生命保険料控除' },
-  { key: 'earthquakeInsurance', box: '⑯', label: '地震保険料控除' },
-  { key: 'widowSingleParent', box: '⑰⑱', label: '寡婦・ひとり親控除' },
-  { key: 'studentDisability', box: '⑲⑳', label: '勤労学生・障害者控除' },
-  { key: 'spouse', box: '㉑㉒', label: '配偶者（特別）控除' },
-  { key: 'dependents', box: '㉓', label: '扶養控除' },
-  { key: 'specificRelatives', box: '㉔', label: '特定親族特別控除' },
-  { key: 'basic', box: '㉕', label: '基礎控除' },
-  { key: 'casualtyLoss', box: '㉗', label: '雑損控除' },
-  { key: 'medical', box: '㉘', label: '医療費控除' },
-  { key: 'donation', box: '㉙', label: '寄附金控除' },
-  { key: 'other', box: null, label: '欄が決まっていない控除' },
-]
+export const DEDUCTION_BOXES: readonly { key: DeductionKey; box: string | null; label: string }[] =
+  [
+    { key: 'socialInsurance', box: '⑬', label: '社会保険料控除' },
+    { key: 'smallBusinessMutualAid', box: '⑭', label: '小規模企業共済等掛金控除' },
+    { key: 'lifeInsurance', box: '⑮', label: '生命保険料控除' },
+    { key: 'earthquakeInsurance', box: '⑯', label: '地震保険料控除' },
+    { key: 'widowSingleParent', box: '⑰⑱', label: '寡婦・ひとり親控除' },
+    { key: 'studentDisability', box: '⑲⑳', label: '勤労学生・障害者控除' },
+    { key: 'spouse', box: '㉑㉒', label: '配偶者（特別）控除' },
+    { key: 'dependents', box: '㉓', label: '扶養控除' },
+    { key: 'specificRelatives', box: '㉔', label: '特定親族特別控除' },
+    { key: 'basic', box: '㉕', label: '基礎控除' },
+    { key: 'casualtyLoss', box: '㉗', label: '雑損控除' },
+    { key: 'medical', box: '㉘', label: '医療費控除' },
+    { key: 'donation', box: '㉙', label: '寄附金控除' },
+    { key: 'other', box: null, label: '欄が決まっていない控除' },
+  ]
 
 export interface ResolveDeductionsInput {
   year: number
@@ -251,9 +276,13 @@ function fromWorksheet(
     case 'earthquakeInsurance':
       return w.earthquakeInsurance ? earthquakeInsuranceDeduction(w.earthquakeInsurance) : null
     case 'widowSingleParent':
-      return w.widowSingleParent ? widowSingleParentDeduction(year, totalIncome, w.widowSingleParent) : null
+      return w.widowSingleParent
+        ? widowSingleParentDeduction(year, totalIncome, w.widowSingleParent)
+        : null
     case 'studentDisability':
-      return w.studentDisability ? studentDisabilityDeduction(year, totalIncome, w.studentDisability) : null
+      return w.studentDisability
+        ? studentDisabilityDeduction(year, totalIncome, w.studentDisability)
+        : null
     case 'spouse':
       return w.spouse ? spouseDeduction(year, totalIncome, w.spouse) : null
     case 'dependents':
@@ -277,7 +306,11 @@ export function resolveDeductions(input: ResolveDeductionsInput): DeductionBox[]
     if (key === 'basic') {
       const amount = basicDeduction(input.year, input.totalIncome)
       return {
-        key, box, label, amount, source: 'auto',
+        key,
+        box,
+        label,
+        amount,
+        source: 'auto',
         note: amount === 0 ? '合計所得金額が2,500万円を超えるため対象外' : null,
       }
     }

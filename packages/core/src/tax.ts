@@ -11,7 +11,11 @@ import { type Yen, yen, applyRate, type Rounding, type TaxRate } from '@kanean/s
  * 整数 num/den 按分（applyRate）で桁落ちなく算出。端数は呼び出し側設定（既定 floor）。
  * rate<=0（非課税/対象外）は 0。
  */
-export function inclusiveTax(grossTaxIncluded: Yen, rate: number, rounding: Rounding = 'floor'): Yen {
+export function inclusiveTax(
+  grossTaxIncluded: Yen,
+  rate: number,
+  rounding: Rounding = 'floor',
+): Yen {
   if (rate <= 0) return yen(0)
   return applyRate(grossTaxIncluded, rate, 100 + rate, rounding)
 }

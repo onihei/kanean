@@ -34,8 +34,13 @@ export async function renderShohiForm(db: DataDb, fiscalYearId: number): Promise
   if (!r.calc) throw new ConsumptionFormUnavailableError(r.note ?? '消費税の申告額を計算できません')
   const layout = shohiLayout(r.year)
   if (!layout) {
-    const changing = '飲食料品の税率が変わるため、国税庁が様式を作り直しています。税額の計算は、この年分も使えます'
-    throw new UnsupportedFormYearError('消費税申告書', r.year, r.year >= 2027 ? changing : undefined)
+    const changing =
+      '飲食料品の税率が変わるため、国税庁が様式を作り直しています。税額の計算は、この年分も使えます'
+    throw new UnsupportedFormYearError(
+      '消費税申告書',
+      r.year,
+      r.year >= 2027 ? changing : undefined,
+    )
   }
 
   const settings = getBusinessSettings(db)
@@ -53,11 +58,25 @@ export async function renderShohiForm(db: DataDb, fiscalYearId: number): Promise
     },
     { ref: layout.pages.second, draw: (page) => drawSecond(page, layout, settings, r, calc) },
     ...(special
-      ? [{ ref: layout.pages.schedule6, draw: (page: FormPage) => drawSchedule6(page, layout, settings, r, calc) }]
+      ? [
+          {
+            ref: layout.pages.schedule6,
+            draw: (page: FormPage) => drawSchedule6(page, layout, settings, r, calc),
+          },
+        ]
       : [
-          { ref: layout.pages.schedule43, draw: (page: FormPage) => drawSchedule43(page, layout, settings, r, calc) },
-          { ref: layout.pages.schedule53[0], draw: (page: FormPage) => drawSchedule53(page, layout, settings, r, calc) },
-          { ref: layout.pages.schedule53[1], draw: (page: FormPage) => drawSchedule53Choice(page, layout, calc) },
+          {
+            ref: layout.pages.schedule43,
+            draw: (page: FormPage) => drawSchedule43(page, layout, settings, r, calc),
+          },
+          {
+            ref: layout.pages.schedule53[0],
+            draw: (page: FormPage) => drawSchedule53(page, layout, settings, r, calc),
+          },
+          {
+            ref: layout.pages.schedule53[1],
+            draw: (page: FormPage) => drawSchedule53Choice(page, layout, calc),
+          },
         ]),
   ]
 
@@ -76,9 +95,17 @@ const center = { align: 'center', size: 11, pad: 2 } as const
 /** 還付になる欄の記号。様式の指示（マイナス「－」を付す）に合わせる。 */
 const MINUS = '－'
 
-function drawDate(page: FormPage, cells: DateCells, year: number, month: number, day: number): void {
+function drawDate(
+  page: FormPage,
+  cells: DateCells,
+  year: number,
+  month: number,
+  day: number,
+): void {
   const values = ['令和', year - 2018, month, day]
-  cells.forEach((cell, i) => page.text(cell, String(values[i]), { ...center, size: i === 0 ? 9 : 11 }))
+  cells.forEach((cell, i) =>
+    page.text(cell, String(values[i]), { ...center, size: i === 0 ? 9 : 11 }),
+  )
 }
 
 function drawPeriod(page: FormPage, f: { from: DateCells; to: DateCells }, year: number): void {
@@ -117,7 +144,8 @@ function drawFirst(
   page.text(header.taxOffice, settings.taxOffice, center)
   drawIdentity(page, header, settings, r.year)
 
-  const put = (field: AmountField, value: number): void => page.amount(field.rect, value, { size: 12, zeros: field.zeros })
+  const put = (field: AmountField, value: number): void =>
+    page.amount(field.rect, value, { size: 12, zeros: field.zeros })
   put(amounts.taxBase, calc.taxBase.total)
   put(amounts.salesTax, calc.salesTax.total)
   put(amounts.recoveredTax, calc.recoveredTax.total)
@@ -142,7 +170,12 @@ function drawFirst(
   for (const rect of notes) page.text(rect, '2', center)
 }
 
-function drawSimplifiedNotes(page: FormPage, layout: ShohiLayout, r: ConsumptionTaxReturn, calc: ConsumptionTaxCalc): void {
+function drawSimplifiedNotes(
+  page: FormPage,
+  layout: ShohiLayout,
+  r: ConsumptionTaxReturn,
+  calc: ConsumptionTaxCalc,
+): void {
   const f = layout.simplified
   page.amount(layout.first.amounts.basePeriodSales.rect, r.basePeriod.sales ?? 0, { size: 12 })
   if (calc.method !== 'simplified') {
@@ -153,7 +186,11 @@ function drawSimplifiedNotes(page: FormPage, layout: ShohiLayout, r: Consumption
   page.amount(layout.first.amounts.periodSales.rect, calc.periodSales, { size: 12 })
   for (const { category, sales, sharePercent } of calc.categories) {
     page.amount(f.categorySales[category - 1], Math.round(sales.total / 1000), { size: 11 })
-    page.text(f.categoryShares[category - 1], sharePercent.toFixed(1), { align: 'right', size: 11, pad: 40 })
+    page.text(f.categoryShares[category - 1], sharePercent.toFixed(1), {
+      align: 'right',
+      size: 11,
+      pad: 40,
+    })
   }
   const applied = calc.creditOptions[0]?.kind
   page.text(f.ratioSpecial, applied === 'one75' || applied === 'two75' ? '1' : '2', center)
@@ -161,7 +198,9 @@ function drawSimplifiedNotes(page: FormPage, layout: ShohiLayout, r: Consumption
 
 function drawGeneralNotes(page: FormPage, layout: ShohiLayout, r: ConsumptionTaxReturn): void {
   page.text(layout.general.creditMethod, '8', center)
-  page.amount(layout.general.basePeriodSales, Math.floor((r.basePeriod.sales ?? 0) / 1000), { size: 11 })
+  page.amount(layout.general.basePeriodSales, Math.floor((r.basePeriod.sales ?? 0) / 1000), {
+    size: 11,
+  })
 }
 
 function drawSecond(
@@ -173,7 +212,8 @@ function drawSecond(
 ): void {
   const f = layout.second
   drawIdentity(page, f, settings, r.year)
-  const put = (rect: FormRect, value: number): void => page.amount(rect, value, { size: 12, minus: MINUS })
+  const put = (rect: FormRect, value: number): void =>
+    page.amount(rect, value, { size: 12, minus: MINUS })
   page.amount(f.taxBase.rect, calc.taxBase.total, { size: 12, zeros: f.taxBase.zeros })
   put(f.salesReduced, calc.taxableSales.reduced)
   put(f.salesStandard, calc.taxableSales.standard)
@@ -188,7 +228,12 @@ function drawSecond(
   put(f.localBase, localBase)
 }
 
-function drawScheduleHeader(page: FormPage, f: ScheduleHeader, settings: BusinessSettingsView, year: number): void {
+function drawScheduleHeader(
+  page: FormPage,
+  f: ScheduleHeader,
+  settings: BusinessSettingsView,
+  year: number,
+): void {
   drawPeriod(page, f, year)
   page.text(f.name, settings.ownerName, { size: 11, pad: 20 })
 }
@@ -221,7 +266,10 @@ function drawSchedule43(
   drawRow(page, f.badDebtTax, calc.badDebtTax)
   drawRow(page, f.creditTotal, calc.creditTotal)
   const hundreds = (rect: FormRect, value: number): void =>
-    page.amount(rect, value, { ...SCHEDULE_AMOUNT, zeros: { count: 2, left: rect.x1 - SCHEDULE_HUNDREDS_INSET } })
+    page.amount(rect, value, {
+      ...SCHEDULE_AMOUNT,
+      zeros: { count: 2, left: rect.x1 - SCHEDULE_HUNDREDS_INSET },
+    })
   page.amount(f.nationalRefund, calc.nationalRefund, SCHEDULE_AMOUNT)
   hundreds(f.nationalTax, calc.nationalTax)
   page.amount(f.localBaseRefund, calc.nationalRefund, SCHEDULE_AMOUNT)
@@ -252,14 +300,25 @@ function drawSchedule53(
     return
   }
   const total = (pick: (row: ConsumptionTaxCalc['categories'][number]) => ByTaxRate) =>
-    calc.categories.map(pick).reduce((a, b) => ({
-      reduced: a.reduced + b.reduced,
-      standard: a.standard + b.standard,
-      total: a.total + b.total,
-    }) as ByTaxRate)
+    calc.categories.map(pick).reduce(
+      (a, b) =>
+        ({
+          reduced: a.reduced + b.reduced,
+          standard: a.standard + b.standard,
+          total: a.total + b.total,
+        }) as ByTaxRate,
+    )
   if (calc.categories.length === 0) return
-  drawRow(page, f.salesTotal, total((c) => c.sales))
-  drawRow(page, f.salesTaxTotal, total((c) => c.salesTax))
+  drawRow(
+    page,
+    f.salesTotal,
+    total((c) => c.sales),
+  )
+  drawRow(
+    page,
+    f.salesTaxTotal,
+    total((c) => c.salesTax),
+  )
   for (const { category, sales, salesTax, sharePercent } of calc.categories) {
     drawRow(page, f.sales[category - 1], sales)
     page.text(f.shares[category - 1], sharePercent.toFixed(1), { align: 'right', size: 9, pad: 8 })

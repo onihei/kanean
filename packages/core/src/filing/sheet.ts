@@ -22,7 +22,15 @@ import { statementGroups } from './statement.js'
 /** 申告書に書く、申告する人と事業の情報。 */
 export type FilingProfile = Pick<
   BusinessSettingsView,
-  'ownerName' | 'ownerNameKana' | 'postalCode' | 'address' | 'phone' | 'businessName' | 'industry' | 'taxOffice' | 'invoiceRegNo'
+  | 'ownerName'
+  | 'ownerNameKana'
+  | 'postalCode'
+  | 'address'
+  | 'phone'
+  | 'businessName'
+  | 'industry'
+  | 'taxOffice'
+  | 'invoiceRegNo'
 >
 
 export interface FilingProjectionInput {
@@ -36,7 +44,15 @@ export interface FilingProjectionInput {
   profile: FilingProfile
 }
 
-export function buildFilingInstructionSheet({ fiscalYearId, year, blueStatement, incomeTax, consumption, taxableSales, profile }: FilingProjectionInput): FilingInstructionSheet {
+export function buildFilingInstructionSheet({
+  fiscalYearId,
+  year,
+  blueStatement,
+  incomeTax,
+  consumption,
+  taxableSales,
+  profile,
+}: FilingProjectionInput): FilingInstructionSheet {
   const { calc } = consumption
   return {
     fiscalYearId,

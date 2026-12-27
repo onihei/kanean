@@ -39,7 +39,9 @@ export function incomeTaxBracket(
   taxableIncome: Yen,
   brackets: readonly IncomeTaxBracket[] = INCOME_TAX_BRACKETS_REIWA,
 ): IncomeTaxBracket {
-  return brackets.find((x) => x.upTo == null || taxableIncome <= x.upTo) ?? brackets[brackets.length - 1]
+  return (
+    brackets.find((x) => x.upTo == null || taxableIncome <= x.upTo) ?? brackets[brackets.length - 1]
+  )
 }
 
 /**

@@ -5,7 +5,15 @@ import path from 'node:path'
 import { eq } from 'drizzle-orm'
 import { DbRouter, type DataDb } from '../../db/router.js'
 import { seedDataPlane } from '../../db/data/seed.js'
-import { fiscalYears, accounts, subAccounts, journalEntries, journalLines, taxCategories, mappingHistory } from '../../db/data/schema.js'
+import {
+  fiscalYears,
+  accounts,
+  subAccounts,
+  journalEntries,
+  journalLines,
+  taxCategories,
+  mappingHistory,
+} from '../../db/data/schema.js'
 import { importRows } from '../../import/importer.js'
 import { parseBankUfj } from '../../import/parsers/banks.js'
 import { journalizeBatch } from '../journalize.js'
@@ -28,14 +36,35 @@ function setup() {
   const router = new DbRouter()
   const db = router.bookDb(USER)
   seedDataPlane(db)
-  db.insert(fiscalYears).values({ startDate: '2026-01-01', endDate: '2026-12-31', status: 'open', createdAt: '2026-01-01T00:00:00Z' }).run()
+  db.insert(fiscalYears)
+    .values({
+      startDate: '2026-01-01',
+      endDate: '2026-12-31',
+      status: 'open',
+      createdAt: '2026-01-01T00:00:00Z',
+    })
+    .run()
   const fy = db.select().from(fiscalYears).all()[0]
-  db.insert(subAccounts).values({ accountId: accId(db, '普通預金'), name: 'UFJ普通', linkedAccountRef: 'ufj-1234', isActive: true, sortOrder: 0, createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z' }).run()
+  db.insert(subAccounts)
+    .values({
+      accountId: accId(db, '普通預金'),
+      name: 'UFJ普通',
+      linkedAccountRef: 'ufj-1234',
+      isActive: true,
+      sortOrder: 0,
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt: '2026-01-01T00:00:00Z',
+    })
+    .run()
   const csv = [
     '"日付","摘要","摘要内容","支払い金額","預かり金額","差引残高"',
     '"2026/6/1","ﾄｲｳｴｱ入金","","","330,000","430,000"',
   ].join('\r\n')
-  const batch = importRows(router, USER, { sourceType: 'bank_ufj', accountRef: 'ufj-1234', rows: parseBankUfj(csv).rows })
+  const batch = importRows(router, USER, {
+    sourceType: 'bank_ufj',
+    accountRef: 'ufj-1234',
+    rows: parseBankUfj(csv).rows,
+  })
   journalizeBatch(db, batch.batchId)
   return { db, fy }
 }
@@ -53,7 +82,9 @@ describe('確認画面フロー（listDrafts → 修正 → confirm → 履歴�
     updateLineAccount(db, counter.id, { accountId: accId(db, '売上高') })
     confirmEntry(db, draft.id)
 
-    expect(db.select().from(journalEntries).where(eq(journalEntries.id, draft.id)).all()[0].status).toBe('confirmed')
+    expect(
+      db.select().from(journalEntries).where(eq(journalEntries.id, draft.id)).all()[0].status,
+    ).toBe('confirmed')
 
     // 履歴学習: 摘要「ﾄｲｳｴｱ入金」→ 売上高
     const hist = db.select().from(mappingHistory).all()
@@ -75,7 +106,9 @@ describe('確認画面フロー（listDrafts → 修正 → confirm → 履歴�
     const draft = listDrafts(db, [fy.id])[0]
     const counter = draft.lines.find((l) => l.lineNo === 2)!
     confirmEntry(db, draft.id)
-    expect(() => updateLineAccount(db, counter.id, { accountId: accId(db, '売上高') })).toThrow(/すでに確定/)
+    expect(() => updateLineAccount(db, counter.id, { accountId: accId(db, '売上高') })).toThrow(
+      /すでに確定/,
+    )
   })
 
   it('科目変更で税区分が新科目の既定に追随し税額を再計算（通信費→課仕10%・内税）', () => {
@@ -84,7 +117,11 @@ describe('確認画面フロー（listDrafts → 修正 → confirm → 履歴�
     updateLineAccount(db, counter.id, { accountId: accId(db, '通信費') })
     const line = db.select().from(journalLines).where(eq(journalLines.id, counter.id)).all()[0]
     expect(line.accountId).toBe(accId(db, '通信費'))
-    const tc = db.select().from(taxCategories).where(eq(taxCategories.id, line.taxCategoryId!)).all()[0]
+    const tc = db
+      .select()
+      .from(taxCategories)
+      .where(eq(taxCategories.id, line.taxCategoryId!))
+      .all()[0]
     expect(tc.code).toBe('PUR_10')
     expect(line.taxAmount).toBe(30_000) // 330,000×10/110
   })
@@ -94,12 +131,26 @@ describe('確認画面フロー（listDrafts → 修正 → confirm → 履歴�
     const counter = listDrafts(db, [fy.id])[0].lines.find((l) => l.lineNo === 2)!
     const sub = db
       .insert(subAccounts)
-      .values({ accountId: accId(db, '未確定勘定'), name: '補助A', isActive: true, sortOrder: 0, createdAt: 'x', updatedAt: 'x' })
+      .values({
+        accountId: accId(db, '未確定勘定'),
+        name: '補助A',
+        isActive: true,
+        sortOrder: 0,
+        createdAt: 'x',
+        updatedAt: 'x',
+      })
       .returning()
       .all()[0]
-    db.update(journalLines).set({ subAccountId: sub.id }).where(eq(journalLines.id, counter.id)).run()
+    db.update(journalLines)
+      .set({ subAccountId: sub.id })
+      .where(eq(journalLines.id, counter.id))
+      .run()
 
-    const pur10 = db.select().from(taxCategories).where(eq(taxCategories.code, 'PUR_10')).all()[0].id
+    const pur10 = db
+      .select()
+      .from(taxCategories)
+      .where(eq(taxCategories.code, 'PUR_10'))
+      .all()[0].id
     updateLineAccount(db, counter.id, { taxCategoryId: pur10 }) // accountId/subAccountId は送らない
 
     const line = db.select().from(journalLines).where(eq(journalLines.id, counter.id)).all()[0]
@@ -112,7 +163,9 @@ describe('確認画面フロー（listDrafts → 修正 → confirm → 履歴�
   it('存在しない税区分の明示指定は拒否', () => {
     const { db, fy } = setup()
     const counter = listDrafts(db, [fy.id])[0].lines.find((l) => l.lineNo === 2)!
-    expect(() => updateLineAccount(db, counter.id, { taxCategoryId: 999_999 })).toThrow(/税区分 999999 が見つかりません/)
+    expect(() => updateLineAccount(db, counter.id, { taxCategoryId: 999_999 })).toThrow(
+      /税区分 999999 が見つかりません/,
+    )
   })
 
   it('再取込で同摘要は履歴からサジェスト（学習が効く）', () => {
@@ -124,8 +177,15 @@ describe('確認画面フロー（listDrafts → 修正 → confirm → 履歴�
 
     // 別口座参照だが同摘要を再取込（dedup回避のため別日付）
     const router = new DbRouter()
-    const csv2 = ['"日付","摘要","摘要内容","支払い金額","預かり金額","差引残高"', '"2026/7/1","ﾄｲｳｴｱ入金","","","330,000","760,000"'].join('\r\n')
-    const b2 = importRows(router, USER, { sourceType: 'bank_ufj', accountRef: 'ufj-1234', rows: parseBankUfj(csv2).rows })
+    const csv2 = [
+      '"日付","摘要","摘要内容","支払い金額","預かり金額","差引残高"',
+      '"2026/7/1","ﾄｲｳｴｱ入金","","","330,000","760,000"',
+    ].join('\r\n')
+    const b2 = importRows(router, USER, {
+      sourceType: 'bank_ufj',
+      accountRef: 'ufj-1234',
+      rows: parseBankUfj(csv2).rows,
+    })
     journalizeBatch(db, b2.batchId)
 
     const newDraft = listDrafts(db, [fy.id])[0]

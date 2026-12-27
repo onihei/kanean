@@ -69,7 +69,11 @@ export interface LinkedServicesResult {
 }
 
 /** account_ref の取込タイムライン（最終取込時刻と差分起点）。EC/銀行で共通（order_date/txn_date とも raw.txn_date）。 */
-function accountTimeline(db: DataDb, accountRef: string, start: string | null): { lastImportedAt: string | null; fetchSince: string | null } {
+function accountTimeline(
+  db: DataDb,
+  accountRef: string,
+  start: string | null,
+): { lastImportedAt: string | null; fetchSince: string | null } {
   const lastBatch = db
     .select({ at: importBatches.importedAt })
     .from(importBatches)

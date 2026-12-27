@@ -12,6 +12,12 @@ describe('documentLineAmount', () => {
     expect(documentLineAmount(-5_000, 1)).toBe(-5_000)
   })
   it('数量は小数第3位まで', () => {
-    expect([1, 0.125, 1.15, 0.0001, Number.NaN].map(isDocumentQuantity)).toEqual([true, true, true, false, false])
+    expect([1, 0.125, 1.15, 0.0001, Number.NaN].map(isDocumentQuantity)).toEqual([
+      true,
+      true,
+      true,
+      false,
+      false,
+    ])
   })
 })

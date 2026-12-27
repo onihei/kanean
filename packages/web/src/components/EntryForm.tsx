@@ -1,13 +1,39 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, type EntryView, type Side } from '../api.js'
-import { copyOf, draftInput, draftProblem, draftTotals, emptyDraft, emptyRow, isBlankDraft, onDate, recallCounter, type EntryDraft, type RowDraft, type SideDraft } from '../lib/entry.js'
+import {
+  copyOf,
+  draftInput,
+  draftProblem,
+  draftTotals,
+  emptyDraft,
+  emptyRow,
+  isBlankDraft,
+  onDate,
+  recallCounter,
+  type EntryDraft,
+  type RowDraft,
+  type SideDraft,
+} from '../lib/entry.js'
 import { yenText } from '../lib/format.js'
-import { defaultTaxCategory, parseAccountKey, useAccountOptions, useCounterpartyOptions, useMasters } from '../lib/masters.js'
+import {
+  defaultTaxCategory,
+  parseAccountKey,
+  useAccountOptions,
+  useCounterpartyOptions,
+  useMasters,
+} from '../lib/masters.js'
 import { useKept } from '../lib/query.js'
 import { SUSPENSE } from '../lib/review.js'
 import { useWorkspace } from '../lib/workspace.js'
 import { Icon } from '../ui/Icon.js'
-import { Combo, DateInput, isPlainEnter, MoneyInput, SuggestInput, type ComboOption } from '../ui/inputs.js'
+import {
+  Combo,
+  DateInput,
+  isPlainEnter,
+  MoneyInput,
+  SuggestInput,
+  type ComboOption,
+} from '../ui/inputs.js'
 import { Field } from '../ui/layout.js'
 import { attempt, toast, toastError } from '../ui/overlay.js'
 import { focusInvalid, submitNow } from '../ui/submit.js'
@@ -20,7 +46,13 @@ type Saving = 'draft' | 'confirmed'
 
 /** 次の入力欄へ移る。Enter だけで伝票の最後まで進めるようにする。 */
 export function focusNext(from: HTMLElement): void {
-  const fields = [...(from.closest('form')?.querySelectorAll<HTMLElement>('input:not(:disabled, [tabindex="-1"], [type="file"]), select:not(:disabled), button[type="submit"]') ?? [])]
+  const fields = [
+    ...(from
+      .closest('form')
+      ?.querySelectorAll<HTMLElement>(
+        'input:not(:disabled, [tabindex="-1"], [type="file"]), select:not(:disabled), button[type="submit"]',
+      ) ?? []),
+  ]
   fields.find((f) => from.compareDocumentPosition(f) & Node.DOCUMENT_POSITION_FOLLOWING)?.focus()
 }
 
@@ -29,12 +61,21 @@ export async function attachFiles(entryId: number, files: readonly File[]): Prom
   try {
     for (const f of files) await api.uploadAttachment(entryId, f)
   } catch (e) {
-    toastError(new Error(`仕訳は登録しましたが、証憑を保存できませんでした。仕訳帳から付け直してください。（${(e as Error).message}）`))
+    toastError(
+      new Error(
+        `仕訳は登録しましたが、証憑を保存できませんでした。仕訳帳から付け直してください。（${(e as Error).message}）`,
+      ),
+    )
   }
 }
 
 /** 登録の知らせ。表示中とは別の年度に入ったときは、どの年度かも言う。 */
-export function savedText(what: string, how: 'draft' | 'confirmed', entryDate: string, shownYear: number): string {
+export function savedText(
+  what: string,
+  how: 'draft' | 'confirmed',
+  entryDate: string,
+  shownYear: number,
+): string {
   const year = Number(entryDate.slice(0, 4))
   return `${what}を${year === shownYear ? '' : `${year}年度に`}${how === 'draft' ? '確認待ちに入れ' : '登録し'}ました`
 }
@@ -78,27 +119,53 @@ export function EntryForm({
   const [busy, setBusy] = useState(false)
   /** 送ろうとした登録のしかた。足りない欄に印を付ける。 */
   const [tried, setTried] = useState<Saving | null>(null)
-  const [detail, setDetail] = useState(() => initial.rows.some((r) => [r.debit, r.credit].some((s) => s.counterpartyId ?? s.departmentId ?? s.description)))
+  const [detail, setDetail] = useState(() =>
+    initial.rows.some((r) =>
+      [r.debit, r.credit].some((s) => s.counterpartyId ?? s.departmentId ?? s.description),
+    ),
+  )
   const form = useRef<HTMLFormElement>(null)
 
   useEffect(() => onEdit?.(isBlankDraft(draft) ? null : draft), [draft, onEdit])
 
   const editing = entryId != null
   const totals = draftTotals(draft)
-  const isSuspense = (s: SideDraft): boolean => s.account !== null && masters.accounts.some((a) => a.name === SUSPENSE && a.id === parseAccountKey(s.account!).accountId)
+  const isSuspense = (s: SideDraft): boolean =>
+    s.account !== null &&
+    masters.accounts.some(
+      (a) => a.name === SUSPENSE && a.id === parseAccountKey(s.account!).accountId,
+    )
   // 確認待ちにする分は、あとで書き足せるように、摘要が無くても受ける。
   const unexplained = (how: Saving | null): boolean =>
-    how === 'confirmed' && !editing && !draft.description.trim() && !draft.rows.some(({ debit, credit }) => [debit, credit].some((s) => s.counterpartyId != null || s.description))
+    how === 'confirmed' &&
+    !editing &&
+    !draft.description.trim() &&
+    !draft.rows.some(({ debit, credit }) =>
+      [debit, credit].some((s) => s.counterpartyId != null || s.description),
+    )
   const problemOf = (how: Saving): string | null =>
     draftProblem(draft) ??
     // 仮の科目のまま確定すると、確認の一覧から消えて忘れられる。
-    (wasDraft && how === 'confirmed' && draft.rows.some((r) => isSuspense(r.debit) || isSuspense(r.credit)) ? `科目が決まっていない行があります（${SUSPENSE}）` : null)
+    (wasDraft &&
+    how === 'confirmed' &&
+    draft.rows.some((r) => isSuspense(r.debit) || isSuspense(r.credit))
+      ? `科目が決まっていない行があります（${SUSPENSE}）`
+      : null)
   const patch = (p: Partial<EntryDraft>) => change((d) => ({ ...d, ...p }))
   const setSide = (key: number, side: Side, p: Partial<SideDraft>) =>
-    change((d) => ({ ...d, rows: d.rows.map((r) => (r.key === key ? { ...r, [side]: { ...r[side], ...p } } : r)) }))
+    change((d) => ({
+      ...d,
+      rows: d.rows.map((r) => (r.key === key ? { ...r, [side]: { ...r[side], ...p } } : r)),
+    }))
 
   const chooseAccount = (key: number, side: Side, account: string | null) =>
-    setSide(key, side, { account, taxAmount: null, taxCategoryId: account ? defaultTaxCategory(masters, parseAccountKey(account), latest.current.entryDate) : null })
+    setSide(key, side, {
+      account,
+      taxAmount: null,
+      taxCategoryId: account
+        ? defaultTaxCategory(masters, parseAccountKey(account), latest.current.entryDate)
+        : null,
+    })
 
   /** 空の金額欄に入ったら、貸借が合う金額を入れておく（違えばそのまま打ち直せる）。 */
   const fillRest = (key: number, side: Side, input: HTMLInputElement) => {
@@ -112,9 +179,15 @@ export function EntryForm({
 
   const addRow = () => {
     change((d) => ({ ...d, rows: [...d.rows, emptyRow()] }))
-    requestAnimationFrame(() => form.current?.querySelector<HTMLElement>('tbody:last-of-type input')?.focus())
+    requestAnimationFrame(() =>
+      form.current?.querySelector<HTMLElement>('tbody:last-of-type input')?.focus(),
+    )
   }
-  const removeRow = (key: number) => change((d) => ({ ...d, rows: d.rows.length > 1 ? d.rows.filter((r) => r.key !== key) : [emptyRow()] }))
+  const removeRow = (key: number) =>
+    change((d) => ({
+      ...d,
+      rows: d.rows.length > 1 ? d.rows.filter((r) => r.key !== key) : [emptyRow()],
+    }))
 
   /** 金額のあとの Enter。貸借が合っていれば登録へ、まだなら次の行へ進む。 */
   const afterLastAmount = (from: HTMLElement, row: RowDraft) => {
@@ -130,14 +203,29 @@ export function EntryForm({
     if (problemOf(how) || unexplained(how)) return focusInvalid(form.current)
     setBusy(true)
     const input = draftInput(draft)
-    const debits = [...new Set(draft.rows.flatMap((r) => (r.debit.account ? [accountOptions.find((o) => o.key === r.debit.account)?.label] : [])))]
+    const debits = [
+      ...new Set(
+        draft.rows.flatMap((r) =>
+          r.debit.account ? [accountOptions.find((o) => o.key === r.debit.account)?.label] : [],
+        ),
+      ),
+    ]
     const what = `${debits[0]}${debits.length > 1 ? 'ほか' : ''} ${yenText(totals.debit)}円`
     if (entryId != null) {
       const confirming = wasDraft && how === 'confirmed'
       const ok = await attempt(async () => {
         const { logId } = await api.updateEntry(entryId, { ...input, note: note.trim() || null })
         if (confirming) await api.confirm(entryId)
-        toast(`${what}の仕訳を${confirming ? '確定' : '直'}しました`, confirming ? { label: '確認待ちに戻す', onSelect: () => void attempt(() => api.unconfirmEntry(entryId), '確認待ちに戻しました') } : undoEdits([logId]))
+        toast(
+          `${what}の仕訳を${confirming ? '確定' : '直'}しました`,
+          confirming
+            ? {
+                label: '確認待ちに戻す',
+                onSelect: () =>
+                  void attempt(() => api.unconfirmEntry(entryId), '確認待ちに戻しました'),
+              }
+            : undoEdits([logId]),
+        )
       })
       setBusy(false)
       if (ok) onSaved()
@@ -153,9 +241,15 @@ export function EntryForm({
     setTried(null)
     requestAnimationFrame(() => form.current?.querySelector('input')?.focus())
     const ok = await attempt(async () => {
-      const { id } = await api.createEntry({ ...input, status: how === 'draft' ? 'draft' : 'confirmed' })
+      const { id } = await api.createEntry({
+        ...input,
+        status: how === 'draft' ? 'draft' : 'confirmed',
+      })
       await attachFiles(id, files)
-      toast(savedText(what, how, draft.entryDate, year.year), { key: 'entry', ...undoEntries([id], () => isBlankDraft(latest.current) && refill()) })
+      toast(savedText(what, how, draft.entryDate, year.year), {
+        key: 'entry',
+        ...undoEntries([id], () => isBlankDraft(latest.current) && refill()),
+      })
     })
     setBusy(false)
     if (ok) return onSaved()
@@ -177,22 +271,39 @@ export function EntryForm({
           return
         }
         const el = e.target as HTMLElement
-        if (!isPlainEnter(e) || e.defaultPrevented || el.tagName === 'BUTTON' || el.tagName === 'TEXTAREA') return
+        if (
+          !isPlainEnter(e) ||
+          e.defaultPrevented ||
+          el.tagName === 'BUTTON' ||
+          el.tagName === 'TEXTAREA'
+        )
+          return
         e.preventDefault()
         focusNext(el)
       }}
     >
       <div className="entry-head">
         <Field label="日付">
-          <DateInput autoFocus={!editing} data-autofocus={editing ? undefined : true} value={draft.entryDate} base={year.startDate} onChange={(entryDate) => change((d) => onDate(d, entryDate, masters))} />
+          <DateInput
+            autoFocus={!editing}
+            data-autofocus={editing ? undefined : true}
+            value={draft.entryDate}
+            base={year.startDate}
+            onChange={(entryDate) => change((d) => onDate(d, entryDate, masters))}
+          />
         </Field>
-        <Field label="摘要" error={unexplained(tried) && '何の取引か分かるように、摘要か取引先を入れてください'} style={{ flex: 1 }}>
+        <Field
+          label="摘要"
+          error={unexplained(tried) && '何の取引か分かるように、摘要か取引先を入れてください'}
+          style={{ flex: 1 }}
+        >
           <DescriptionInput
             value={draft.description}
             onChange={(description) => patch({ description })}
             onRecall={(e) =>
               change((d) => {
-                if (imported) return { ...recallCounter(d, e, masters), description: initial.description }
+                if (imported)
+                  return { ...recallCounter(d, e, masters), description: initial.description }
                 const { description, rows } = copyOf(e, d.entryDate, masters)
                 return { ...d, description, rows }
               })
@@ -241,11 +352,19 @@ export function EntryForm({
                   onAccount={(account) => chooseAccount(row.key, side, account)}
                   onChange={(p) => setSide(row.key, side, p)}
                   onAmountFocus={(input) => fillRest(row.key, side, input)}
-                  onAmountEnter={(input) => (side === 'debit' ? focusNext(input) : afterLastAmount(input, row))}
+                  onAmountEnter={(input) =>
+                    side === 'debit' ? focusNext(input) : afterLastAmount(input, row)
+                  }
                 />
               ))}
               <td>
-                <button type="button" tabIndex={-1} className="btn btn-icon btn-sm btn-ghost" aria-label={`${i + 1}行目を消す`} onClick={() => removeRow(row.key)}>
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  className="btn btn-icon btn-sm btn-ghost"
+                  aria-label={`${i + 1}行目を消す`}
+                  onClick={() => removeRow(row.key)}
+                >
                   <Icon name="x" size={14} />
                 </button>
               </td>
@@ -253,7 +372,12 @@ export function EntryForm({
             {detail && (
               <tr className="detail">
                 {(['debit', 'credit'] as const).map((side) => (
-                  <SideDetail key={side} value={row[side]} label={side === 'debit' ? '借方' : '貸方'} onChange={(p) => setSide(row.key, side, p)} />
+                  <SideDetail
+                    key={side}
+                    value={row[side]}
+                    label={side === 'debit' ? '借方' : '貸方'}
+                    onChange={(p) => setSide(row.key, side, p)}
+                  />
                 ))}
                 <td />
               </tr>
@@ -269,14 +393,22 @@ export function EntryForm({
                   行を追加
                 </button>
                 <label className="check small">
-                  <input type="checkbox" checked={detail} onChange={(e) => setDetail(e.target.checked)} />
+                  <input
+                    type="checkbox"
+                    checked={detail}
+                    onChange={(e) => setDetail(e.target.checked)}
+                  />
                   取引先・部門・行の摘要
                 </label>
               </span>
             </td>
             <td className="num strong">{yenText(totals.debit)}</td>
-            <td colSpan={2} className={totals.debit === totals.credit ? 'muted small' : 'small warn-text'}>
-              {totals.debit !== totals.credit && `差額 ${yenText(Math.abs(totals.debit - totals.credit))}円`}
+            <td
+              colSpan={2}
+              className={totals.debit === totals.credit ? 'muted small' : 'small warn-text'}
+            >
+              {totals.debit !== totals.credit &&
+                `差額 ${yenText(Math.abs(totals.debit - totals.credit))}円`}
             </td>
             <td className="num strong">{yenText(totals.credit)}</td>
             <td />
@@ -286,7 +418,11 @@ export function EntryForm({
 
       <div className="entry-extra">
         <Field label="メモ" style={{ flex: 1 }}>
-          <input value={draft.memo} placeholder="帳簿には載せない覚え書き" onChange={(e) => patch({ memo: e.target.value })} />
+          <input
+            value={draft.memo}
+            placeholder="帳簿には載せない覚え書き"
+            onChange={(e) => patch({ memo: e.target.value })}
+          />
         </Field>
         {editing ? (
           <Field label="直した理由（変更履歴に残ります）" style={{ flex: 1 }}>
@@ -295,7 +431,10 @@ export function EntryForm({
         ) : (
           <div className="field" style={{ flex: 1 }}>
             証憑
-            <EvidenceDrop label={files.length > 0 ? 'ほかにも添付' : '領収書・請求書を添付'} onFiles={(f) => setFiles([...files, ...f])} />
+            <EvidenceDrop
+              label={files.length > 0 ? 'ほかにも添付' : '領収書・請求書を添付'}
+              onFiles={(f) => setFiles([...files, ...f])}
+            />
             <ChosenEvidence files={files} onChange={setFiles} />
           </div>
         )}
@@ -374,7 +513,14 @@ function SideCells({
         />
       </td>
       <td>
-        <TaxCategorySelect aria-label={`${label}の税区分`} date={date} account={value.account ? parseAccountKey(value.account) : null} value={value.taxCategoryId} disabled={!value.account} onChange={(taxCategoryId) => onChange({ taxCategoryId, taxAmount: null })} />
+        <TaxCategorySelect
+          aria-label={`${label}の税区分`}
+          date={date}
+          account={value.account ? parseAccountKey(value.account) : null}
+          value={value.taxCategoryId}
+          disabled={!value.account}
+          onChange={(taxCategoryId) => onChange({ taxCategoryId, taxAmount: null })}
+        />
       </td>
       <td>
         <MoneyInput
@@ -395,9 +541,18 @@ function SideCells({
 }
 
 /** 科目を決めたら金額へ。税区分は科目の既定が入るので、直したいときだけ Tab で止まる。 */
-const focusAmount = (account: HTMLInputElement): void => account.closest('td')?.nextElementSibling?.nextElementSibling?.querySelector('input')?.focus()
+const focusAmount = (account: HTMLInputElement): void =>
+  account.closest('td')?.nextElementSibling?.nextElementSibling?.querySelector('input')?.focus()
 
-function SideDetail({ value, label, onChange }: { value: SideDraft; label: string; onChange: (p: Partial<SideDraft>) => void }) {
+function SideDetail({
+  value,
+  label,
+  onChange,
+}: {
+  value: SideDraft
+  label: string
+  onChange: (p: Partial<SideDraft>) => void
+}) {
   const { departments } = useMasters()
   const counterparties = useCounterpartyOptions()
   const partner = useRef<HTMLInputElement>(null)
@@ -415,7 +570,12 @@ function SideDetail({ value, label, onChange }: { value: SideDraft; label: strin
           onEnter={() => partner.current && focusNext(partner.current)}
         />
         {departments.length > 0 && (
-          <select aria-label={`${label}の部門`} disabled={!value.account} value={value.departmentId ?? ''} onChange={(e) => onChange({ departmentId: Number(e.target.value) || null })}>
+          <select
+            aria-label={`${label}の部門`}
+            disabled={!value.account}
+            value={value.departmentId ?? ''}
+            onChange={(e) => onChange({ departmentId: Number(e.target.value) || null })}
+          >
             <option value="">部門なし</option>
             {departments.map((d) => (
               <option key={d.id} value={d.id}>
@@ -424,14 +584,27 @@ function SideDetail({ value, label, onChange }: { value: SideDraft; label: strin
             ))}
           </select>
         )}
-        <input aria-label={`${label}の行の摘要`} placeholder="行の摘要" disabled={!value.account} value={value.description ?? ''} onChange={(e) => onChange({ description: e.target.value || null })} />
+        <input
+          aria-label={`${label}の行の摘要`}
+          placeholder="行の摘要"
+          disabled={!value.account}
+          value={value.description ?? ''}
+          onChange={(e) => onChange({ description: e.target.value || null })}
+        />
       </span>
     </td>
   )
 }
 
 /** 摘要。打つと過去の似た仕訳が並び、選ぶと科目と金額まで入る。 */
-export const DescriptionInput = ({ onRecall, ...rest }: { value: string; onChange: (text: string) => void; onRecall: (entry: EntryView) => void }) => (
+export const DescriptionInput = ({
+  onRecall,
+  ...rest
+}: {
+  value: string
+  onChange: (text: string) => void
+  onRecall: (entry: EntryView) => void
+}) => (
   <SuggestInput
     {...rest}
     placeholder="打つと過去の仕訳が候補に出ます"
@@ -443,7 +616,8 @@ export const DescriptionInput = ({ onRecall, ...rest }: { value: string; onChang
 
 /** 仕訳を1行の文字にする（「通信費 / 普通預金 5,500」）。 */
 export function entrySummary(e: Pick<EntryView, 'lines' | 'debitTotal'>): string {
-  const names = (side: Side) => [...new Set(e.lines.filter((l) => l.side === side).map((l) => l.accountName))].join('・')
+  const names = (side: Side) =>
+    [...new Set(e.lines.filter((l) => l.side === side).map((l) => l.accountName))].join('・')
   return `${names('debit')} / ${names('credit')}　${yenText(e.debitTotal)}`
 }
 

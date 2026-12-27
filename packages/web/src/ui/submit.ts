@@ -11,5 +11,9 @@ export function submitNow(form: HTMLFormElement): void {
 /** 送れなかったとき、直してほしい最初の欄へ移る。ダイアログには、フォームの外（右の試算など）に置いた欄もある。 */
 export const focusInvalid = (form: HTMLFormElement | null): void =>
   void requestAnimationFrame(() =>
-    (form?.closest('dialog') ?? form)?.querySelector<HTMLElement>('[aria-invalid="true"], .field:has(> .error) :is(input, select, textarea)')?.focus(),
+    (form?.closest('dialog') ?? form)
+      ?.querySelector<HTMLElement>(
+        '[aria-invalid="true"], .field:has(> .error) :is(input, select, textarea)',
+      )
+      ?.focus(),
   )

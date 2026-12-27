@@ -1,4 +1,16 @@
-import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type InputHTMLAttributes, type Key, type KeyboardEvent, type Ref, type RefObject } from 'react'
+import {
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type InputHTMLAttributes,
+  type Key,
+  type KeyboardEvent,
+  type Ref,
+  type RefObject,
+} from 'react'
 import { yen, type Yen } from '@kanean/shared'
 import { useDraft } from '../lib/draft.js'
 import { addDays, parseDateInput, parseMonthInput, slashDate, todayIso } from '../lib/date.js'
@@ -9,10 +21,13 @@ import { useAnchored } from './overlay.js'
 
 /** 帳簿の入力欄（金額・日付・候補から選ぶ欄）。どれも全角のまま打てて、キーボードだけで進められる。 */
 
-type NativeInput = Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'type'> & { 'data-autofocus'?: true }
+type NativeInput = Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'type'> & {
+  'data-autofocus'?: true
+}
 
 /** 日本語入力の変換を確定する Enter は、欄の操作として扱わない。 */
-export const isPlainEnter = (e: KeyboardEvent): boolean => e.key === 'Enter' && !e.nativeEvent.isComposing
+export const isPlainEnter = (e: KeyboardEvent): boolean =>
+  e.key === 'Enter' && !e.nativeEvent.isComposing
 
 /** 読み取れない文字が残っている間は、フォームを送らせない（送ると、打つ前の値で登録してしまう）。 */
 function useValidity(input: RefObject<HTMLInputElement | null>, problem: string | null) {
@@ -27,11 +42,17 @@ export function MoneyInput({
   ref,
   className = '',
   ...rest
-}: NativeInput & { value: number | null; onChange: (value: number | null) => void; negative?: boolean; ref?: Ref<HTMLInputElement> }) {
+}: NativeInput & {
+  value: number | null
+  onChange: (value: number | null) => void
+  negative?: boolean
+  ref?: Ref<HTMLInputElement>
+}) {
   const inner = useRef<HTMLInputElement>(null)
   const [draft, setDraft] = useState<string | null>(null)
   const caret = useRef<number | null>(null)
-  const format = (n: number | null): string => (n == null ? '' : n < 0 ? `-${(-n).toLocaleString()}` : n.toLocaleString())
+  const format = (n: number | null): string =>
+    n == null ? '' : n < 0 ? `-${(-n).toLocaleString()}` : n.toLocaleString()
 
   const take = (text: string, cursor: number | null) => {
     const digitsRight = text.slice(cursor ?? text.length).replace(/\D/g, '').length
@@ -81,10 +102,21 @@ export function MoneyInput({
 }
 
 /** 小数も使う数（数量など）。digits は小数点から先の桁数。空は null。 */
-export function DecimalInput({ value, onChange, digits, className = '', ...rest }: NativeInput & { value: number | null; onChange: (value: number | null) => void; digits: number }) {
+export function DecimalInput({
+  value,
+  onChange,
+  digits,
+  className = '',
+  ...rest
+}: NativeInput & {
+  value: number | null
+  onChange: (value: number | null) => void
+  digits: number
+}) {
   const [draft, setDraft] = useState<string | null>(null)
   const take = (text: string) => {
-    const [, whole = '', fraction] = /^[^\d.]*(\d*)(?:\.(\d*))?/.exec(text.normalize('NFKC').replaceAll(',', '')) ?? []
+    const [, whole = '', fraction] =
+      /^[^\d.]*(\d*)(?:\.(\d*))?/.exec(text.normalize('NFKC').replaceAll(',', '')) ?? []
     const shown = fraction === undefined ? whole : `${whole}.${fraction.slice(0, digits)}`
     setDraft(shown)
     onChange(/\d/.test(shown) ? Number(shown) : null)
@@ -114,7 +146,15 @@ export function DecimalInput({ value, onChange, digits, className = '', ...rest 
 }
 
 /** 欄を離れたとき（Enter でも）に保存する金額。onSave が false を返したら、打つ前の値に戻す。 */
-export function SavedMoney({ value, onSave, ...rest }: Omit<NativeInput, 'onBlur' | 'onKeyDown'> & { value: number | null; onSave: (value: Yen | null) => Promise<boolean>; negative?: boolean }) {
+export function SavedMoney({
+  value,
+  onSave,
+  ...rest
+}: Omit<NativeInput, 'onBlur' | 'onKeyDown'> & {
+  value: number | null
+  onSave: (value: Yen | null) => Promise<boolean>
+  negative?: boolean
+}) {
   const { shown, edited, edit, drop } = useDraft(value)
   return (
     <MoneyInput
@@ -132,7 +172,11 @@ export function SavedMoney({ value, onSave, ...rest }: Omit<NativeInput, 'onBlur
 }
 
 /** 打ち終わってから読み取る欄。読めなければ印を付け、打った文字は残す。 */
-function useTyped(value: string, parse: (text: string) => string | null, onChange: (value: string) => void) {
+function useTyped(
+  value: string,
+  parse: (text: string) => string | null,
+  onChange: (value: string) => void,
+) {
   const [draft, setDraft] = useState<string | null>(null)
   const [bad, setBad] = useState(false)
   return {
@@ -163,10 +207,19 @@ export function DateInput({
   base,
   ref,
   ...rest
-}: NativeInput & { value: string; onChange: (iso: string) => void; /** 省いた年・月を補う日付。既定は今の値か今日。 */ base?: string; ref?: Ref<HTMLInputElement> }) {
+}: NativeInput & {
+  value: string
+  onChange: (iso: string) => void
+  /** 省いた年・月を補う日付。既定は今の値か今日。 */ base?: string
+  ref?: Ref<HTMLInputElement>
+}) {
   const input = useRef<HTMLInputElement>(null)
   const picker = useRef<HTMLInputElement>(null)
-  const typed = useTyped(value, (text) => parseDateInput(text, value || base || todayIso()), onChange)
+  const typed = useTyped(
+    value,
+    (text) => parseDateInput(text, value || base || todayIso()),
+    onChange,
+  )
   useImperativeHandle(ref, () => input.current!)
   useValidity(input, typed.bad ? '日付を読み取れません。「12/25」のように入れてください' : null)
   return (
@@ -202,16 +255,34 @@ export function DateInput({
           rest.onKeyDown?.(e)
         }}
       />
-      <button type="button" tabIndex={-1} aria-label="カレンダーから選ぶ" disabled={rest.disabled} onClick={() => picker.current?.showPicker()}>
+      <button
+        type="button"
+        tabIndex={-1}
+        aria-label="カレンダーから選ぶ"
+        disabled={rest.disabled}
+        onClick={() => picker.current?.showPicker()}
+      >
         <Icon name="calendar" size={14} />
       </button>
-      <input ref={picker} type="date" tabIndex={-1} aria-hidden="true" className="date-native" value={value} onChange={(e) => e.target.value && onChange(e.target.value)} />
+      <input
+        ref={picker}
+        type="date"
+        tabIndex={-1}
+        aria-hidden="true"
+        className="date-native"
+        value={value}
+        onChange={(e) => e.target.value && onChange(e.target.value)}
+      />
     </span>
   )
 }
 
 /** 年月（YYYY-MM）。車検証のとおりに「R2/4」とも打てる。 */
-export function MonthInput({ value, onChange, ...rest }: NativeInput & { value: string; onChange: (month: string) => void }) {
+export function MonthInput({
+  value,
+  onChange,
+  ...rest
+}: NativeInput & { value: string; onChange: (month: string) => void }) {
   const input = useRef<HTMLInputElement>(null)
   const typed = useTyped(value, parseMonthInput, onChange)
   useValidity(input, typed.bad ? '年月を読み取れません。「2020/4」のように入れてください' : null)
@@ -254,7 +325,10 @@ export interface ComboOption {
  * 打った文字に当たる候補を、よく当たる順に並べる。語の頭に当たったものが先で、当たり方が同じなら、普段の言葉より名前に当たったもの。
  * 1つも無ければ、濁点のゆれを見ずに探し直す。
  */
-export function findOptions<T extends ComboOption>(options: readonly T[], text: string): readonly T[] {
+export function findOptions<T extends ComboOption>(
+  options: readonly T[],
+  text: string,
+): readonly T[] {
   for (const loose of [false, true]) {
     const rank = ranker(text, loose)
     const hits = options.flatMap((o) => {
@@ -269,7 +343,10 @@ export function findOptions<T extends ComboOption>(options: readonly T[], text: 
       const score = Math.min(byName ?? Infinity, word?.score ?? Infinity) + (o.rare ? 1 : 0)
       return [{ o: byName === null ? { ...o, matched: word.label } : o, score }]
     })
-    if (hits.length > 0) return hits.sort((a, b) => a.score - b.score || (b.o.weight ?? 0) - (a.o.weight ?? 0)).map(({ o }) => o)
+    if (hits.length > 0)
+      return hits
+        .sort((a, b) => a.score - b.score || (b.o.weight ?? 0) - (a.o.weight ?? 0))
+        .map(({ o }) => o)
   }
   return []
 }
@@ -338,7 +415,8 @@ export function Combo({
     close()
   }
   useLayoutEffect(() => {
-    if (open) popover.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })
+    if (open)
+      popover.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })
   }, [open, active, popover])
 
   return (
@@ -401,7 +479,9 @@ export function Combo({
       />
       {open && (
         <div ref={popover} id={listId} popover="manual" role="listbox" className="combo-list">
-          {hits.length === 0 && !create && <div className="combo-option muted">当てはまる候補がありません</div>}
+          {hits.length === 0 && !create && (
+            <div className="combo-option muted">当てはまる候補がありません</div>
+          )}
           {hits.map((o, i) => (
             <div
               // よく使う候補は、下の全体の並びにも同じ key で出る
@@ -515,7 +595,9 @@ export function SuggestInput<T>({
           if (open && !e.nativeEvent.isComposing) {
             if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
               e.preventDefault()
-              setActive((i) => Math.max(-1, Math.min(hits.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1))))
+              setActive((i) =>
+                Math.max(-1, Math.min(hits.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1))),
+              )
               return
             }
             if (e.key === 'Enter' && hits[active]) {

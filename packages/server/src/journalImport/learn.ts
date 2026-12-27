@@ -1,5 +1,12 @@
 import { and, asc, eq } from 'drizzle-orm'
-import { accountCategories, accounts, journalEntries, journalLines, mappingHistory, statementItems } from '../db/data/schema.js'
+import {
+  accountCategories,
+  accounts,
+  journalEntries,
+  journalLines,
+  mappingHistory,
+  statementItems,
+} from '../db/data/schema.js'
 import type { DataDb } from '../db/router.js'
 import { foldBankText } from '../journal/bankText.js'
 import { SUSPENSE_ACCOUNT } from '../import/precondition.js'
@@ -26,11 +33,37 @@ export function learnFromJournals(db: DataDb): number {
       .innerJoin(statementItems, eq(accounts.statementItemId, statementItems.id))
       .innerJoin(accountCategories, eq(statementItems.categoryId, accountCategories.id))
       .all()
-      .map((a) => [a.id, a.name === SUSPENSE_ACCOUNT ? 'suspense' : a.name === '未払金' ? 'card' : a.category === '現金及び預金' && a.name !== '現金' ? 'bank' : 'other'] as const),
+      .map(
+        (a) =>
+          [
+            a.id,
+            a.name === SUSPENSE_ACCOUNT
+              ? 'suspense'
+              : a.name === '未払金'
+                ? 'card'
+                : a.category === '現金及び預金' && a.name !== '現金'
+                  ? 'bank'
+                  : 'other',
+          ] as const,
+      ),
   )
-  const entries = new Map<number, { text: string; date: string; lines: { accountId: number; subAccountId: number | null; taxCategoryId: number | null }[] }>()
+  const entries = new Map<
+    number,
+    {
+      text: string
+      date: string
+      lines: { accountId: number; subAccountId: number | null; taxCategoryId: number | null }[]
+    }
+  >()
   for (const { id, text, date, ...line } of db
-    .select({ id: journalEntries.id, text: journalEntries.description, date: journalEntries.entryDate, accountId: journalLines.accountId, subAccountId: journalLines.subAccountId, taxCategoryId: journalLines.taxCategoryId })
+    .select({
+      id: journalEntries.id,
+      text: journalEntries.description,
+      date: journalEntries.entryDate,
+      accountId: journalLines.accountId,
+      subAccountId: journalLines.subAccountId,
+      taxCategoryId: journalLines.taxCategoryId,
+    })
     .from(journalLines)
     .innerJoin(journalEntries, eq(journalLines.entryId, journalEntries.id))
     .where(and(eq(journalEntries.source, FORMER_JOURNAL), eq(journalEntries.status, 'confirmed')))
@@ -41,7 +74,11 @@ export function learnFromJournals(db: DataDb): number {
     entries.set(id, entry)
   }
 
-  type Use = { line: { accountId: number; subAccountId: number | null; taxCategoryId: number | null }; count: number; last: string }
+  type Use = {
+    line: { accountId: number; subAccountId: number | null; taxCategoryId: number | null }
+    count: number
+    last: string
+  }
   const uses = new Map<string, Map<string, Use>>()
   for (const { text, date, lines } of entries.values()) {
     const pattern = foldBankText(text)
@@ -50,7 +87,13 @@ export function learnFromJournals(db: DataDb): number {
     const own = lines.findIndex((l) => kind.get(l.accountId) === 'bank')
     const account = own >= 0 ? own : lines.findIndex((l) => kind.get(l.accountId) === 'card')
     const counter = lines[1 - account]
-    if (account < 0 || !counter || kind.get(counter.accountId) === 'bank' || kind.get(counter.accountId) === 'suspense') continue
+    if (
+      account < 0 ||
+      !counter ||
+      kind.get(counter.accountId) === 'bank' ||
+      kind.get(counter.accountId) === 'suspense'
+    )
+      continue
     const byAccount = uses.get(pattern) ?? new Map<string, Use>()
     const key = `${counter.accountId}/${counter.subAccountId ?? ''}`
     const use = byAccount.get(key) ?? { line: counter, count: 0, last: date }
@@ -67,7 +110,17 @@ export function learnFromJournals(db: DataDb): number {
     const [top] = all
     if (top.count < all.reduce((s, u) => s + u.count, 0) * MOSTLY) continue
     const { accountId, subAccountId, taxCategoryId } = top.line
-    db.insert(mappingHistory).values({ sourceType: FORMER_JOURNAL, pattern, accountId, subAccountId, taxCategoryId, hitCount: top.count, lastUsedAt: top.last }).run()
+    db.insert(mappingHistory)
+      .values({
+        sourceType: FORMER_JOURNAL,
+        pattern,
+        accountId,
+        subAccountId,
+        taxCategoryId,
+        hitCount: top.count,
+        lastUsedAt: top.last,
+      })
+      .run()
     learned++
   }
   return learned

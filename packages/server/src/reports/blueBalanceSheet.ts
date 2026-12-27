@@ -21,17 +21,36 @@ const ASSET_SECTIONS = ['流動資産', '固定資産', '繰延資産', '事業�
 // 様式の行番号（1..24）。令和5年分以降用の印字順を基準にし、令和8年分以降用（22行）でも同じ番号を使う。
 // 令和8年分以降用は空欄行が資産・負債とも2行少ないため、20〜23 のうち空欄行だった番号を使わない。
 const ASSET_FIXED_ROW: Record<string, number> = {
-  現金: 1, 当座預金: 2, 定期預金: 3,
-  その他の預金: 4, 普通預金: 4,
-  受取手形: 5, 売掛金: 6, 有価証券: 7, 棚卸資産: 8,
-  前払金: 9, 貸付金: 10, 建物: 11, 建物附属設備: 12,
-  機械装置: 13, 車両運搬具: 14, 工具器具備品: 15, 土地: 16,
+  現金: 1,
+  当座預金: 2,
+  定期預金: 3,
+  その他の預金: 4,
+  普通預金: 4,
+  受取手形: 5,
+  売掛金: 6,
+  有価証券: 7,
+  棚卸資産: 8,
+  前払金: 9,
+  貸付金: 10,
+  建物: 11,
+  建物附属設備: 12,
+  機械装置: 13,
+  車両運搬具: 14,
+  工具器具備品: 15,
+  土地: 16,
   事業主貸: 24,
 }
 
 const LIAB_FIXED_ROW: Record<string, number> = {
-  支払手形: 1, 買掛金: 2, 借入金: 3, 未払金: 4, 前受金: 5, 預り金: 6,
-  貸倒引当金: 14, 事業主借: 22, 元入金: 23,
+  支払手形: 1,
+  買掛金: 2,
+  借入金: 3,
+  未払金: 4,
+  前受金: 5,
+  預り金: 6,
+  貸倒引当金: 14,
+  事業主借: 22,
+  元入金: 23,
 }
 const INCOME_ROW = 24 // 青色申告特別控除前の所得金額
 
@@ -66,7 +85,11 @@ export function buildBlueBalanceSheet(db: DataDb, fiscalYearId: number): BlueBal
 
   // 期首残高（normal 方向）を accountId ごとに集計。
   const ob = new Map<number, { d: number; c: number }>()
-  for (const r of db.select().from(openingBalances).where(eq(openingBalances.fiscalYearId, fiscalYearId)).all()) {
+  for (const r of db
+    .select()
+    .from(openingBalances)
+    .where(eq(openingBalances.fiscalYearId, fiscalYearId))
+    .all()) {
     const a = ob.get(r.accountId) ?? { d: 0, c: 0 }
     if (r.side === 'debit') a.d += r.amount
     else a.c += r.amount
@@ -85,9 +108,19 @@ export function buildBlueBalanceSheet(db: DataDb, fiscalYearId: number): BlueBal
   /** 固定行に無い科目。空欄行へ順に入れ、入りきらなければ、合算した最後の行を「その他」にする。 */
   const assetExtras = new Map<string, BsFormRow>()
   const liabExtras = new Map<string, BsFormRow>()
-  const add = <K>(rows: Map<K, BsFormRow>, key: K, row: Pick<BsFormRow, 'row' | 'label'>, opening: number, closing: number): void => {
+  const add = <K>(
+    rows: Map<K, BsFormRow>,
+    key: K,
+    row: Pick<BsFormRow, 'row' | 'label'>,
+    opening: number,
+    closing: number,
+  ): void => {
     const cur = rows.get(key)
-    rows.set(key, { ...row, opening: yen((cur?.opening ?? 0) + opening), closing: yen((cur?.closing ?? 0) + closing) })
+    rows.set(key, {
+      ...row,
+      opening: yen((cur?.opening ?? 0) + opening),
+      closing: yen((cur?.closing ?? 0) + closing),
+    })
   }
 
   for (const r of closing) {
@@ -100,8 +133,16 @@ export function buildBlueBalanceSheet(db: DataDb, fiscalYearId: number): BlueBal
     const asset = ASSET_SECTIONS.includes(r.section)
     const sign = (r.normalBalance === 'debit') === asset ? 1 : -1
     const fixed = (asset ? ASSET_FIXED_ROW : LIAB_FIXED_ROW)[r.itemName]
-    if (fixed) add(asset ? assetRows : liabRows, fixed, { row: fixed }, sign * opening, sign * closingBal)
-    else add(asset ? assetExtras : liabExtras, r.itemName, { row: 0, label: r.itemName }, sign * opening, sign * closingBal)
+    if (fixed)
+      add(asset ? assetRows : liabRows, fixed, { row: fixed }, sign * opening, sign * closingBal)
+    else
+      add(
+        asset ? assetExtras : liabExtras,
+        r.itemName,
+        { row: 0, label: r.itemName },
+        sign * opening,
+        sign * closingBal,
+      )
   }
   placeExtras(assetRows, [...assetExtras.values()], blanks.assets)
   placeExtras(liabRows, [...liabExtras.values()], blanks.liabilities)

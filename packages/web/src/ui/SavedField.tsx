@@ -5,7 +5,17 @@ import { Field } from './layout.js'
 import { toastError } from './overlay.js'
 
 /** 欄を離れたとき（1行の欄は Enter でも）に保存し、Esc で打つ前に戻す文字の欄。 */
-function useSavedText({ value, multiline = false, onSave, onError }: { value: string; multiline?: boolean; onSave: (text: string) => Promise<string>; onError: (e: unknown, typed: { text: string; drop: () => void }) => void }) {
+function useSavedText({
+  value,
+  multiline = false,
+  onSave,
+  onError,
+}: {
+  value: string
+  multiline?: boolean
+  onSave: (text: string) => Promise<string>
+  onError: (e: unknown, typed: { text: string; drop: () => void }) => void
+}) {
   const { shown, edited, edit, drop } = useDraft(value)
   const [saved, setSaved] = useState(0)
   const save = async () => {
@@ -58,10 +68,15 @@ export function SavedField({
     value: value ?? '',
     multiline: rows !== undefined,
     onSave: async (text) => (await onSave(text)) ?? '',
-    onError: (e, { text }) => setFailed({ text, reason: e instanceof Error ? e.message : String(e) }),
+    onError: (e, { text }) =>
+      setFailed({ text, reason: e instanceof Error ? e.message : String(e) }),
   })
   const error = failed?.text === input.value && edited ? failed.reason : ''
-  const props = { ...input, placeholder: rest.placeholder, 'aria-invalid': error !== '' || undefined }
+  const props = {
+    ...input,
+    placeholder: rest.placeholder,
+    'aria-invalid': error !== '' || undefined,
+  }
   return (
     <Field
       label={
@@ -77,13 +92,25 @@ export function SavedField({
       hint={hint}
       error={error}
     >
-      {rows === undefined ? <input autoComplete="off" {...rest} {...props} /> : <textarea rows={rows} disabled={rest.disabled} {...props} />}
+      {rows === undefined ? (
+        <input autoComplete="off" {...rest} {...props} />
+      ) : (
+        <textarea rows={rows} disabled={rest.disabled} {...props} />
+      )}
     </Field>
   )
 }
 
 /** 一覧の中で、名前などをその場で直す欄。触るまでは文字に見える。空にしたときと保存できなかったときは、打つ前に戻す。 */
-export function SavedName({ value, label, onSave }: { value: string; label: string; onSave: (text: string) => Promise<unknown> }) {
+export function SavedName({
+  value,
+  label,
+  onSave,
+}: {
+  value: string
+  label: string
+  onSave: (text: string) => Promise<unknown>
+}) {
   const { input } = useSavedText({
     value,
     onSave: async (text) => {
@@ -104,11 +131,21 @@ export function SavedCheck({
   checked,
   onSave,
   ...rest
-}: Omit<InputHTMLAttributes<HTMLInputElement>, 'type' | 'checked' | 'onChange'> & { checked: boolean; onSave: (checked: boolean) => Promise<boolean> }) {
+}: Omit<InputHTMLAttributes<HTMLInputElement>, 'type' | 'checked' | 'onChange'> & {
+  checked: boolean
+  onSave: (checked: boolean) => Promise<boolean>
+}) {
   const { shown, edit, drop } = useDraft(checked)
   const save = async (next: boolean) => {
     edit(next)
     if (!(await onSave(next))) drop()
   }
-  return <input type="checkbox" {...rest} checked={shown} onChange={(e) => void save(e.target.checked)} />
+  return (
+    <input
+      type="checkbox"
+      {...rest}
+      checked={shown}
+      onChange={(e) => void save(e.target.checked)}
+    />
+  )
 }

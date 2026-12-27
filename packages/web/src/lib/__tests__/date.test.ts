@@ -31,12 +31,15 @@ describe('日付の入力', () => {
   })
 
   it('年月', () => {
-    for (const t of ['2020/4', '2020-04', '202004', '20/4', 'R2/4', '令和2年4月', '２０２０年４月']) expect(parseMonthInput(t), t).toBe('2020-04')
-    for (const t of ['4', '2020', '2020/13', '2020/4/1', '四月', '']) expect(parseMonthInput(t), t).toBeNull()
+    for (const t of ['2020/4', '2020-04', '202004', '20/4', 'R2/4', '令和2年4月', '２０２０年４月'])
+      expect(parseMonthInput(t), t).toBe('2020-04')
+    for (const t of ['4', '2020', '2020/13', '2020/4/1', '四月', ''])
+      expect(parseMonthInput(t), t).toBeNull()
   })
 
   it('無い日付と読めない文字は受け付けない', () => {
-    for (const t of ['31/12', '2/30', '0', '12345', 'きのう', '1/2/3/4', '']) expect(parse(t), t).toBeNull()
+    for (const t of ['31/12', '2/30', '0', '12345', 'きのう', '1/2/3/4', ''])
+      expect(parse(t), t).toBeNull()
     expect(toIso(2028, 2, 29)).toBe('2028-02-29')
     expect(toIso(2027, 2, 29)).toBeNull()
   })

@@ -3,7 +3,17 @@ import { widthOfYen } from './cols.js'
 import { Money } from './Money.js'
 
 /** 主な数字を1つ。href があれば、押すと中身の画面へ。並べるときは .kpis で包む。 */
-export function Kpi({ label, value, href, children }: { label: string; value: number; href?: string; children: ReactNode }) {
+export function Kpi({
+  label,
+  value,
+  href,
+  children,
+}: {
+  label: string
+  value: number
+  href?: string
+  children: ReactNode
+}) {
   const content = (
     <>
       <span className="sub small">{label}</span>

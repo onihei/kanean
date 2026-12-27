@@ -25,7 +25,11 @@ afterEach(() => fs.rmSync(tmp, { recursive: true, force: true }))
 /** withBook 相当のスタブ（bookId を固定注入）で /api にマウントしたアプリを作る。 */
 function setup() {
   const router = new DbRouter()
-  router.controlDb().insert(books).values({ id: UID, name: 'テスト帳簿', createdAt: 'x', updatedAt: 'x' }).run()
+  router
+    .controlDb()
+    .insert(books)
+    .values({ id: UID, name: 'テスト帳簿', createdAt: 'x', updatedAt: 'x' })
+    .run()
   router.bookDb(UID)
   const app = new Hono<{ Variables: BookVariables }>()
   app.use('*', async (c, next) => {
@@ -56,7 +60,9 @@ describe('GET /api/export（フルデータエクスポート）', () => {
     expect(res.status).toBe(200)
     expect(res.headers.get('Content-Type')).toContain('application/zip')
     // 帳簿の名前と、この土地の日付（朝9時までに書き出しても、前の日にならない）
-    expect(decodeURIComponent(res.headers.get('Content-Disposition')!)).toMatch(new RegExp(`^attachment; filename\\*=UTF-8''Kanean_テスト帳簿_${localToday()}\\.zip$`))
+    expect(decodeURIComponent(res.headers.get('Content-Disposition')!)).toMatch(
+      new RegExp(`^attachment; filename\\*=UTF-8''Kanean_テスト帳簿_${localToday()}\\.zip$`),
+    )
 
     const body = Buffer.from(await res.arrayBuffer())
     expect(Number(res.headers.get('Content-Length'))).toBe(body.length)

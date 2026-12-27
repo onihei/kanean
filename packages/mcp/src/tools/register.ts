@@ -28,7 +28,9 @@ export const yearArg = {
     .number()
     .int()
     .optional()
-    .describe('対象の会計年度（西暦）。省略時は既定の年度（kanean_get_context で分かる）。申告するときは申告する年分を指定する'),
+    .describe(
+      '対象の会計年度（西暦）。省略時は既定の年度（kanean_get_context で分かる）。申告するときは申告する年分を指定する',
+    ),
 }
 
 export interface ToolDeps {
@@ -84,7 +86,9 @@ export function defineTool<S extends z.ZodRawShape>(
 
 /** クエリ文字列を組み立てる（値が無いキーは落とす）。 */
 export function query(params: Record<string, string | number | undefined | null>): string {
-  const entries = Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== '')
+  const entries = Object.entries(params).filter(
+    ([, v]) => v !== undefined && v !== null && v !== '',
+  )
   if (entries.length === 0) return ''
   return `?${entries.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`).join('&')}`
 }

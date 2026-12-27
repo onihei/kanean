@@ -11,6 +11,7 @@ const PCT_LIMIT = 1000
 export function compareCell(current: number, prior: number): CompareCell {
   const delta = current - prior
   const magnitude = prior > 0 ? Math.round((Math.abs(delta) / prior) * 1000) / 10 : PCT_LIMIT
-  const deltaPct = magnitude >= PCT_LIMIT ? null : magnitude === 0 ? 0 : delta < 0 ? -magnitude : magnitude
+  const deltaPct =
+    magnitude >= PCT_LIMIT ? null : magnitude === 0 ? 0 : delta < 0 ? -magnitude : magnitude
   return { current: yen(current), prior: yen(prior), delta: yen(delta), deltaPct }
 }

@@ -1,9 +1,20 @@
-import type { BookedInputKey, DeductionWorksheet, IncomeTaxReturn, TaxReturnInputsPatch, TaxReturnInputsView } from '@kanean/shared'
+import type {
+  BookedInputKey,
+  DeductionWorksheet,
+  IncomeTaxReturn,
+  TaxReturnInputsPatch,
+  TaxReturnInputsView,
+} from '@kanean/shared'
 export type { IncomeTaxReturn, TaxReturnInputsPatch, TaxReturnInputsView }
 import { eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { yen, isYen } from '@kanean/shared'
-import { computeIncomeTaxReturn, dependentIncomeLimit, resolveDeductions, surtaxLabel } from '@kanean/core'
+import {
+  computeIncomeTaxReturn,
+  dependentIncomeLimit,
+  resolveDeductions,
+  surtaxLabel,
+} from '@kanean/core'
 import { setClosingCheck } from '../closing/checks.js'
 import type { DataDb } from '../db/router.js'
 import { taxReturnInputs } from '../db/data/schema.js'
@@ -53,34 +64,63 @@ const AMOUNT_FIELDS = [
 ] as const satisfies readonly (keyof TaxReturnInputsView)[]
 
 /** 入力が無ければ、帳簿の支払いの合計を使う項目。 */
-const BOOKED_FIELDS: readonly string[] = ['socialInsurance', 'smallBusinessMutualAid', 'estimatedPrepaid'] satisfies BookedInputKey[]
+const BOOKED_FIELDS: readonly string[] = [
+  'socialInsurance',
+  'smallBusinessMutualAid',
+  'estimatedPrepaid',
+] satisfies BookedInputKey[]
 const isBooked = (key: string): key is BookedInputKey => BOOKED_FIELDS.includes(key)
 
 type InputsRow = typeof taxReturnInputs.$inferSelect
 
 function inputsRow(db: DataDb, fiscalYearId: number): InputsRow | undefined {
-  return db.select().from(taxReturnInputs).where(eq(taxReturnInputs.fiscalYearId, fiscalYearId)).all()[0]
+  return db
+    .select()
+    .from(taxReturnInputs)
+    .where(eq(taxReturnInputs.fiscalYearId, fiscalYearId))
+    .all()[0]
 }
 
 function amountsOf(row: InputsRow | undefined): TaxReturnInputsView {
-  return Object.fromEntries(AMOUNT_FIELDS.map((k) => [k, row?.[k] ?? (isBooked(k) ? null : 0)])) as unknown as TaxReturnInputsView
+  return Object.fromEntries(
+    AMOUNT_FIELDS.map((k) => [k, row?.[k] ?? (isBooked(k) ? null : 0)]),
+  ) as unknown as TaxReturnInputsView
 }
 
 /** 計算に使う額。入力の無い項目には、帳簿の支払いの合計を入れる。社会保険料には、給与から引かれた分も足す。 */
-export function usedAmounts({ inputs, payments, salary }: Pick<IncomeTaxReturn, 'inputs' | 'payments' | 'salary'>): Record<keyof TaxReturnInputsView, number> {
-  const paid = (box: string) => payments.reduce((sum, p) => (p.box === box ? sum + p.amount : sum), 0)
-  const amounts = Object.fromEntries(AMOUNT_FIELDS.map((k) => [k, inputs[k] ?? paid(k)])) as Record<keyof TaxReturnInputsView, number>
+export function usedAmounts({
+  inputs,
+  payments,
+  salary,
+}: Pick<IncomeTaxReturn, 'inputs' | 'payments' | 'salary'>): Record<
+  keyof TaxReturnInputsView,
+  number
+> {
+  const paid = (box: string) =>
+    payments.reduce((sum, p) => (p.box === box ? sum + p.amount : sum), 0)
+  const amounts = Object.fromEntries(AMOUNT_FIELDS.map((k) => [k, inputs[k] ?? paid(k)])) as Record<
+    keyof TaxReturnInputsView,
+    number
+  >
   return { ...amounts, socialInsurance: amounts.socialInsurance + salary.socialInsurance }
 }
 
 function worksheetOf(row: InputsRow | undefined): DeductionWorksheet {
   // 保存時に検証しているので、読み出しで弾かれるのは DB を外から書き換えたときだけ。
-  return row?.worksheetJson ? (worksheetSchema.parse(JSON.parse(row.worksheetJson)) as DeductionWorksheet) : {}
+  return row?.worksheetJson
+    ? (worksheetSchema.parse(JSON.parse(row.worksheetJson)) as DeductionWorksheet)
+    : {}
 }
 
 export function buildIncomeTaxReturn(db: DataDb, fiscalYearId: number): IncomeTaxReturn {
   const year = taxYearOfFiscalYear(db, fiscalYearId)
-  const { business: businessIncome, salary, total: totalIncome, losses, afterLosses: incomeAfterLosses } = yearIncome(db, fiscalYearId)
+  const {
+    business: businessIncome,
+    salary,
+    total: totalIncome,
+    losses,
+    afterLosses: incomeAfterLosses,
+  } = yearIncome(db, fiscalYearId)
   const businessRevenue = profitAndLoss(db, fiscalYearId).sales.total // 収入金額（売上）
 
   const row = inputsRow(db, fiscalYearId)
@@ -92,7 +132,13 @@ export function buildIncomeTaxReturn(db: DataDb, fiscalYearId: number): IncomeTa
   const withholding = withheld.total + salary.withholding
 
   // 控除額の決定と第一表の数列計算（端数規約・納付/還付分岐）は core の純関数に委譲。
-  const deductions = resolveDeductions({ year, totalIncome, incomeAfterLosses, manual: amounts, worksheet }).map((d) =>
+  const deductions = resolveDeductions({
+    year,
+    totalIncome,
+    incomeAfterLosses,
+    manual: amounts,
+    worksheet,
+  }).map((d) =>
     d.key !== 'basic' && inputs[d.key] === null ? { ...d, source: 'book' as const } : d,
   )
   const totalDeductions = yen(deductions.reduce((s, d) => s + d.amount, 0))
@@ -151,9 +197,19 @@ const worksheetShape = {
   }),
   earthquakeInsurance: z.strictObject({ earthquake: amount, oldLongTerm: amount }),
   widowSingleParent: z.strictObject({ status: z.enum(['single_parent', 'widow']) }),
-  studentDisability: z.strictObject({ student: z.boolean(), general: count, special: count, cohabitingSpecial: count }),
+  studentDisability: z.strictObject({
+    student: z.boolean(),
+    general: count,
+    special: count,
+    cohabitingSpecial: count,
+  }),
   spouse: z.strictObject({ income: amount, elderly: z.boolean() }),
-  dependents: z.strictObject({ general: count, specific: count, elderlyCohabiting: count, elderlyOther: count }),
+  dependents: z.strictObject({
+    general: count,
+    specific: count,
+    elderlyCohabiting: count,
+    elderlyOther: count,
+  }),
   specificRelatives: z.strictObject({ incomes: z.array(amount).max(20) }),
   medical: z.strictObject({ paid: amount, reimbursed: amount, selfMedication: z.boolean() }),
   donation: z.strictObject({ furusato: amount, other: amount }),
@@ -173,7 +229,11 @@ const worksheetPatchSchema = z
   .partial()
 
 /** 確定申告書の入力を upsert（年度別・単一行）。渡した項目だけ更新する。 */
-export function upsertTaxReturnInputs(db: DataDb, fiscalYearId: number, input: TaxReturnInputsPatch): void {
+export function upsertTaxReturnInputs(
+  db: DataDb,
+  fiscalYearId: number,
+  input: TaxReturnInputsPatch,
+): void {
   const now = new Date().toISOString()
   const values: Partial<TaxReturnInputsView> = {}
   for (const k of AMOUNT_FIELDS) {
@@ -198,23 +258,35 @@ export function upsertTaxReturnInputs(db: DataDb, fiscalYearId: number, input: T
     worksheetJson = Object.keys(merged).length > 0 ? JSON.stringify(merged) : null
   }
 
-  if (input.familyWorkers !== undefined && !familyWorkersSchema.safeParse(input.familyWorkers).success) throw new Error('事業専従者の人数を確かめてください')
+  if (
+    input.familyWorkers !== undefined &&
+    !familyWorkersSchema.safeParse(input.familyWorkers).success
+  )
+    throw new Error('事業専従者の人数を確かめてください')
   const specialNotes = input.specialNotes?.trim() || null
-  if (specialNotes && specialNotes.length > SPECIAL_NOTES_LIMIT) throw new Error(`特殊事情は${SPECIAL_NOTES_LIMIT}文字までです`)
+  if (specialNotes && specialNotes.length > SPECIAL_NOTES_LIMIT)
+    throw new Error(`特殊事情は${SPECIAL_NOTES_LIMIT}文字までです`)
 
   const year = taxYearOfFiscalYear(db, fiscalYearId)
   const income: Partial<InputsRow> = {
     ...(input.salaries !== undefined && { salaries: parseSalaries(year, input.salaries) }),
     ...(input.otherIncome !== undefined && { otherIncome: input.otherIncome === true }),
-    ...(input.carriedLosses !== undefined && { carriedLosses: mergeCarriedLosses(year, existing?.carriedLosses ?? null, input.carriedLosses) }),
+    ...(input.carriedLosses !== undefined && {
+      carriedLosses: mergeCarriedLosses(year, existing?.carriedLosses ?? null, input.carriedLosses),
+    }),
     ...(input.familyWorkers !== undefined && { familyWorkers: input.familyWorkers }),
     ...(input.specialNotes !== undefined && { specialNotes }),
   }
 
   if (changesFamily(input)) setClosingCheck(db, fiscalYearId, 'family', false)
   if (existing) {
-    db.update(taxReturnInputs).set({ ...values, ...income, worksheetJson, updatedAt: now }).where(eq(taxReturnInputs.id, existing.id)).run()
+    db.update(taxReturnInputs)
+      .set({ ...values, ...income, worksheetJson, updatedAt: now })
+      .where(eq(taxReturnInputs.id, existing.id))
+      .run()
   } else {
-    db.insert(taxReturnInputs).values({ fiscalYearId, ...values, ...income, worksheetJson, createdAt: now, updatedAt: now }).run()
+    db.insert(taxReturnInputs)
+      .values({ fiscalYearId, ...values, ...income, worksheetJson, createdAt: now, updatedAt: now })
+      .run()
   }
 }

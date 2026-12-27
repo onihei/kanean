@@ -9,7 +9,11 @@ import { ConsumptionFormUnavailableError, renderShohiForm } from '../../pdf/shoh
 import { buildConsumptionTaxReturn, saveConsumptionInputs } from '../../taxreturn/consumptionTax.js'
 import { buildBlueReturnSummary } from '../../taxreturn/blueReturn.js'
 import { buildBlueStatementReport } from '../../taxreturn/blueStatement.js'
-import { buildIncomeTaxReturn, upsertTaxReturnInputs, type TaxReturnInputsPatch } from '../../taxreturn/incomeTax.js'
+import {
+  buildIncomeTaxReturn,
+  upsertTaxReturnInputs,
+  type TaxReturnInputsPatch,
+} from '../../taxreturn/incomeTax.js'
 import { taxProfile, updateTaxProfile } from '../../taxreturn/profile.js'
 import { recordWithheldSale } from '../../taxreturn/withheldSale.js'
 import { markExpectedWithholding } from '../../taxreturn/withheldTax.js'
@@ -36,8 +40,11 @@ export function taxReturnRoutes(router: DbRouter): Hono<{ Variables: BookVariabl
         return pdfResponse(c, filename, await render(db, fyId))
       } catch (err) {
         const { message } = err as Error
-        const expected = err instanceof UnsupportedFormYearError || err instanceof ConsumptionFormUnavailableError
-        return expected ? c.json({ error: { code: 'form_unavailable', message } }, 422) : c.json({ error: message }, 500)
+        const expected =
+          err instanceof UnsupportedFormYearError || err instanceof ConsumptionFormUnavailableError
+        return expected
+          ? c.json({ error: { code: 'form_unavailable', message } }, 422)
+          : c.json({ error: message }, 500)
       }
     })
   }
@@ -69,7 +76,9 @@ export function taxReturnRoutes(router: DbRouter): Hono<{ Variables: BookVariabl
     return c.json({ report: report ?? null })
   })
   // 青色申告決算書（4ページ分のデータ。様式 PDF と同じ集計）。
-  app.get('/tax-return/blue-statement', (c) => c.json({ report: withYearOrNull(c, buildBlueStatementReport) ?? null }))
+  app.get('/tax-return/blue-statement', (c) =>
+    c.json({ report: withYearOrNull(c, buildBlueStatementReport) ?? null }),
+  )
   pdfReport('/tax-return/blue-statement.pdf', '青色申告決算書.pdf', renderAoiroForm)
   // 確定申告書 第一表・第二表（所得税。roadmap Phase4・担当human・税理士サインオフ前）。
   app.get('/tax-return/income-tax', (c) => {
@@ -93,7 +102,8 @@ export function taxReturnRoutes(router: DbRouter): Hono<{ Variables: BookVariabl
 
   app.post('/tax-return/withholding-sale', async (c) => {
     const body = (await c.req.json().catch(() => null)) as WithholdingSaleInput | null
-    if (!body?.entryDate || typeof body.gross !== 'number') return c.json({ error: 'entryDate と gross が必要' }, 400)
+    if (!body?.entryDate || typeof body.gross !== 'number')
+      return c.json({ error: 'entryDate と gross が必要' }, 400)
     return c.json({ result: recordWithheldSale(dbOf(c), body) })
   })
 

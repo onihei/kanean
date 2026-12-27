@@ -1,4 +1,13 @@
-import type { AccountInput, CounterpartyInput, CsvReading, FiscalYearView, RegisteredService, RuleInput, RulePreviewInput, TaxCategory } from '@kanean/shared'
+import type {
+  AccountInput,
+  CounterpartyInput,
+  CsvReading,
+  FiscalYearView,
+  RegisteredService,
+  RuleInput,
+  RulePreviewInput,
+  TaxCategory,
+} from '@kanean/shared'
 import { Hono, type Context } from 'hono'
 import { eq } from 'drizzle-orm'
 import { z } from 'zod'
@@ -7,10 +16,25 @@ import type { BookVariables } from '../../books/middleware.js'
 import { taxCategories } from '../../db/data/schema.js'
 import { taxCategoryRank } from '../../db/data/seed.js'
 import { openNextFiscalYear } from '../../closing/rollover.js'
-import { createInitialFiscalYear, listFiscalYears, suggestInitialFiscalYear } from '../../fiscalYear/setup.js'
+import {
+  createInitialFiscalYear,
+  listFiscalYears,
+  suggestInitialFiscalYear,
+} from '../../fiscalYear/setup.js'
 import { SERVICE_CATALOG } from '../../services/catalog.js'
-import { createAccount, listAccounts, listStatementItems, setAccountActive, updateAccount } from '../../masters/accounts.js'
-import { listServices, registerCsvService, registerService, type LinkedService } from '../../masters/services.js'
+import {
+  createAccount,
+  listAccounts,
+  listStatementItems,
+  setAccountActive,
+  updateAccount,
+} from '../../masters/accounts.js'
+import {
+  listServices,
+  registerCsvService,
+  registerService,
+  type LinkedService,
+} from '../../masters/services.js'
 import {
   listCounterparties,
   createCounterparty,
@@ -35,17 +59,46 @@ import {
   updateDepartment,
   setDepartmentActive,
 } from '../../masters/departments.js'
-import { listItems, createItem, updateItem, setItemActive, type ItemInput } from '../../masters/items.js'
+import {
+  listItems,
+  createItem,
+  updateItem,
+  setItemActive,
+  type ItemInput,
+} from '../../masters/items.js'
 import { listTags, createTag, deleteTag } from '../../masters/tags.js'
-import { applyRule, createRule, deleteRule, listRules, orderRules, previewRule, setRuleActive, updateRule } from '../../journal/rules.js'
+import {
+  applyRule,
+  createRule,
+  deleteRule,
+  listRules,
+  orderRules,
+  previewRule,
+  setRuleActive,
+  updateRule,
+} from '../../journal/rules.js'
 import { assignPayments } from '../../journal/reguess.js'
-import { getBusinessSettings, updateBusinessSettings, type BusinessSettingsPatch } from '../../masters/businessSettings.js'
+import {
+  getBusinessSettings,
+  updateBusinessSettings,
+  type BusinessSettingsPatch,
+} from '../../masters/businessSettings.js'
 import { bookHelpers, intParam } from '../helpers.js'
 
 /** 続きにする補助科目。null なら新しく作り、省くと同じ名前の補助科目を探す。 */
 const continues = z.number().int().positive().nullish()
-const serviceSchema = z.object({ serviceKey: z.string(), name: z.string().nullish(), subAccountId: continues })
-const csvServiceSchema = z.object({ name: z.string(), kind: z.enum(['bank', 'card']), layout: z.unknown(), institution: z.string().nullish(), subAccountId: continues })
+const serviceSchema = z.object({
+  serviceKey: z.string(),
+  name: z.string().nullish(),
+  subAccountId: continues,
+})
+const csvServiceSchema = z.object({
+  name: z.string(),
+  kind: z.enum(['bank', 'card']),
+  layout: z.unknown(),
+  institution: z.string().nullish(),
+  subAccountId: continues,
+})
 
 /**
  * マスタ系ルート（科目・年度・税区分・事業者設定・連携サービス・各種マスタ CRUD）。
@@ -56,12 +109,16 @@ export function mastersRoutes(router: DbRouter): Hono<{ Variables: BookVariables
   const { dbOf } = bookHelpers(router)
 
   /** 論理削除トグル（POST /:id/active {isActive}）。5マスタで一字一句同型だった（B8=#120）。 */
-  const activeRoute = (path: string, setActive: (db: DataDb, id: number, isActive: boolean) => void): void => {
+  const activeRoute = (
+    path: string,
+    setActive: (db: DataDb, id: number, isActive: boolean) => void,
+  ): void => {
     app.post(path, async (c) => {
       const id = intParam(c)
       if (id == null) return c.json({ error: 'id が不正' }, 400)
       const body = (await c.req.json().catch(() => null)) as { isActive?: boolean } | null
-      if (typeof body?.isActive !== 'boolean') return c.json({ error: 'isActive (boolean) が必要' }, 400)
+      if (typeof body?.isActive !== 'boolean')
+        return c.json({ error: 'isActive (boolean) が必要' }, 400)
       setActive(dbOf(c), id, body.isActive)
       return c.json({ ok: true })
     })
@@ -81,7 +138,9 @@ export function mastersRoutes(router: DbRouter): Hono<{ Variables: BookVariables
     update: (db: DataDb, id: number, body: B) => void
     setActive: (db: DataDb, id: number, isActive: boolean) => void
   }): void => {
-    app.get(spec.path, (c) => c.json({ [spec.listKey]: spec.list(dbOf(c), c.req.query('includeInactive') === '1') }))
+    app.get(spec.path, (c) =>
+      c.json({ [spec.listKey]: spec.list(dbOf(c), c.req.query('includeInactive') === '1') }),
+    )
     app.post(spec.path, async (c) => {
       const body = (await c.req.json().catch(() => null)) as B | null
       if (!body?.name) return c.json({ error: 'name が必要' }, 400)
@@ -118,7 +177,9 @@ export function mastersRoutes(router: DbRouter): Hono<{ Variables: BookVariables
     return c.json({ settings: getBusinessSettings(dbOf(c)) })
   })
 
-  app.get('/fiscal-years', (c) => c.json({ fiscalYears: listFiscalYears(dbOf(c)) } satisfies { fiscalYears: FiscalYearView[] }))
+  app.get('/fiscal-years', (c) =>
+    c.json({ fiscalYears: listFiscalYears(dbOf(c)) } satisfies { fiscalYears: FiscalYearView[] }),
+  )
 
   // 初回セットアップの推奨年度（1〜4月は前年・それ以外は当年）。サーバ時刻を正とする。
   app.get('/fiscal-years/suggested', (c) => c.json({ year: suggestInitialFiscalYear(new Date()) }))
@@ -157,23 +218,35 @@ export function mastersRoutes(router: DbRouter): Hono<{ Variables: BookVariables
 
   // 連携サービス（口座マスタをカタログ駆動に拡張）。登録で補助科目を自動作成し、取込・仕訳確認をサービス毎に行う。
   app.get('/services/catalog', (c) => c.json({ catalog: SERVICE_CATALOG }))
-  app.get('/services', (c) => c.json({ services: listServices(dbOf(c), c.req.query('includeInactive') === '1') }))
+  app.get('/services', (c) =>
+    c.json({ services: listServices(dbOf(c), c.req.query('includeInactive') === '1') }),
+  )
   /** 口座を足す。前に取り込んだ明細にこの口座への支払いがあれば、科目を入れる。 */
   const addService = (db: DataDb, register: (db: DataDb) => LinkedService): RegisteredService => {
     const before = new Set(listSubAccounts(db, { includeInactive: true }).map((s) => s.id))
     const service = register(db)
-    return { service, continued: before.has(service.subAccountId), assigned: assignPayments(db, service.subAccountId) }
+    return {
+      service,
+      continued: before.has(service.subAccountId),
+      assigned: assignPayments(db, service.subAccountId),
+    }
   }
   app.post('/services', async (c) => {
     const body = serviceSchema.safeParse(await c.req.json().catch(() => null))
     if (!body.success) return c.json({ error: 'serviceKey が必要' }, 400)
-    return c.json(addService(dbOf(c), (db) => registerService(db, body.data)), 201)
+    return c.json(
+      addService(dbOf(c), (db) => registerService(db, body.data)),
+      201,
+    )
   })
   // アプリが読み方を持たない銀行・カードを、CSV の読み方と一緒に登録する。
   app.post('/services/csv', async (c) => {
     const body = csvServiceSchema.safeParse(await c.req.json().catch(() => null))
     if (!body.success) return c.json({ error: 'name と kind（bank / card）が必要' }, 400)
-    return c.json(addService(dbOf(c), (db) => registerCsvService(db, body.data)), 201)
+    return c.json(
+      addService(dbOf(c), (db) => registerCsvService(db, body.data)),
+      201,
+    )
   })
 
   // --- マスタ管理（取引先・補助科目・部門・品目・タグ。roadmap Phase1） -------
@@ -206,9 +279,15 @@ export function mastersRoutes(router: DbRouter): Hono<{ Variables: BookVariables
   })
   // 取引先別の補助科目を get-or-create（開始残高から売掛/買掛の取引先別繰越を作る導線。請求書起票と同じ補助科目に収束）。
   app.post('/sub-accounts/by-counterparty', async (c) => {
-    const body = (await c.req.json().catch(() => null)) as { accountId?: number; counterpartyId?: number } | null
-    if (!body?.accountId || !body?.counterpartyId) return c.json({ error: 'accountId と counterpartyId が必要' }, 400)
-    return c.json({ id: getOrCreateCounterpartySubAccount(dbOf(c), body.accountId, body.counterpartyId) })
+    const body = (await c.req.json().catch(() => null)) as {
+      accountId?: number
+      counterpartyId?: number
+    } | null
+    if (!body?.accountId || !body?.counterpartyId)
+      return c.json({ error: 'accountId と counterpartyId が必要' }, 400)
+    return c.json({
+      id: getOrCreateCounterpartySubAccount(dbOf(c), body.accountId, body.counterpartyId),
+    })
   })
   app.patch('/sub-accounts/:id', async (c) => {
     const id = intParam(c)
@@ -225,12 +304,20 @@ export function mastersRoutes(router: DbRouter): Hono<{ Variables: BookVariables
   // CSV（body）を試しに読む。?layout= に読み方の JSON を渡さなければ、中身から推測する。
   app.post('/import-formats/read', async (c) => {
     const layout = c.req.query('layout')
-    return c.json(readCsv(Buffer.from(await c.req.arrayBuffer()), layout === undefined ? null : layoutFrom(JSON.parse(layout))) satisfies CsvReading)
+    return c.json(
+      readCsv(
+        Buffer.from(await c.req.arrayBuffer()),
+        layout === undefined ? null : layoutFrom(JSON.parse(layout)),
+      ) satisfies CsvReading,
+    )
   })
   app.patch('/import-formats/:id', async (c) => {
     const id = intParam(c)
     if (id == null) return c.json({ error: 'id が不正' }, 400)
-    const body = (await c.req.json().catch(() => null)) as { name?: string; layout?: unknown } | null
+    const body = (await c.req.json().catch(() => null)) as {
+      name?: string
+      layout?: unknown
+    } | null
     if (!body || typeof body !== 'object') return c.json({ error: 'JSON body が必要' }, 400)
     updateImportFormat(dbOf(c), id, { name: body.name, layout: body.layout })
     return c.json({ ok: true })

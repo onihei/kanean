@@ -25,9 +25,12 @@ describe('normalize', () => {
     expect(parseAmount(text)).toBe(amount)
   })
 
-  it.each(['100円分', '1回払い', 'abc', '---', '2026/05/01'])('parseAmount: 金額でない「%s」は止める', (text) => {
-    expect(() => parseAmount(text)).toThrow(RangeError)
-  })
+  it.each(['100円分', '1回払い', 'abc', '---', '2026/05/01'])(
+    'parseAmount: 金額でない「%s」は止める',
+    (text) => {
+      expect(() => parseAmount(text)).toThrow(RangeError)
+    },
+  )
 
   it.each([
     ['2026/5/11', '2026-05-11'],

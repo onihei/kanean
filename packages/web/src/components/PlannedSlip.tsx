@@ -10,7 +10,13 @@ interface PlannedLine {
 }
 
 /** これから入る仕訳。記録する前に、借方と貸方を見せる。 */
-export function PlannedSlip({ description, lines }: { description: string; lines: readonly PlannedLine[] }) {
+export function PlannedSlip({
+  description,
+  lines,
+}: {
+  description: string
+  lines: readonly PlannedLine[]
+}) {
   const side = (line: PlannedLine | undefined) =>
     line && (
       <div className="row between">

@@ -22,7 +22,12 @@ export interface AssetAccount {
 /** 台帳に入れる資産の科目（使わなくした科目も含む）。 */
 export function assetAccounts(db: DataDb): Map<number, AssetAccount> {
   const rows = db
-    .select({ id: accounts.id, name: accounts.name, item: statementItems.name, category: accountCategories.name })
+    .select({
+      id: accounts.id,
+      name: accounts.name,
+      item: statementItems.name,
+      category: accountCategories.name,
+    })
     .from(accounts)
     .innerJoin(statementItems, eq(accounts.statementItemId, statementItems.id))
     .innerJoin(accountCategories, eq(statementItems.categoryId, accountCategories.id))
@@ -36,7 +41,10 @@ export function assetAccounts(db: DataDb): Map<number, AssetAccount> {
 }
 
 export function recordMethodOf(db: DataDb): RecordMethod {
-  const row = db.select({ method: businessSettings.depreciationRecordMethod }).from(businessSettings).all()[0]
+  const row = db
+    .select({ method: businessSettings.depreciationRecordMethod })
+    .from(businessSettings)
+    .all()[0]
   return row?.method === 'direct' ? 'direct' : 'indirect'
 }
 
@@ -44,9 +52,16 @@ export function recordMethodOf(db: DataDb): RecordMethod {
  * 償却した分を、減価償却累計額に溜めずに資産の科目から直接引くか。
  * 間接法でも、形のない資産（無形固定資産・繰延資産）と一括償却資産は直接引く（一括償却は処分の仕訳が無く、累計額を取り崩す機会が無い）。
  */
-export function writesOffDirectly(asset: Pick<AssetRow, 'accountId' | 'depreciationMethod'>, assetAccountsById: ReadonlyMap<number, AssetAccount>, recordMethod: RecordMethod): boolean {
+export function writesOffDirectly(
+  asset: Pick<AssetRow, 'accountId' | 'depreciationMethod'>,
+  assetAccountsById: ReadonlyMap<number, AssetAccount>,
+  recordMethod: RecordMethod,
+): boolean {
   if (recordMethod === 'direct') return true
   if (asset.accountId == null) return false
   const kind = assetAccountsById.get(asset.accountId)?.kind
-  return asset.depreciationMethod === 'lump_sum' || (kind !== undefined && kind !== 'equipment' && kind !== 'building')
+  return (
+    asset.depreciationMethod === 'lump_sum' ||
+    (kind !== undefined && kind !== 'equipment' && kind !== 'building')
+  )
 }

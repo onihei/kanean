@@ -93,7 +93,8 @@ function byRate(calc: (rate: TaxRate) => number): ByTaxRate {
 const of = (v: ByTaxRate, rate: TaxRate): Yen => v[COLUMN[rate]]
 
 /** 控除税額。飲食料品の 1% 分は、計算の基礎になる税額の全額を控除する。 */
-const creditOf = (base: ByTaxRate, calc: (rate: TaxRate) => number): ByTaxRate => byRate((r) => (r === 1 ? base.food : calc(r)))
+const creditOf = (base: ByTaxRate, calc: (rate: TaxRate) => number): ByTaxRate =>
+  byRate((r) => (r === 1 ? base.food : calc(r)))
 
 /** 税込額から税抜額（×100/101・×100/108・×100/110、円未満切捨て）。 */
 export function netOfTax(gross: Yen, rate: TaxRate): Yen {
@@ -109,8 +110,16 @@ function nationalTaxIn(gross: number, rate: TaxRate): number {
 const floorTo = (value: number, unit: number): Yen => yen(Math.floor(value / unit) * unit)
 const sum = (values: readonly number[]): number => values.reduce((a, b) => a + b, 0)
 
-function grossOf(lines: readonly ConsumptionSalesLine[], rate: TaxRate, category?: BusinessCategory): number {
-  return sum(lines.filter((l) => l.rate === rate && (category == null || l.category === category)).map((l) => l.gross))
+function grossOf(
+  lines: readonly ConsumptionSalesLine[],
+  rate: TaxRate,
+  category?: BusinessCategory,
+): number {
+  return sum(
+    lines
+      .filter((l) => l.rate === rate && (category == null || l.category === category))
+      .map((l) => l.gross),
+  )
 }
 
 /** 事業区分ごとの課税売上高と消費税額（付表5-3 Ⅲ(1)(2)）。売上のある区分だけを、飲食料品の 1% を除いて返す。 */
@@ -118,14 +127,30 @@ function categoryRows(
   sales: readonly ConsumptionSalesLine[],
   returns: readonly ConsumptionSalesLine[],
 ): ConsumptionCategoryRow[] {
-  const rows = BUSINESS_CATEGORIES.filter((c) => DEEMED_RATES.some((r) => grossOf(sales, r, c) !== 0)).map((category) => {
+  const rows = BUSINESS_CATEGORIES.filter((c) =>
+    DEEMED_RATES.some((r) => grossOf(sales, r, c) !== 0),
+  ).map((category) => {
     // 返品・値引きがその区分の売上を上回っても、区分の売上高・税額は 0 までにする。
     const lessReturns = (value: (gross: number, rate: TaxRate) => number) =>
-      byRate((r) => (r === 1 ? 0 : Math.max(0, value(grossOf(sales, r, category), r) - value(grossOf(returns, r, category), r))))
-    return { category, sales: lessReturns((gross, r) => netOfTax(yen(gross), r)), salesTax: lessReturns(nationalTaxIn) }
+      byRate((r) =>
+        r === 1
+          ? 0
+          : Math.max(
+              0,
+              value(grossOf(sales, r, category), r) - value(grossOf(returns, r, category), r),
+            ),
+      )
+    return {
+      category,
+      sales: lessReturns((gross, r) => netOfTax(yen(gross), r)),
+      salesTax: lessReturns(nationalTaxIn),
+    }
   })
   const total = sum(rows.map((r) => r.sales.total))
-  return rows.map((r) => ({ ...r, sharePercent: total > 0 ? Math.floor((r.sales.total * 1000) / total) / 10 : 0 }))
+  return rows.map((r) => ({
+    ...r,
+    sharePercent: total > 0 ? Math.floor((r.sales.total * 1000) / total) / 10 : 0,
+  }))
 }
 
 const PRINCIPLE_BOX = '⑳'
@@ -134,10 +159,14 @@ const ONE75_BOX = '㉑'
 const TWO75_BOXES = [...'㉒㉓㉔㉕㉖㉗㉘㉙㉚㉛㉜㉝㉞㉟㊱']
 
 /** 選べる計算式区分をすべて計算し、控除額の大きい順に返す（付表5-3 Ⅱ・Ⅲ(3)）。 */
-function creditOptions(rows: readonly ConsumptionCategoryRow[], base: ByTaxRate): ConsumptionCreditOption[] {
+function creditOptions(
+  rows: readonly ConsumptionCategoryRow[],
+  base: ByTaxRate,
+): ConsumptionCreditOption[] {
   if (rows.length === 0) return []
   const percent = (c: BusinessCategory) => DEEMED_PURCHASE_PERCENT[c]
-  const flat = (c: BusinessCategory) => creditOf(base, (r) => applyRate(of(base, r), percent(c), 100, 'floor'))
+  const flat = (c: BusinessCategory) =>
+    creditOf(base, (r) => applyRate(of(base, r), percent(c), 100, 'floor'))
   if (rows.length === 1) {
     const { category } = rows[0]
     return [{ kind: 'only', box: '⑤', categories: [category], credit: flat(category) }]
@@ -149,7 +178,9 @@ function creditOptions(rows: readonly ConsumptionCategoryRow[], base: ByTaxRate)
   const deemed = (tax: number, c: BusinessCategory) => applyRate(yen(tax), percent(c), 100, 'floor')
   // ④ ×（区分ごとの税額 × みなし仕入率 の合計）÷ ⑬
   const weighted = (numerator: (r: TaxRate) => number) =>
-    creditOf(base, (r) => (taxTotal(r) === 0 ? 0 : applyRate(of(base, r), numerator(r), taxTotal(r), 'floor')))
+    creditOf(base, (r) =>
+      taxTotal(r) === 0 ? 0 : applyRate(of(base, r), numerator(r), taxTotal(r), 'floor'),
+    )
   const atLeast75 = (sales: number) => sales * 100 >= salesTotal * 75
 
   const options: ConsumptionCreditOption[] = [
@@ -162,7 +193,12 @@ function creditOptions(rows: readonly ConsumptionCategoryRow[], base: ByTaxRate)
   ]
   for (const row of rows) {
     if (atLeast75(row.sales.total)) {
-      options.push({ kind: 'one75', box: ONE75_BOX, categories: [row.category], credit: flat(row.category) })
+      options.push({
+        kind: 'one75',
+        box: ONE75_BOX,
+        categories: [row.category],
+        credit: flat(row.category),
+      })
     }
   }
   // 2種類の特例は、3種類以上の事業があるときだけ使う（2種類だけなら原則計算と同じ式になる）。
@@ -177,7 +213,9 @@ function creditOptions(rows: readonly ConsumptionCategoryRow[], base: ByTaxRate)
             kind: 'two75',
             box: TWO75_BOXES[box],
             categories: [high, low],
-            credit: weighted((r) => deemed(taxOf(a, r), high) + deemed(taxTotal(r) - taxOf(a, r), low)),
+            credit: weighted(
+              (r) => deemed(taxOf(a, r), high) + deemed(taxTotal(r) - taxOf(a, r), low),
+            ),
           })
         }
         box += 1
@@ -188,8 +226,13 @@ function creditOptions(rows: readonly ConsumptionCategoryRow[], base: ByTaxRate)
 }
 
 /** 課税売上高（税抜）。輸出などの免税売上を足し、返品・値引きを引く。第一表⑮ */
-function taxableTurnover(sales: readonly ConsumptionSalesLine[], returns: readonly ConsumptionSalesLine[], exports: Yen): Yen {
-  const net = (lines: readonly ConsumptionSalesLine[]) => sum(RATES.map((r) => netOfTax(yen(grossOf(lines, r)), r)))
+function taxableTurnover(
+  sales: readonly ConsumptionSalesLine[],
+  returns: readonly ConsumptionSalesLine[],
+  exports: Yen,
+): Yen {
+  const net = (lines: readonly ConsumptionSalesLine[]) =>
+    sum(RATES.map((r) => netOfTax(yen(grossOf(lines, r)), r)))
   return yen(net(sales) - net(returns) + exports)
 }
 
@@ -197,12 +240,28 @@ function taxableTurnover(sales: readonly ConsumptionSalesLine[], returns: readon
  * 基準期間の課税売上高。課税事業者だった期間の売上は税抜きにし、免税だった期間の売上はそのまま数える
  * （消費税が含まれていないので税抜きにしない。消費税法基本通達1-4-5）。
  */
-export function basePeriodTurnover({ taxed, untaxed }: { taxed: TaxableSales | null; untaxed: TaxableSales | null }): Yen {
-  const gross = (t: TaxableSales) => sum([...t.sales, ...t.assetSales].map((l) => l.gross)) - sum(t.returns.map((l) => l.gross)) + netExports(t)
-  return yen((taxed ? taxableTurnover([...taxed.sales, ...taxed.assetSales], taxed.returns, netExports(taxed)) : 0) + (untaxed ? gross(untaxed) : 0))
+export function basePeriodTurnover({
+  taxed,
+  untaxed,
+}: {
+  taxed: TaxableSales | null
+  untaxed: TaxableSales | null
+}): Yen {
+  const gross = (t: TaxableSales) =>
+    sum([...t.sales, ...t.assetSales].map((l) => l.gross)) -
+    sum(t.returns.map((l) => l.gross)) +
+    netExports(t)
+  return yen(
+    (taxed
+      ? taxableTurnover([...taxed.sales, ...taxed.assetSales], taxed.returns, netExports(taxed))
+      : 0) + (untaxed ? gross(untaxed) : 0),
+  )
 }
 
-export const netExports = ({ exports, exportReturns }: Pick<TaxableSales, 'exports' | 'exportReturns'>): Yen => yen(exports - exportReturns)
+export const netExports = ({
+  exports,
+  exportReturns,
+}: Pick<TaxableSales, 'exports' | 'exportReturns'>): Yen => yen(exports - exportReturns)
 
 /** 消費税及び地方消費税の税額を、申告書の欄ごとに計算する。 */
 export function computeConsumptionTax(input: ConsumptionTaxInput): ConsumptionTaxCalc {
@@ -215,7 +274,9 @@ export function computeConsumptionTax(input: ConsumptionTaxInput): ConsumptionTa
   const recoveredTax = byRate((r) => nationalTaxIn(recovered[r] ?? 0, r))
   const returnTax = byRate((r) => nationalTaxIn(grossOf(returns, r), r))
   const badDebtTax = byRate((r) => nationalTaxIn(badDebts[r] ?? 0, r))
-  const creditBase = byRate((r) => Math.max(0, of(salesTax, r) + of(recoveredTax, r) - of(returnTax, r)))
+  const creditBase = byRate((r) =>
+    Math.max(0, of(salesTax, r) + of(recoveredTax, r) - of(returnTax, r)),
+  )
   const periodSales = taxableTurnover(sales, returns, exports)
 
   const categories = categoryRows(sales, returns)
@@ -227,7 +288,9 @@ export function computeConsumptionTax(input: ConsumptionTaxInput): ConsumptionTa
             kind: 'special',
             box: '⑦',
             categories: [],
-            credit: creditOf(creditBase, (r) => applyRate(of(creditBase, r), SPECIAL_CREDIT_PERCENT[method], 100, 'floor')),
+            credit: creditOf(creditBase, (r) =>
+              applyRate(of(creditBase, r), SPECIAL_CREDIT_PERCENT[method], 100, 'floor'),
+            ),
           },
         ]
   const purchaseCredit = options[0]?.credit ?? creditOf(creditBase, () => 0)
@@ -260,7 +323,9 @@ export function computeConsumptionTax(input: ConsumptionTaxInput): ConsumptionTa
     nationalInterimRefund: yen(Math.max(0, interim.national - nationalTax)),
     localPayable: yen(Math.max(0, localTax - interim.local)),
     localInterimRefund: yen(Math.max(0, interim.local - localTax)),
-    payable: yen(nationalTax + localTax - interim.national - interim.local - nationalRefund - localRefund),
+    payable: yen(
+      nationalTax + localTax - interim.national - interim.local - nationalRefund - localRefund,
+    ),
     periodSales,
     categories,
     creditOptions: options,

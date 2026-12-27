@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react'
 import { createPortal } from 'react-dom'
 import { store } from '../lib/store.js'
 import { Icon, type IconName } from './Icon.js'
@@ -31,14 +40,27 @@ export function Dialog({
   /** 保存していない入力があるか。欄を離れたときに保存する画面は form を使わないので、数えない。 */
   const typed = useRef(false)
   const leave = async () => {
-    if (typed.current && ref.current?.querySelector('form') && !(await ask({ title: '入力した内容を捨てますか？', okLabel: '捨てて閉じる', cancelLabel: '入力に戻る', danger: true })).ok) return
+    if (
+      typed.current &&
+      ref.current?.querySelector('form') &&
+      !(
+        await ask({
+          title: '入力した内容を捨てますか？',
+          okLabel: '捨てて閉じる',
+          cancelLabel: '入力に戻る',
+          danger: true,
+        })
+      ).ok
+    )
+      return
     onClose()
   }
   // 閉じるのは要素が外れる前に（外れたあとでは、開く前にいた欄へ焦点が戻らない）。
   useLayoutEffect(() => {
     const dialog = ref.current!
     // 前のダイアログと入れ替わりに出すとき（CSV を選んで、読み方の確認へ進むなど）は、浮かび上がる動きを付けない。いったん消えたように見える。
-    if (lastClosed && lastClosed.dialog !== dialog && performance.now() - lastClosed.at < 50) dialog.setAttribute('data-in-place', '')
+    if (lastClosed && lastClosed.dialog !== dialog && performance.now() - lastClosed.at < 50)
+      dialog.setAttribute('data-in-place', '')
     dialog.showModal()
     opened.set([...opened.get(), dialog])
     // 焦点は data-autofocus を付けた欄へ。無ければ枠自身に置く（先頭のボタンが選ばれて見えないように）。
@@ -56,11 +78,13 @@ export function Dialog({
       className={variant}
       onInput={(e) => {
         const field = e.target as HTMLElement
-        if (field.closest('dialog') === e.currentTarget && field.closest('form')) typed.current = true
+        if (field.closest('dialog') === e.currentTarget && field.closest('form'))
+          typed.current = true
       }}
       onKeyDown={(e) => {
         if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.defaultPrevented) {
-          const form = (e.target as HTMLElement).closest('form') ?? e.currentTarget.querySelector('form')
+          const form =
+            (e.target as HTMLElement).closest('form') ?? e.currentTarget.querySelector('form')
           e.preventDefault()
           e.stopPropagation()
           if (form && !e.repeat) submitNow(form)
@@ -90,7 +114,12 @@ export function Dialog({
     >
       <div className="modal-head">
         <h2>{title}</h2>
-        <button type="button" className="btn btn-icon btn-ghost" aria-label="閉じる" onClick={() => void leave()}>
+        <button
+          type="button"
+          className="btn btn-icon btn-ghost"
+          aria-label="閉じる"
+          onClick={() => void leave()}
+        >
           <Icon name="x" />
         </button>
       </div>
@@ -101,7 +130,10 @@ export function Dialog({
 }
 
 /** 入力欄の下（入りきらなければ上）に、最前面の層で候補などを出す。返した ref を popover="manual" の要素に付ける。 */
-export function useAnchored(anchor: RefObject<HTMLElement | null>, open: boolean): RefObject<HTMLDivElement | null> {
+export function useAnchored(
+  anchor: RefObject<HTMLElement | null>,
+  open: boolean,
+): RefObject<HTMLDivElement | null> {
   const ref = useRef<HTMLDivElement>(null)
   const place = useCallback(() => {
     const el = ref.current
@@ -160,13 +192,22 @@ export function Menu({
   const anchor = useRef<HTMLButtonElement>(null)
   const menu = useRef<HTMLDivElement>(null)
   const move = (step: number) => {
-    const all = [...(menu.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])]
+    const all = [
+      ...(menu.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? []),
+    ]
     const at = all.indexOf(document.activeElement as HTMLButtonElement)
     all[(at + step + all.length) % all.length]?.focus()
   }
   return (
     <>
-      <button ref={anchor} type="button" className={className} popoverTarget={id} aria-label={label} aria-haspopup="menu">
+      <button
+        ref={anchor}
+        type="button"
+        className={className}
+        popoverTarget={id}
+        aria-label={label}
+        aria-haspopup="menu"
+      >
         {button}
       </button>
       <div
@@ -185,7 +226,8 @@ export function Menu({
           s.top = up ? 'auto' : `${a.bottom + 4}px`
           s.bottom = up ? `${window.innerHeight - a.top + 4}px` : 'auto'
           s.left = align === 'left' ? `${a.left}px` : 'auto'
-          s.right = align === 'left' ? 'auto' : `${document.documentElement.clientWidth - a.right}px`
+          s.right =
+            align === 'left' ? 'auto' : `${document.documentElement.clientWidth - a.right}px`
         }}
         onToggle={(e) => {
           if (e.newState === 'open') move(1)
@@ -252,7 +294,16 @@ export function ask(options: AskOptions): Promise<AskResult> {
   })
 }
 
-function AskDialog({ title, body, okLabel, cancelLabel = 'キャンセル', danger, careful, noteLabel, resolve }: NonNullable<ReturnType<typeof asking.get>>) {
+function AskDialog({
+  title,
+  body,
+  okLabel,
+  cancelLabel = 'キャンセル',
+  danger,
+  careful,
+  noteLabel,
+  resolve,
+}: NonNullable<ReturnType<typeof asking.get>>) {
   const [note, setNote] = useState('')
   const cancel = useRef<HTMLButtonElement>(null)
   const ok = useRef<HTMLButtonElement>(null)
@@ -265,7 +316,12 @@ function AskDialog({ title, body, okLabel, cancelLabel = 'キャンセル', dang
       onClose={() => resolve({ ok: false, note: null })}
       foot={
         <>
-          <button ref={cancel} type="button" className="btn" onClick={() => resolve({ ok: false, note: null })}>
+          <button
+            ref={cancel}
+            type="button"
+            className="btn"
+            onClick={() => resolve({ ok: false, note: null })}
+          >
             {cancelLabel}
           </button>
           <button
@@ -318,7 +374,9 @@ const dismiss = (id: number): void => toasts.set(toasts.get().filter((t) => t.id
 /** 終わったことを知らせる。元に戻すなど、続けてできることを1つ添えられる。やり直して済んだなら、前の失敗の知らせは消す。 */
 export function toast(text: string, { key, label, onSelect }: ToastOptions = {}): void {
   const id = nextToastId++
-  const others = toasts.get().filter((t) => t.kind === 'ok' && (key ? t.key !== key : t.text !== text || t.action))
+  const others = toasts
+    .get()
+    .filter((t) => t.kind === 'ok' && (key ? t.key !== key : t.text !== text || t.action))
   const action = label && onSelect ? { label, onSelect } : undefined
   toasts.set([...others.slice(-2), { id, kind: 'ok', text, key, action }])
   setTimeout(() => dismiss(id), action ? 8000 : 4000)
@@ -330,7 +388,13 @@ export const dropToastActions = (): void => toasts.set(toasts.get().filter((t) =
 /** 失敗を知らせる。読む前に消えないよう、閉じるまで残す。 */
 export function toastError(e: unknown): void {
   const text = e instanceof Error ? e.message : String(e)
-  toasts.set([...toasts.get().filter((t) => t.text !== text).slice(-2), { id: nextToastId++, kind: 'error', text }])
+  toasts.set([
+    ...toasts
+      .get()
+      .filter((t) => t.text !== text)
+      .slice(-2),
+    { id: nextToastId++, kind: 'error', text },
+  ])
 }
 
 /** 書き込みを実行し、成否を知らせる。成功したら true。 */
@@ -366,7 +430,11 @@ export function OverlayHost() {
   const notices = list.length > 0 && (
     <div ref={box} className="toasts" popover="manual">
       {list.map((t) => (
-        <div key={t.id} className={`toast ${t.kind}`} role={t.kind === 'error' ? 'alert' : 'status'}>
+        <div
+          key={t.id}
+          className={`toast ${t.kind}`}
+          role={t.kind === 'error' ? 'alert' : 'status'}
+        >
           <Icon name={t.kind === 'error' ? 'warn' : 'ok'} />
           <span>{t.text}</span>
           {t.action && (

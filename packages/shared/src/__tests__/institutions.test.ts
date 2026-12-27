@@ -9,7 +9,10 @@ describe('よく使われる銀行・カード', () => {
   it('カードには、引き落としの名義がある（3文字より短いと、ほかの明細にも当たる）', () => {
     for (const i of INSTITUTIONS.filter((i) => i.kind === 'card')) {
       expect(i.payeeNames?.length, i.name).toBeGreaterThan(0)
-      expect(i.payeeNames!.every((n) => n.length >= 3), i.name).toBe(true)
+      expect(
+        i.payeeNames!.every((n) => n.length >= 3),
+        i.name,
+      ).toBe(true)
     }
   })
 

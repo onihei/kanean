@@ -4,7 +4,15 @@
 import type { Yen } from '../money.js'
 import type { ClosingEntriesState, OpeningShift } from './closing.js'
 
-export const DEPRECIATION_METHODS = ['straight_line', 'declining_balance', 'old_straight_line', 'lump_sum', 'minor_special', 'voluntary', 'equal'] as const
+export const DEPRECIATION_METHODS = [
+  'straight_line',
+  'declining_balance',
+  'old_straight_line',
+  'lump_sum',
+  'minor_special',
+  'voluntary',
+  'equal',
+] as const
 /** 定額法・定率法・旧定額法・一括償却（3年均等）・少額特例（その年に全額）・任意償却（開業費など、好きな額）・均等償却（礼金・権利金など、期間で月割り）。 */
 export type DepreciationMethod = (typeof DEPRECIATION_METHODS)[number]
 
@@ -29,10 +37,20 @@ const NOT_DEPRECIABLE = ['土地', '電話加入権', '借地権', '減価償却
 const BUILDINGS = ['建物', '建物附属設備', '構築物']
 /** 税法の上では期間の決まった繰延資産になるもの（所得税法施行令7条1項3号）。科目の分類は繰延資産とは限らない。 */
 const PREPAID = ['長期前払費用', '公共施設負担金']
-const KINDS: Readonly<Record<string, AssetKind>> = { 有形固定資産: 'equipment', 無形固定資産: 'intangible', 繰延資産: 'deferred' }
+const KINDS: Readonly<Record<string, AssetKind>> = {
+  有形固定資産: 'equipment',
+  無形固定資産: 'intangible',
+  繰延資産: 'deferred',
+}
 
 /** 台帳に入れる資産の種類を、科目が載る決算書の区分と項目から決める。台帳に入れない科目は null。 */
-export function assetKindOf({ category, statementItem }: { category: string; statementItem: string }): AssetKind | null {
+export function assetKindOf({
+  category,
+  statementItem,
+}: {
+  category: string
+  statementItem: string
+}): AssetKind | null {
   if (PREPAID.includes(statementItem)) return 'prepaid'
   if (BUILDINGS.includes(statementItem)) return 'building'
   return NOT_DEPRECIABLE.includes(statementItem) ? null : (KINDS[category] ?? null)
@@ -143,7 +161,9 @@ export interface AssetPurchase {
 }
 
 /** 登録の途中の入力。償却のしかたを決めていないか、決めたしかたが使えなくなっていれば、選べるもののうち最初のもので試算する。 */
-export type AssetPreviewInput = Omit<FixedAssetInput, 'depreciationMethod'> & { depreciationMethod: DepreciationMethod | null }
+export type AssetPreviewInput = Omit<FixedAssetInput, 'depreciationMethod'> & {
+  depreciationMethod: DepreciationMethod | null
+}
 
 /** 登録するときの試算。 */
 export interface AssetPreview {
@@ -193,7 +213,13 @@ export interface DisposalPreview {
 
 export interface PlannedEntry {
   description: string
-  lines: { side: 'debit' | 'credit'; accountName: string; subAccountName: string | null; amount: Yen; taxLabel: string | null }[]
+  lines: {
+    side: 'debit' | 'credit'
+    accountName: string
+    subAccountName: string | null
+    amount: Yen
+    taxLabel: string | null
+  }[]
 }
 
 /** 科目ごとの、帳簿の残高と台帳の残高。 */

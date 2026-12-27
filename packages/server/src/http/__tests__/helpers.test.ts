@@ -1,6 +1,12 @@
 import { describe, it, expect } from 'vitest'
 import iconv from 'iconv-lite'
-import { parseEntriesFilter, lossyShiftJisChars, rfc5987, csvResponse, pdfResponse } from '../helpers.js'
+import {
+  parseEntriesFilter,
+  lossyShiftJisChars,
+  rfc5987,
+  csvResponse,
+  pdfResponse,
+} from '../helpers.js'
 
 /** http/helpers のモジュールレベル純関数の単体テスト（issue #127 = B15）。 */
 
@@ -18,8 +24,18 @@ describe('parseEntriesFilter', () => {
   })
 
   it('from/to/q は素通し、accountId/limit は数値化', () => {
-    const f = parseEntriesFilter(q({ from: '2026-01-01', to: '2026-12-31', q: '入金', accountId: '7', limit: '50' }))
-    expect(f).toEqual({ status: 'confirmed', order: 'asc', from: '2026-01-01', to: '2026-12-31', q: '入金', accountId: 7, limit: 50 })
+    const f = parseEntriesFilter(
+      q({ from: '2026-01-01', to: '2026-12-31', q: '入金', accountId: '7', limit: '50' }),
+    )
+    expect(f).toEqual({
+      status: 'confirmed',
+      order: 'asc',
+      from: '2026-01-01',
+      to: '2026-12-31',
+      q: '入金',
+      accountId: 7,
+      limit: 50,
+    })
   })
 })
 
@@ -64,7 +80,9 @@ describe('csvResponse', () => {
     const { headers, c } = ctxStub()
     const res = csvResponse(c, '仕訳帳.csv', 'a,b\r\n1,2')
     expect(headers.get('Content-Type')).toBe('text/csv; charset=utf-8')
-    expect(headers.get('Content-Disposition')).toBe(`attachment; filename*=UTF-8''${rfc5987('仕訳帳.csv')}`)
+    expect(headers.get('Content-Disposition')).toBe(
+      `attachment; filename*=UTF-8''${rfc5987('仕訳帳.csv')}`,
+    )
     // Response.text() は BOM を剥がすため、バイト列で BOM（EF BB BF）を確認する。
     const bytes = new Uint8Array(await res.arrayBuffer())
     expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf])
@@ -98,7 +116,9 @@ describe('pdfResponse', () => {
     const bytes = new Uint8Array([0x25, 0x50, 0x44, 0x46]) // %PDF
     const res = pdfResponse(c, '確定申告書.pdf', bytes)
     expect(headers.get('Content-Type')).toBe('application/pdf')
-    expect(headers.get('Content-Disposition')).toBe(`inline; filename*=UTF-8''${rfc5987('確定申告書.pdf')}`)
+    expect(headers.get('Content-Disposition')).toBe(
+      `inline; filename*=UTF-8''${rfc5987('確定申告書.pdf')}`,
+    )
     expect(new Uint8Array(await res.arrayBuffer())).toEqual(bytes)
   })
 })

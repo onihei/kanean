@@ -78,12 +78,19 @@ export function matchTransferCandidates(rows: TransferMatchRow[]): TransferCandi
       if (diff > MAX_TRANSFER_DAYS) continue
       const kw = hasTransferKeyword(i.description)
       // 振替系摘要の入金を優先、その中で日付が近いものを選ぶ。
-      if (!best || (kw && !best.kw) || (kw === best.kw && diff < best.diff)) best = { row: i, diff, kw }
+      if (!best || (kw && !best.kw) || (kw === best.kw && diff < best.diff))
+        best = { row: i, diff, kw }
     }
     if (best) {
       usedIn.add(best.row.id)
       const strong = hasTransferKeyword(o.description) || best.kw
-      candidates.push({ outId: o.id, inId: best.row.id, amount: o.amount, dateDiffDays: best.diff, confidence: strong ? 'strong' : 'weak' })
+      candidates.push({
+        outId: o.id,
+        inId: best.row.id,
+        amount: o.amount,
+        dateDiffDays: best.diff,
+        confidence: strong ? 'strong' : 'weak',
+      })
     }
   }
   return candidates
@@ -92,7 +99,11 @@ export function matchTransferCandidates(rows: TransferMatchRow[]): TransferCandi
 /** account_ref → 「親勘定/補助科目名」ラベルの対応表（取込口座のみ）。 */
 function accountLabelByRef(db: DataDb): Map<string, string> {
   const subs = db
-    .select({ ref: subAccounts.linkedAccountRef, subName: subAccounts.name, accName: accounts.name })
+    .select({
+      ref: subAccounts.linkedAccountRef,
+      subName: subAccounts.name,
+      accName: accounts.name,
+    })
     .from(subAccounts)
     .innerJoin(accounts, eq(subAccounts.accountId, accounts.id))
     .all()
@@ -115,7 +126,12 @@ export function listTransferCandidates(db: DataDb): TransferCandidateView[] {
     })
     .from(rawTransactions)
     .leftJoin(journalEntries, eq(rawTransactions.journalEntryId, journalEntries.id))
-    .where(and(isNull(rawTransactions.settlementRawId), inArray(rawTransactions.status, ['pending', 'journalized'])))
+    .where(
+      and(
+        isNull(rawTransactions.settlementRawId),
+        inArray(rawTransactions.status, ['pending', 'journalized']),
+      ),
+    )
     .all()
   // 確定済みの個別仕訳を持つ明細は名寄せできない（linkTransfer が拒否）。押せないボタンを出さないよう候補から除外。
   const rows = all.filter((r) => r.entryStatus !== 'confirmed')
@@ -123,10 +139,23 @@ export function listTransferCandidates(db: DataDb): TransferCandidateView[] {
   const labels = accountLabelByRef(db)
   const side = (id: number): TransferSide => {
     const r = byId.get(id)!
-    return { id, accountRef: r.accountRef, label: r.accountRef ? labels.get(r.accountRef) ?? r.accountRef : '—', txnDate: r.txnDate, description: r.description }
+    return {
+      id,
+      accountRef: r.accountRef,
+      label: r.accountRef ? (labels.get(r.accountRef) ?? r.accountRef) : '—',
+      txnDate: r.txnDate,
+      description: r.description,
+    }
   }
   return matchTransferCandidates(
-    rows.map((r) => ({ id: r.id, accountRef: r.accountRef, amount: r.amount, direction: r.direction as 'in' | 'out', txnDate: r.txnDate, description: r.description })),
+    rows.map((r) => ({
+      id: r.id,
+      accountRef: r.accountRef,
+      amount: r.amount,
+      direction: r.direction as 'in' | 'out',
+      txnDate: r.txnDate,
+      description: r.description,
+    })),
   ).map((c) => ({
     amount: c.amount,
     dateDiffDays: c.dateDiffDays,
@@ -157,7 +186,7 @@ export function listLinkedTransfers(db: DataDb): LinkedTransferView[] {
   const side = (r: (typeof linked)[number]): TransferSide => ({
     id: r.id,
     accountRef: r.accountRef,
-    label: r.accountRef ? labels.get(r.accountRef) ?? r.accountRef : '—',
+    label: r.accountRef ? (labels.get(r.accountRef) ?? r.accountRef) : '—',
     txnDate: r.txnDate,
     description: r.description,
   })
@@ -166,8 +195,21 @@ export function listLinkedTransfers(db: DataDb): LinkedTransferView[] {
     if (r.direction !== 'out') continue // 代表＝出金側（ペアは2行あるため重複回避）
     const other = r.settlementRawId != null ? byId.get(r.settlementRawId) : undefined
     if (!other) continue
-    const entry = r.journalEntryId != null ? db.select({ status: journalEntries.status }).from(journalEntries).where(eq(journalEntries.id, r.journalEntryId)).all()[0] : undefined
-    out.push({ amount: r.amount, out: side(r), in: side(other), entryId: r.journalEntryId, entryStatus: entry?.status ?? null })
+    const entry =
+      r.journalEntryId != null
+        ? db
+            .select({ status: journalEntries.status })
+            .from(journalEntries)
+            .where(eq(journalEntries.id, r.journalEntryId))
+            .all()[0]
+        : undefined
+    out.push({
+      amount: r.amount,
+      out: side(r),
+      in: side(other),
+      entryId: r.journalEntryId,
+      entryStatus: entry?.status ?? null,
+    })
   }
   return out
 }
@@ -181,8 +223,15 @@ function getRaw(db: DataDb, id: number) {
 /** draft 仕訳が紐づくなら削除（確定済みは拒否）。deleteEntry は raw を pending に戻す。 */
 function detachDraft(db: DataDb, raw: typeof rawTransactions.$inferSelect): void {
   if (raw.journalEntryId == null) return
-  const entry = db.select().from(journalEntries).where(eq(journalEntries.id, raw.journalEntryId)).all()[0]
-  if (entry?.status === 'confirmed') throw new Error('確定した仕訳がある明細は、振替にまとめられません。先に仕訳の確定を取り消してください')
+  const entry = db
+    .select()
+    .from(journalEntries)
+    .where(eq(journalEntries.id, raw.journalEntryId))
+    .all()[0]
+  if (entry?.status === 'confirmed')
+    throw new Error(
+      '確定した仕訳がある明細は、振替にまとめられません。先に仕訳の確定を取り消してください',
+    )
   if (entry) deleteEntry(db, raw.journalEntryId, '口座間の振替にまとめたため')
 }
 
@@ -193,20 +242,35 @@ function detachDraft(db: DataDb, raw: typeof rawTransactions.$inferSelect): void
 export function linkTransfer(db: DataDb, outRawId: number, inRawId: number): number {
   const out = getRaw(db, outRawId)
   const inn = getRaw(db, inRawId)
-  if (out.direction !== 'out' || inn.direction !== 'in') throw new Error('出金明細と入金明細のペアを指定してください')
-  if (!out.accountRef || !inn.accountRef || out.accountRef === inn.accountRef) throw new Error('別口座の明細を指定してください')
+  if (out.direction !== 'out' || inn.direction !== 'in')
+    throw new Error('出金明細と入金明細のペアを指定してください')
+  if (!out.accountRef || !inn.accountRef || out.accountRef === inn.accountRef)
+    throw new Error('別口座の明細を指定してください')
   if (out.amount !== inn.amount) throw new Error('金額が一致しません')
   // 日付近接も書込み側で検証する（候補抽出と同じ不変条件を write gate に集約。API 直叩きで離れたペアの併合を防ぐ）。
-  if (daysBetween(out.txnDate, inn.txnDate) > MAX_TRANSFER_DAYS) throw new Error('出金日と入金日が離れすぎています（振替とみなせません）')
-  if (out.settlementRawId != null || inn.settlementRawId != null) throw new Error('もう振替にまとめてある明細です')
-  if (out.status === 'ignored' || inn.status === 'ignored') throw new Error('帳簿に載せないことにした明細は、振替にまとめられません')
+  if (daysBetween(out.txnDate, inn.txnDate) > MAX_TRANSFER_DAYS)
+    throw new Error('出金日と入金日が離れすぎています（振替とみなせません）')
+  if (out.settlementRawId != null || inn.settlementRawId != null)
+    throw new Error('もう振替にまとめてある明細です')
+  if (out.status === 'ignored' || inn.status === 'ignored')
+    throw new Error('帳簿に載せないことにした明細は、振替にまとめられません')
 
   // 振替仕訳の科目・税区分・年度を読取で解決（書込み前）。
   const aAcc = resolveSourceAccount(db, out.accountRef) // 出金側 A
   const bAcc = resolveSourceAccount(db, inn.accountRef) // 入金側 B
   const fiscalYear = requireOpenYearOn(db, out.txnDate, '出金日')
-  const debit = resolveLineTax(db, { accountId: bAcc.accountId, subAccountId: bAcc.subAccountId, amount: out.amount, date: out.txnDate })
-  const credit = resolveLineTax(db, { accountId: aAcc.accountId, subAccountId: aAcc.subAccountId, amount: out.amount, date: out.txnDate })
+  const debit = resolveLineTax(db, {
+    accountId: bAcc.accountId,
+    subAccountId: bAcc.subAccountId,
+    amount: out.amount,
+    date: out.txnDate,
+  })
+  const credit = resolveLineTax(db, {
+    accountId: aAcc.accountId,
+    subAccountId: aAcc.subAccountId,
+    amount: out.amount,
+    date: out.txnDate,
+  })
   const labels = accountLabelByRef(db)
   const nameOf = (ref: string) => labels.get(ref)?.split('/')[1] ?? ref
   const description = `口座間の振替 ${nameOf(out.accountRef)}→${nameOf(inn.accountRef)}`
@@ -217,13 +281,48 @@ export function linkTransfer(db: DataDb, outRawId: number, inRawId: number): num
     detachDraft(db, inn)
     const entryId = createTwoLineDraftEntry(
       tx,
-      { fiscalYearId: fiscalYear.id, entryDate: out.txnDate, description, source: 'transfer', sourceRef: `${out.id}:${inn.id}` },
-      { side: 'debit', accountId: bAcc.accountId, subAccountId: bAcc.subAccountId, tax: debit, amount: out.amount },
-      { side: 'credit', accountId: aAcc.accountId, subAccountId: aAcc.subAccountId, tax: credit, amount: out.amount },
+      {
+        fiscalYearId: fiscalYear.id,
+        entryDate: out.txnDate,
+        description,
+        source: 'transfer',
+        sourceRef: `${out.id}:${inn.id}`,
+      },
+      {
+        side: 'debit',
+        accountId: bAcc.accountId,
+        subAccountId: bAcc.subAccountId,
+        tax: debit,
+        amount: out.amount,
+      },
+      {
+        side: 'credit',
+        accountId: aAcc.accountId,
+        subAccountId: aAcc.subAccountId,
+        tax: credit,
+        amount: out.amount,
+      },
     )
-    tx.update(rawTransactions).set({ status: 'journalized', journalEntryId: entryId, settlementRawId: inn.id, suggestedAccountId: bAcc.accountId }).where(eq(rawTransactions.id, out.id)).run()
-    tx.update(rawTransactions).set({ status: 'journalized', journalEntryId: entryId, settlementRawId: out.id, suggestedAccountId: aAcc.accountId }).where(eq(rawTransactions.id, inn.id)).run()
-    for (const { id } of [out, inn]) moveAttachments(tx, { type: 'raw_transaction', id }, { type: 'journal_entry', id: entryId })
+    tx.update(rawTransactions)
+      .set({
+        status: 'journalized',
+        journalEntryId: entryId,
+        settlementRawId: inn.id,
+        suggestedAccountId: bAcc.accountId,
+      })
+      .where(eq(rawTransactions.id, out.id))
+      .run()
+    tx.update(rawTransactions)
+      .set({
+        status: 'journalized',
+        journalEntryId: entryId,
+        settlementRawId: out.id,
+        suggestedAccountId: aAcc.accountId,
+      })
+      .where(eq(rawTransactions.id, inn.id))
+      .run()
+    for (const { id } of [out, inn])
+      moveAttachments(tx, { type: 'raw_transaction', id }, { type: 'journal_entry', id: entryId })
     return entryId
   })
 }
@@ -233,11 +332,18 @@ export function unlinkTransfer(db: DataDb, rawId: number): void {
   const raw = getRaw(db, rawId)
   if (raw.settlementRawId == null) throw new Error('振替にまとめた明細ではありません')
   const pair = [rawId, raw.settlementRawId]
-  const entry = raw.journalEntryId === null ? undefined : db.select().from(journalEntries).where(eq(journalEntries.id, raw.journalEntryId)).all()[0]
-  if (entry?.status === 'confirmed') throw new Error('確定した振替です。先に仕訳の確定を取り消してください')
+  const entry =
+    raw.journalEntryId === null
+      ? undefined
+      : db.select().from(journalEntries).where(eq(journalEntries.id, raw.journalEntryId)).all()[0]
+  if (entry?.status === 'confirmed')
+    throw new Error('確定した振替です。先に仕訳の確定を取り消してください')
   db.transaction((tx) => {
     if (entry) deleteEntry(db, entry.id, '口座間の振替をやめたため')
-    tx.update(rawTransactions).set({ status: 'pending', journalEntryId: null, settlementRawId: null }).where(inArray(rawTransactions.id, pair)).run()
+    tx.update(rawTransactions)
+      .set({ status: 'pending', journalEntryId: null, settlementRawId: null })
+      .where(inArray(rawTransactions.id, pair))
+      .run()
     for (const id of pair) journalizeRawById(db, id)
   })
 }

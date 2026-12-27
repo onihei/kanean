@@ -1,5 +1,12 @@
 import { isYen, YEN_MAX } from '@kanean/shared'
-import type { OpeningBalanceView, BsAccountView, BsPart, BsSubAccountView, OpeningBalanceTotals, OpeningShift } from '@kanean/shared'
+import type {
+  OpeningBalanceView,
+  BsAccountView,
+  BsPart,
+  BsSubAccountView,
+  OpeningBalanceTotals,
+  OpeningShift,
+} from '@kanean/shared'
 export type { OpeningBalanceView, BsAccountView, BsPart, BsSubAccountView, OpeningBalanceTotals }
 import { and, asc, eq, inArray, isNotNull, isNull, notInArray, or } from 'drizzle-orm'
 import type { DataDb, DataTx } from '../db/router.js'
@@ -27,7 +34,10 @@ import { openFiscalYears, requireAccountIdByName } from '../db/lookups.js'
 const BS = 'BS'
 
 /** 当年度の開始残高一覧（科目・補助名・section つき）。 */
-export function listOpeningBalances(db: DataDb | DataTx, fiscalYearId: number): OpeningBalanceView[] {
+export function listOpeningBalances(
+  db: DataDb | DataTx,
+  fiscalYearId: number,
+): OpeningBalanceView[] {
   return db
     .select({
       id: openingBalances.id,
@@ -67,7 +77,10 @@ function bsPart(section: string): BsPart {
 
 /** 開始残高を登録できる貸借対照表科目。使わなくした科目と事業主貸・事業主借は、その年度の残高があるものだけ。 */
 export function listBalanceSheetAccounts(db: DataDb, fiscalYearId: number): BsAccountView[] {
-  const withBalance = db.select({ id: openingBalances.accountId }).from(openingBalances).where(eq(openingBalances.fiscalYearId, fiscalYearId))
+  const withBalance = db
+    .select({ id: openingBalances.accountId })
+    .from(openingBalances)
+    .where(eq(openingBalances.fiscalYearId, fiscalYearId))
   return db
     .select({
       id: accounts.id,
@@ -82,7 +95,13 @@ export function listBalanceSheetAccounts(db: DataDb, fiscalYearId: number): BsAc
     .where(
       and(
         eq(accountCategories.reportType, BS),
-        or(and(eq(accounts.isActive, true), notInArray(accountCategories.name, OPENING_BALANCE_EXCLUDED)), inArray(accounts.id, withBalance)),
+        or(
+          and(
+            eq(accounts.isActive, true),
+            notInArray(accountCategories.name, OPENING_BALANCE_EXCLUDED),
+          ),
+          inArray(accounts.id, withBalance),
+        ),
       ),
     )
     .orderBy(asc(accounts.sortOrder), asc(accounts.id))
@@ -98,7 +117,9 @@ export function listBalanceSheetSubAccounts(db: DataDb, fiscalYearId: number): B
   const withBalance = db
     .select({ id: openingBalances.subAccountId })
     .from(openingBalances)
-    .where(and(eq(openingBalances.fiscalYearId, fiscalYearId), isNotNull(openingBalances.subAccountId)))
+    .where(
+      and(eq(openingBalances.fiscalYearId, fiscalYearId), isNotNull(openingBalances.subAccountId)),
+    )
   return db
     .select({
       id: subAccounts.id,
@@ -115,7 +136,11 @@ export function listBalanceSheetSubAccounts(db: DataDb, fiscalYearId: number): B
       and(
         eq(accountCategories.reportType, BS),
         or(
-          and(eq(accounts.isActive, true), eq(subAccounts.isActive, true), notInArray(accountCategories.name, OPENING_BALANCE_EXCLUDED)),
+          and(
+            eq(accounts.isActive, true),
+            eq(subAccounts.isActive, true),
+            notInArray(accountCategories.name, OPENING_BALANCE_EXCLUDED),
+          ),
           inArray(subAccounts.id, withBalance),
         ),
       ),
@@ -136,7 +161,12 @@ export function openingBalanceTotals(views: OpeningBalanceView[]): OpeningBalanc
     if (v.side === 'debit') totalDebit += v.amount
     else totalCredit += v.amount
   }
-  return { totalDebit, totalCredit, difference: totalDebit - totalCredit, balanced: totalDebit === totalCredit }
+  return {
+    totalDebit,
+    totalCredit,
+    difference: totalDebit - totalCredit,
+    balanced: totalDebit === totalCredit,
+  }
 }
 
 /**
@@ -153,13 +183,20 @@ export function isOpeningBalanceProvisional(db: DataDb | DataTx, fiscalYearId: n
  * あとの年度の開始残高は前の年度を締めたときの残高で、申告した額なので、合わなくても合わせにいかない。
  */
 export function isFirstOpenYear(db: DataDb, fiscalYearId: number): boolean {
-  const first = db.select({ id: fiscalYears.id, status: fiscalYears.status }).from(fiscalYears).orderBy(asc(fiscalYears.startDate)).limit(1).all()[0]
+  const first = db
+    .select({ id: fiscalYears.id, status: fiscalYears.status })
+    .from(fiscalYears)
+    .orderBy(asc(fiscalYears.startDate))
+    .limit(1)
+    .all()[0]
   return first?.id === fiscalYearId && first.status === 'open'
 }
 
 function assertOpeningBalanceEditable(db: DataDb | DataTx, fiscalYearId: number): void {
   if (isOpeningBalanceProvisional(db, fiscalYearId)) {
-    throw new Error('前年度を締めるまで、開始残高は前年度の残高から自動で作られます（前年度の開始残高か仕訳を直してください）')
+    throw new Error(
+      '前年度を締めるまで、開始残高は前年度の残高から自動で作られます（前年度の開始残高か仕訳を直してください）',
+    )
   }
 }
 
@@ -172,9 +209,14 @@ export interface UpsertOpeningBalanceInput {
 }
 
 /** 同一（年度・科目・補助）があれば更新、なければ作成。BS科目のみ・side/金額を検証。 */
-export function upsertOpeningBalance(db: DataDb | DataTx, input: UpsertOpeningBalanceInput): number {
-  if (input.side !== 'debit' && input.side !== 'credit') throw new Error('side は debit / credit のいずれか')
-  if (!isYen(input.amount) || input.amount < 0) throw new Error('金額は0以上の整数（円）で指定してください')
+export function upsertOpeningBalance(
+  db: DataDb | DataTx,
+  input: UpsertOpeningBalanceInput,
+): number {
+  if (input.side !== 'debit' && input.side !== 'credit')
+    throw new Error('side は debit / credit のいずれか')
+  if (!isYen(input.amount) || input.amount < 0)
+    throw new Error('金額は0以上の整数（円）で指定してください')
   assertOpeningBalanceEditable(db, input.fiscalYearId)
 
   const acc = db
@@ -189,9 +231,14 @@ export function upsertOpeningBalance(db: DataDb | DataTx, input: UpsertOpeningBa
 
   const sub = input.subAccountId ?? null
   if (sub != null) {
-    const sa = db.select({ accountId: subAccounts.accountId }).from(subAccounts).where(eq(subAccounts.id, sub)).all()[0]
+    const sa = db
+      .select({ accountId: subAccounts.accountId })
+      .from(subAccounts)
+      .where(eq(subAccounts.id, sub))
+      .all()[0]
     if (!sa) throw new Error(`補助科目 ${sub} が見つかりません`)
-    if (sa.accountId !== input.accountId) throw new Error('補助科目が指定の勘定科目に属していません')
+    if (sa.accountId !== input.accountId)
+      throw new Error('補助科目が指定の勘定科目に属していません')
   }
 
   const existing = db
@@ -215,7 +262,13 @@ export function upsertOpeningBalance(db: DataDb | DataTx, input: UpsertOpeningBa
   }
   return db
     .insert(openingBalances)
-    .values({ fiscalYearId: input.fiscalYearId, accountId: input.accountId, subAccountId: sub, side: input.side, amount: input.amount })
+    .values({
+      fiscalYearId: input.fiscalYearId,
+      accountId: input.accountId,
+      subAccountId: sub,
+      side: input.side,
+      amount: input.amount,
+    })
     .returning()
     .all()[0].id
 }
@@ -227,21 +280,45 @@ const CAPITAL = '元入金'
  * 合っていないときは、入れている途中か、いま動かした分が抜けていたので、元入金には触れない。
  * 返した額の符号を逆にして exact で渡せば、元に戻る。
  */
-export function shiftOpening(db: DataDb, fiscalYearId: number, shifts: readonly OpeningShift[], exact = false): OpeningShift[] {
-  if (shifts.length === 0 || shifts.some((s) => !Number.isSafeInteger(s.delta) || Math.abs(s.delta) > YEN_MAX)) throw new Error('動かす科目と金額（円）を指定してください')
+export function shiftOpening(
+  db: DataDb,
+  fiscalYearId: number,
+  shifts: readonly OpeningShift[],
+  exact = false,
+): OpeningShift[] {
+  if (
+    shifts.length === 0 ||
+    shifts.some((s) => !Number.isSafeInteger(s.delta) || Math.abs(s.delta) > YEN_MAX)
+  )
+    throw new Error('動かす科目と金額（円）を指定してください')
   const rest = shifts.reduce((sum, s) => sum + s.delta, 0)
   return db.transaction((tx) => {
-    const keep = rest !== 0 && !exact && openingBalanceTotals(listOpeningBalances(tx, fiscalYearId)).balanced
-    const all = keep ? [...shifts, { accountId: requireAccountIdByName(db, CAPITAL), subAccountId: null, delta: -rest }] : [...shifts]
+    const keep =
+      rest !== 0 && !exact && openingBalanceTotals(listOpeningBalances(tx, fiscalYearId)).balanced
+    const all = keep
+      ? [
+          ...shifts,
+          { accountId: requireAccountIdByName(db, CAPITAL), subAccountId: null, delta: -rest },
+        ]
+      : [...shifts]
     for (const { accountId, subAccountId, delta } of all) {
       const at = and(
         eq(openingBalances.fiscalYearId, fiscalYearId),
         eq(openingBalances.accountId, accountId),
-        subAccountId === null ? isNull(openingBalances.subAccountId) : eq(openingBalances.subAccountId, subAccountId),
+        subAccountId === null
+          ? isNull(openingBalances.subAccountId)
+          : eq(openingBalances.subAccountId, subAccountId),
       )
       const before = tx.select().from(openingBalances).where(at).all()[0]
-      const after = (before ? (before.side === 'debit' ? before.amount : -before.amount) : 0) + delta
-      upsertOpeningBalance(tx, { fiscalYearId, accountId, subAccountId, side: after < 0 ? 'credit' : 'debit', amount: Math.abs(after) })
+      const after =
+        (before ? (before.side === 'debit' ? before.amount : -before.amount) : 0) + delta
+      upsertOpeningBalance(tx, {
+        fiscalYearId,
+        accountId,
+        subAccountId,
+        side: after < 0 ? 'credit' : 'debit',
+        amount: Math.abs(after),
+      })
       if (after === 0) tx.delete(openingBalances).where(at).run()
     }
     return all
@@ -250,9 +327,17 @@ export function shiftOpening(db: DataDb, fiscalYearId: number, shifts: readonly 
 
 /** 開始残高を削除。upsert（open 年度限定）と対称に、open でない年度の行は削除を拒否する。 */
 export function deleteOpeningBalance(db: DataDb, id: number): void {
-  const ob = db.select({ fiscalYearId: openingBalances.fiscalYearId }).from(openingBalances).where(eq(openingBalances.id, id)).all()[0]
+  const ob = db
+    .select({ fiscalYearId: openingBalances.fiscalYearId })
+    .from(openingBalances)
+    .where(eq(openingBalances.id, id))
+    .all()[0]
   if (!ob) return // 既に無い（冪等）
-  const fy = db.select({ status: fiscalYears.status }).from(fiscalYears).where(eq(fiscalYears.id, ob.fiscalYearId)).all()[0]
+  const fy = db
+    .select({ status: fiscalYears.status })
+    .from(fiscalYears)
+    .where(eq(fiscalYears.id, ob.fiscalYearId))
+    .all()[0]
   if (fy?.status !== 'open') throw new Error('open でない会計年度の開始残高は削除できません')
   assertOpeningBalanceEditable(db, ob.fiscalYearId)
   db.delete(openingBalances).where(eq(openingBalances.id, id)).run()
@@ -260,6 +345,17 @@ export function deleteOpeningBalance(db: DataDb, id: number): void {
 
 /** いちばん古い年度に、開始残高を入れてあるか。あとの年度の開始残高は、前の年度の期末から自動で作られる。 */
 export function hasFirstOpening(db: DataDb): boolean {
-  const first = db.select({ id: fiscalYears.id }).from(fiscalYears).orderBy(asc(fiscalYears.startDate)).limit(1)
-  return db.select({ id: openingBalances.id }).from(openingBalances).where(inArray(openingBalances.fiscalYearId, first)).limit(1).all().length > 0
+  const first = db
+    .select({ id: fiscalYears.id })
+    .from(fiscalYears)
+    .orderBy(asc(fiscalYears.startDate))
+    .limit(1)
+  return (
+    db
+      .select({ id: openingBalances.id })
+      .from(openingBalances)
+      .where(inArray(openingBalances.fiscalYearId, first))
+      .limit(1)
+      .all().length > 0
+  )
 }

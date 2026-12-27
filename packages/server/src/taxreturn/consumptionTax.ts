@@ -19,7 +19,13 @@ import {
   type TaxableSales,
 } from '@kanean/core'
 import type { DataDb } from '../db/router.js'
-import { consumptionTaxInputs, fiscalYears, journalEntries, journalLines, taxCategories } from '../db/data/schema.js'
+import {
+  consumptionTaxInputs,
+  fiscalYears,
+  journalEntries,
+  journalLines,
+  taxCategories,
+} from '../db/data/schema.js'
 import { requireFiscalYear, taxYearOfFiscalYear } from '../db/lookups.js'
 import { businessCategoryOf, getBusinessSettings } from '../masters/businessSettings.js'
 import { accountIdsByLineCode } from '../reports/breakdowns.js'
@@ -46,11 +52,22 @@ const isTaxRate = (rate: number | null): rate is TaxRate => rate === 10 || rate 
  * 売上の科目に入っていない課税売上は、事業で使っていた固定資産を売った代金（譲渡所得になるので、
  * 事業の売上には入らない）。消費税の申告書では、事業の売上と別の区分に書く。
  */
-export function collectTaxableSales(db: DataDb, fiscalYearId: number, defaultCategory: BusinessCategory): TaxableSales {
-  return salesIn(db, fiscalYearId, defaultCategory, { from: requireFiscalYear(db, fiscalYearId).taxableFrom })
+export function collectTaxableSales(
+  db: DataDb,
+  fiscalYearId: number,
+  defaultCategory: BusinessCategory,
+): TaxableSales {
+  return salesIn(db, fiscalYearId, defaultCategory, {
+    from: requireFiscalYear(db, fiscalYearId).taxableFrom,
+  })
 }
 
-function salesIn(db: DataDb, fiscalYearId: number, defaultCategory: BusinessCategory, { from, before }: { from?: string | null; before?: string | null }): TaxableSales {
+function salesIn(
+  db: DataDb,
+  fiscalYearId: number,
+  defaultCategory: BusinessCategory,
+  { from, before }: { from?: string | null; before?: string | null },
+): TaxableSales {
   const revenue = new Set(accountIdsByLineCode(db, 'AOIRO.PL.SALES'))
   const lines = db
     .select({
@@ -79,11 +96,20 @@ function salesIn(db: DataDb, fiscalYearId: number, defaultCategory: BusinessCate
   const sales = new Map<string, ConsumptionSalesLine>()
   const assetSales = new Map<string, ConsumptionSalesLine>()
   const returns = new Map<string, ConsumptionSalesLine>()
-  const result = { badDebts: {} as Partial<Record<TaxRate, Yen>>, exports: yen(0), exportReturns: yen(0), nonTaxable: yen(0), outOfScope: yen(0) }
+  const result = {
+    badDebts: {} as Partial<Record<TaxRate, Yen>>,
+    exports: yen(0),
+    exportReturns: yen(0),
+    nonTaxable: yen(0),
+    outOfScope: yen(0),
+  }
   for (const l of lines) {
     const inRevenue = revenue.has(l.accountId)
     // 売上は貸方、返還等と貸倒れは借方が増える側。反対側の明細（取消し・訂正）は差し引く。
-    const amount = (l.side === 'credit') === (l.adjustment === null || l.adjustment === 'none') ? l.amount : -l.amount
+    const amount =
+      (l.side === 'credit') === (l.adjustment === null || l.adjustment === 'none')
+        ? l.amount
+        : -l.amount
     if (l.taxability === 'zero_rated') {
       const key = l.adjustment === 'return' ? 'exportReturns' : 'exports'
       result[key] = yen(result[key] + amount)
@@ -104,8 +130,16 @@ function salesIn(db: DataDb, fiscalYearId: number, defaultCategory: BusinessCate
     const key = `${l.rate}/${category}`
     into.set(key, { rate: l.rate, category, gross: yen((into.get(key)?.gross ?? 0) + amount) })
   }
-  const sorted = (m: Map<string, ConsumptionSalesLine>) => [...m.values()].filter((l) => l.gross !== 0).sort((a, b) => b.rate - a.rate || a.category - b.category)
-  return { ...result, sales: sorted(sales), assetSales: sorted(assetSales), returns: sorted(returns) }
+  const sorted = (m: Map<string, ConsumptionSalesLine>) =>
+    [...m.values()]
+      .filter((l) => l.gross !== 0)
+      .sort((a, b) => b.rate - a.rate || a.category - b.category)
+  return {
+    ...result,
+    sales: sorted(sales),
+    assetSales: sorted(assetSales),
+    returns: sorted(returns),
+  }
 }
 
 const NO_INPUTS: ConsumptionInputsView = {
@@ -116,7 +150,11 @@ const NO_INPUTS: ConsumptionInputsView = {
 }
 
 export function getConsumptionInputs(db: DataDb, fiscalYearId: number): ConsumptionInputsView {
-  const row = db.select().from(consumptionTaxInputs).where(eq(consumptionTaxInputs.fiscalYearId, fiscalYearId)).all()[0]
+  const row = db
+    .select()
+    .from(consumptionTaxInputs)
+    .where(eq(consumptionTaxInputs.fiscalYearId, fiscalYearId))
+    .all()[0]
   if (!row) return NO_INPUTS
   return {
     specialRelief: row.specialRelief,
@@ -127,7 +165,11 @@ export function getConsumptionInputs(db: DataDb, fiscalYearId: number): Consumpt
 }
 
 /** 年ごとの入力を保存する（送られた項目だけ反映）。 */
-export function saveConsumptionInputs(db: DataDb, fiscalYearId: number, patch: ConsumptionInputsPatch): void {
+export function saveConsumptionInputs(
+  db: DataDb,
+  fiscalYearId: number,
+  patch: ConsumptionInputsPatch,
+): void {
   const next = { ...getConsumptionInputs(db, fiscalYearId), ...patch }
   const amount = (label: string, v: number, unit = 1): void => {
     if (!isYen(v) || v < 0) throw new Error(`${label}は0以上の整数で指定してください`)
@@ -157,16 +199,27 @@ function basePeriodOf(
   defaultCategory: BusinessCategory,
 ): ConsumptionTaxReturn['basePeriod'] {
   const base = year - 2
-  if (inputs.basePeriodSales != null) return { year: base, sales: inputs.basePeriodSales, source: 'input', untaxed: null }
-  const fy = db.select().from(fiscalYears).where(eq(fiscalYears.startDate, `${base}-01-01`)).all()[0]
+  if (inputs.basePeriodSales != null)
+    return { year: base, sales: inputs.basePeriodSales, source: 'input', untaxed: null }
+  const fy = db
+    .select()
+    .from(fiscalYears)
+    .where(eq(fiscalYears.startDate, `${base}-01-01`))
+    .all()[0]
   if (!fy) return { year: base, sales: null, source: null, untaxed: null }
   const { taxMethod, taxableFrom } = profileOf(fy)
   const exempt = taxMethod === 'exempt'
   const sales = basePeriodTurnover({
     taxed: exempt ? null : salesIn(db, fy.id, defaultCategory, { from: taxableFrom }),
-    untaxed: exempt || taxableFrom ? salesIn(db, fy.id, defaultCategory, { before: taxableFrom }) : null,
+    untaxed:
+      exempt || taxableFrom ? salesIn(db, fy.id, defaultCategory, { before: taxableFrom }) : null,
   })
-  return { year: base, sales, source: 'book', untaxed: exempt ? 'all' : taxableFrom ? 'part' : null }
+  return {
+    year: base,
+    sales,
+    source: 'book',
+    untaxed: exempt ? 'all' : taxableFrom ? 'part' : null,
+  }
 }
 
 /** 設定の方式を、その年分には使えないと分かる理由。売上の額と登録番号から分かることだけを言う。 */
@@ -178,10 +231,13 @@ function methodProblemOf(
   /** 免税にしているが、この年にはもうインボイスの登録をしていたとみられる。 */
   registered: boolean,
 ): string | null {
-  if (registered) return 'インボイスの登録番号が設定に入っています。登録していると、売上の額にかかわらず消費税の申告が必要です'
+  if (registered)
+    return 'インボイスの登録番号が設定に入っています。登録していると、売上の額にかかわらず消費税の申告が必要です'
   if (sales === null) return null
-  if (exempt && sales > SMALL_BUSINESS_SALES_LIMIT) return `${base}年の課税売上が1,000万円を超えているので、${year}年分は消費税の申告が必要です`
-  if (method === 'simplified' && sales > SIMPLIFIED_SALES_LIMIT) return `${base}年の課税売上が5,000万円を超えているので、${year}年分は簡易課税を使えません`
+  if (exempt && sales > SMALL_BUSINESS_SALES_LIMIT)
+    return `${base}年の課税売上が1,000万円を超えているので、${year}年分は消費税の申告が必要です`
+  if (method === 'simplified' && sales > SIMPLIFIED_SALES_LIMIT)
+    return `${base}年の課税売上が5,000万円を超えているので、${year}年分は簡易課税を使えません`
   if ((method === 'special20' || method === 'special30') && sales > SMALL_BUSINESS_SALES_LIMIT) {
     return `${base}年の課税売上が1,000万円を超えているので、${year}年分は${method === 'special20' ? 2 : 3}割特例を使えません`
   }
@@ -191,7 +247,12 @@ function methodProblemOf(
 /** 登録番号があり、あとの年度で課税事業者になっていない（なっていれば、登録したのはその年とみる）。 */
 function isRegistered(db: DataDb, year: number): boolean {
   if (getBusinessSettings(db).invoiceRegNo === null) return false
-  return db.select().from(fiscalYears).where(gte(fiscalYears.startDate, `${year + 1}-01-01`)).all().every((y) => y.taxMethod === 'exempt')
+  return db
+    .select()
+    .from(fiscalYears)
+    .where(gte(fiscalYears.startDate, `${year + 1}-01-01`))
+    .all()
+    .every((y) => y.taxMethod === 'exempt')
 }
 
 /** その年分の消費税申告額を組成する。 */
@@ -203,19 +264,39 @@ export function buildConsumptionTaxReturn(db: DataDb, fiscalYearId: number): Con
   const basePeriod = basePeriodOf(db, year, inputs, businessCategory)
 
   const special = specialReliefOf(year)
-  const withinSalesLimit = basePeriod.sales == null ? null : basePeriod.sales <= SMALL_BUSINESS_SALES_LIMIT
+  const withinSalesLimit =
+    basePeriod.sales == null ? null : basePeriod.sales <= SMALL_BUSINESS_SALES_LIMIT
   const applied = special != null && inputs.specialRelief
   const simplified = profile.taxMethod === 'simplified'
   const exempt = profile.taxMethod === 'exempt'
-  const method: ConsumptionMethod | null = exempt ? null : applied ? special : simplified ? 'simplified' : null
+  const method: ConsumptionMethod | null = exempt
+    ? null
+    : applied
+      ? special
+      : simplified
+        ? 'simplified'
+        : null
 
   const taxable = collectTaxableSales(db, fiscalYearId, businessCategory)
   const { returns, badDebts } = taxable
   const interim = { national: inputs.interimNational, local: inputs.interimLocal }
-  const calcWith = (m: ConsumptionMethod) => computeConsumptionTax({ method: m, sales: [...taxable.sales, ...taxable.assetSales], returns, badDebts, exports: netExports(taxable), interim })
+  const calcWith = (m: ConsumptionMethod) =>
+    computeConsumptionTax({
+      method: m,
+      sales: [...taxable.sales, ...taxable.assetSales],
+      returns,
+      badDebts,
+      exports: netExports(taxable),
+      interim,
+    })
   const calc = method ? calcWith(method) : null
   // 比較できるのは、簡易課税を選んでいて特例も使える年分だけ。
-  const other: ConsumptionMethod | null = simplified && special && (applied || withinSalesLimit !== false) ? (applied ? 'simplified' : special) : null
+  const other: ConsumptionMethod | null =
+    simplified && special && (applied || withinSalesLimit !== false)
+      ? applied
+        ? 'simplified'
+        : special
+      : null
 
   return {
     year,
@@ -227,7 +308,13 @@ export function buildConsumptionTaxReturn(db: DataDb, fiscalYearId: number): Con
       : exempt
         ? '免税事業者の設定なので、消費税の申告額は計算しません。'
         : `一般課税の納税額は計算できません。${special ? `簡易課税の届出を出しているか、${special === 'special20' ? 2 : 3}割特例を使える人なら、選ぶと計算します。` : '簡易課税の届出を出しているなら、設定で選ぶと計算します。'}`,
-    methodProblem: methodProblemOf(year, basePeriod, method, exempt, exempt && isRegistered(db, year)),
+    methodProblem: methodProblemOf(
+      year,
+      basePeriod,
+      method,
+      exempt,
+      exempt && isRegistered(db, year),
+    ),
     businessCategory,
     businessCategorySet: profile.taxBusinessCategory != null,
     specialRelief: special && {

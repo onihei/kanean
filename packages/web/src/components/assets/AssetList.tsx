@@ -21,7 +21,8 @@ import { DisposalDialog } from './DisposalDialog.js'
 import { BooksCheck, Candidates } from './RegisterChecks.js'
 import { removeAsset } from './removeAsset.js'
 
-type Opened = { kind: 'new'; purchase?: AssetCandidate } | { kind: 'edit' | 'dispose'; asset: FixedAssetView }
+type Opened =
+  { kind: 'new'; purchase?: AssetCandidate } | { kind: 'edit' | 'dispose'; asset: FixedAssetView }
 
 /** 固定資産台帳。 */
 export function AssetList() {
@@ -38,12 +39,19 @@ export function AssetList() {
         <>
           {!!query.data?.assets.length && (
             <>
-              <CsvButton path="/api/reports/fixed-assets.csv" filename={`固定資産台帳_${year.year}.csv`} />
+              <CsvButton
+                path="/api/reports/fixed-assets.csv"
+                filename={`固定資産台帳_${year.year}.csv`}
+              />
               <PrintButton />
             </>
           )}
           {!readOnly && (
-            <button type="button" className="btn btn-primary" onClick={() => setOpened({ kind: 'new' })}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => setOpened({ kind: 'new' })}
+            >
               <Icon name="plus" />
               固定資産を追加
             </button>
@@ -51,7 +59,9 @@ export function AssetList() {
         </>
       }
     >
-      <Loaded query={query}>{(register) => register && <Register register={register} onOpen={setOpened} />}</Loaded>
+      <Loaded query={query}>
+        {(register) => register && <Register register={register} onOpen={setOpened} />}
+      </Loaded>
       {opened?.kind === 'new' && <AssetDialog purchase={opened.purchase} onClose={close} />}
       {opened?.kind === 'edit' && <AssetDialog asset={opened.asset} onClose={close} />}
       {opened?.kind === 'dispose' && <DisposalDialog asset={opened.asset} onClose={close} />}
@@ -59,7 +69,13 @@ export function AssetList() {
   )
 }
 
-function Register({ register: { year, assets, posting, minorSpecial, checks, openingShifts, candidates }, onOpen }: { register: AssetRegister; onOpen: (opened: Opened) => void }) {
+function Register({
+  register: { year, assets, posting, minorSpecial, checks, openingShifts, candidates },
+  onOpen,
+}: {
+  register: AssetRegister
+  onOpen: (opened: Opened) => void
+}) {
   const { readOnly } = useWorkspace()
   const [all, setAll] = useKept('assets/all', false)
   const past = assets.filter((a) => isPast(a, year))
@@ -72,8 +88,13 @@ function Register({ register: { year, assets, posting, minorSpecial, checks, ope
     <div className="stack">
       {present.length > 0 && (
         <div className={minorSpecial ? 'kpis three' : 'kpis two'}>
-          <Kpi label={`${year}年の減価償却費（経費になる額）`} value={sum((a) => a.current?.businessAmount ?? 0)}>
-            {household > 0 ? `家事で使う分の${yen(household)}を除いた額` : `償却している物は${present.filter((a) => a.current).length}件`}
+          <Kpi
+            label={`${year}年の減価償却費（経費になる額）`}
+            value={sum((a) => a.current?.businessAmount ?? 0)}
+          >
+            {household > 0
+              ? `家事で使う分の${yen(household)}を除いた額`
+              : `償却している物は${present.filter((a) => a.current).length}件`}
           </Kpi>
           <Kpi label="年末の帳簿価額" value={sum((a) => a.bookValue)}>
             {`取得価額は合わせて${yen(sum((a) => (a.disposal ? 0 : a.acquisitionCost)))}`}
@@ -85,10 +106,18 @@ function Register({ register: { year, assets, posting, minorSpecial, checks, ope
           )}
         </div>
       )}
-      <DepreciationBooking state={posting} disposed={sum((a) => (a.disposal && a.depreciationMethod !== 'lump_sum' ? (a.current?.businessAmount ?? 0) : 0))} />
+      <DepreciationBooking
+        state={posting}
+        disposed={sum((a) =>
+          a.disposal && a.depreciationMethod !== 'lump_sum' ? (a.current?.businessAmount ?? 0) : 0,
+        )}
+      />
       {candidates.length > 0 && !readOnly && (
         <div className="screen-only">
-          <Candidates candidates={candidates} onRegister={(purchase) => onOpen({ kind: 'new', purchase })} />
+          <Candidates
+            candidates={candidates}
+            onRegister={(purchase) => onOpen({ kind: 'new', purchase })}
+          />
         </div>
       )}
       {assets.length === 0 ? (
@@ -110,12 +139,25 @@ function Register({ register: { year, assets, posting, minorSpecial, checks, ope
           <AssetTable year={year} assets={shown} onOpen={onOpen} />
         </div>
       )}
-      <BooksCheck checks={checks} shifts={openingShifts} waiting={candidates.length > 0} posting={posting} />
+      <BooksCheck
+        checks={checks}
+        shifts={openingShifts}
+        waiting={candidates.length > 0}
+        posting={posting}
+      />
     </div>
   )
 }
 
-function AssetTable({ year, assets, onOpen }: { year: number; assets: readonly FixedAssetView[]; onOpen: (opened: Opened) => void }) {
+function AssetTable({
+  year,
+  assets,
+  onOpen,
+}: {
+  year: number
+  assets: readonly FixedAssetView[]
+  onOpen: (opened: Opened) => void
+}) {
   const { readOnly } = useWorkspace()
   const sum = (of: (a: FixedAssetView) => number): number => assets.reduce((t, a) => t + of(a), 0)
   const total = (of: (a: FixedAssetView) => number) => <Money v={sum(of)} zero="0" />
@@ -153,10 +195,20 @@ function AssetTable({ year, assets, onOpen }: { year: number; assets: readonly F
             const status = statusOf(a, year)
             const open = () => navigate({ tab: 'assets', assetScheduleId: a.id })
             return (
-              <tr key={a.id} className={a.disposal || status?.text === '償却済み' ? 'clickable inactive' : 'clickable'} onClick={open}>
+              <tr
+                key={a.id}
+                className={
+                  a.disposal || status?.text === '償却済み' ? 'clickable inactive' : 'clickable'
+                }
+                onClick={open}
+              >
                 <td title={a.name}>
                   <span className="asset-name">
-                    <a className="plain ellipsis" href={formatHash({ tab: 'assets', assetScheduleId: a.id })} onClick={(e) => e.stopPropagation()}>
+                    <a
+                      className="plain ellipsis"
+                      href={formatHash({ tab: 'assets', assetScheduleId: a.id })}
+                      onClick={(e) => e.stopPropagation()}
+                    >
                       {a.name}
                     </a>
                     {status && <span className={`badge ${status.kind}`}>{status.text}</span>}
@@ -174,7 +226,11 @@ function AssetTable({ year, assets, onOpen }: { year: number; assets: readonly F
                 <td className="num">
                   <Money v={a.current?.depreciationAmount ?? 0} zero="—" />
                 </td>
-                <td className="num">{a.current && a.current.businessUseRatio < 100 ? `${a.current.businessUseRatio}%` : ''}</td>
+                <td className="num">
+                  {a.current && a.current.businessUseRatio < 100
+                    ? `${a.current.businessUseRatio}%`
+                    : ''}
+                </td>
                 <td className="num">
                   <Money v={a.current?.businessAmount ?? 0} zero="—" />
                 </td>
@@ -189,9 +245,31 @@ function AssetTable({ year, assets, onOpen }: { year: number; assets: readonly F
                       label={`${a.name}の操作`}
                       align="right"
                       items={[
-                        { label: '直す', icon: 'pen', onSelect: () => onOpen({ kind: 'edit', asset: a }) },
-                        ...(canDispose(a) ? [{ label: a.kind === 'prepaid' ? '解約を記録' : '除却・売却を記録', icon: 'swap' as const, onSelect: () => onOpen({ kind: 'dispose', asset: a }) }] : []),
-                        ...(a.lock ? [] : [{ label: '台帳から消す', icon: 'trash' as const, danger: true, separated: true, onSelect: () => void removeAsset(a) }]),
+                        {
+                          label: '直す',
+                          icon: 'pen',
+                          onSelect: () => onOpen({ kind: 'edit', asset: a }),
+                        },
+                        ...(canDispose(a)
+                          ? [
+                              {
+                                label: a.kind === 'prepaid' ? '解約を記録' : '除却・売却を記録',
+                                icon: 'swap' as const,
+                                onSelect: () => onOpen({ kind: 'dispose', asset: a }),
+                              },
+                            ]
+                          : []),
+                        ...(a.lock
+                          ? []
+                          : [
+                              {
+                                label: '台帳から消す',
+                                icon: 'trash' as const,
+                                danger: true,
+                                separated: true,
+                                onSelect: () => void removeAsset(a),
+                              },
+                            ]),
                       ]}
                     />
                   )}

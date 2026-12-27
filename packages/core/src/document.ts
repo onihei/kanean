@@ -29,5 +29,12 @@ export function documentTotals(lines: readonly DocumentAmountLine[]): DocumentTo
   const total = yen(subtotal + taxTotal)
   // 報酬と消費税を分けて書いた請求書では、税抜の額だけを源泉徴収の基礎にできる。
   const withholdingTotal = rewardWithholding(yen(sum(lines.filter((l) => l.withholding))))
-  return { subtotal, rates, taxTotal, total, withholdingTotal, receivable: yen(total - withholdingTotal) }
+  return {
+    subtotal,
+    rates,
+    taxTotal,
+    total,
+    withholdingTotal,
+    receivable: yen(total - withholdingTotal),
+  }
 }

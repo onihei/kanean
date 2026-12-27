@@ -2,7 +2,12 @@ import { asc, eq } from 'drizzle-orm'
 import { taxYearOf } from '@kanean/core'
 import type { DataDb, DataTx } from './router.js'
 import { accounts, fiscalYears, taxCategories } from './data/schema.js'
-import { isInFiscalPeriod, namedDate, OutOfFiscalPeriodError, type FiscalPeriod } from '../journal/fiscalPeriod.js'
+import {
+  isInFiscalPeriod,
+  namedDate,
+  OutOfFiscalPeriodError,
+  type FiscalPeriod,
+} from '../journal/fiscalPeriod.js'
 
 /**
  * 名前→id・open 年度の共有ルックアップ（B9=#121）。
@@ -13,7 +18,10 @@ import { isInFiscalPeriod, namedDate, OutOfFiscalPeriodError, type FiscalPeriod 
 
 /** 勘定科目名 → id。見つからなければ null（「補助科目なし→0」等の解釈は呼び出し側の責務）。 */
 export function findAccountIdByName(db: DataDb | DataTx, name: string): number | null {
-  return db.select({ id: accounts.id }).from(accounts).where(eq(accounts.name, name)).all()[0]?.id ?? null
+  return (
+    db.select({ id: accounts.id }).from(accounts).where(eq(accounts.name, name)).all()[0]?.id ??
+    null
+  )
 }
 
 /** 勘定科目名 → id。見つからなければ throw（シード済みの前提科目が消えている＝データ異常）。 */
@@ -25,7 +33,11 @@ export function requireAccountIdByName(db: DataDb | DataTx, name: string): numbe
 
 /** 税区分コード → id。 */
 export function requireTaxCategoryId(db: DataDb | DataTx, code: string): number {
-  const row = db.select({ id: taxCategories.id }).from(taxCategories).where(eq(taxCategories.code, code)).all()[0]
+  const row = db
+    .select({ id: taxCategories.id })
+    .from(taxCategories)
+    .where(eq(taxCategories.code, code))
+    .all()[0]
   if (!row) throw new Error(`税区分 "${code}" が見つかりません`)
   return row.id
 }
@@ -37,14 +49,22 @@ export type FiscalYearRow = typeof fiscalYears.$inferSelect
  * 締めるのも取り消すのも古い順・新しい順に限るので、開いている年度は必ず連続する。
  */
 export function openFiscalYears(db: DataDb | DataTx): FiscalYearRow[] {
-  return db.select().from(fiscalYears).where(eq(fiscalYears.status, 'open')).orderBy(asc(fiscalYears.startDate)).all()
+  return db
+    .select()
+    .from(fiscalYears)
+    .where(eq(fiscalYears.status, 'open'))
+    .orderBy(asc(fiscalYears.startDate))
+    .all()
 }
 
 /**
  * 年度を選んでいないときに対象とする年度。開いている年度のうち、もう始まっている一番新しいもの
  * （年明けに翌年度を始めたら、そちらが既定になる）。開いている年度が無ければ undefined。
  */
-export function getOpenFiscalYear(db: DataDb | DataTx, today = localToday()): FiscalYearRow | undefined {
+export function getOpenFiscalYear(
+  db: DataDb | DataTx,
+  today = localToday(),
+): FiscalYearRow | undefined {
   const open = openFiscalYears(db)
   return open.filter((y) => y.startDate <= today).at(-1) ?? open[0]
 }
@@ -85,16 +105,29 @@ export function openFiscalPeriod(db: DataDb | DataTx): FiscalPeriod | undefined 
  * 日付が入る、開いている会計年度。起票先の年度は、画面で選んでいる年度ではなく取引日で決める。
  * どの年度にも入らなければ、その理由を書いた会計期間ゲートの例外になる。
  */
-export function requireOpenYearOn(db: DataDb | DataTx, date: string, label?: string): FiscalYearRow {
+export function requireOpenYearOn(
+  db: DataDb | DataTx,
+  date: string,
+  label?: string,
+): FiscalYearRow {
   const open = openFiscalYears(db)
   if (open.length === 0) throw new Error(NO_OPEN_YEAR)
   const hit = open.find((y) => isInFiscalPeriod(y, date))
   if (hit) return hit
   const named = namedDate(date, label)
   const year = date.slice(0, 4)
-  if (date > open.at(-1)!.endDate) throw new OutOfFiscalPeriodError(`${named}は、まだ始めていない${year}年度の日付です`)
-  const closed = db.select().from(fiscalYears).all().some((y) => isInFiscalPeriod(y, date))
-  throw new OutOfFiscalPeriodError(closed ? `${named}は、締めた${year}年度の日付です（使うには、決算整理で締めを取り消してください）` : `${named}の年度は、この帳簿にありません`)
+  if (date > open.at(-1)!.endDate)
+    throw new OutOfFiscalPeriodError(`${named}は、まだ始めていない${year}年度の日付です`)
+  const closed = db
+    .select()
+    .from(fiscalYears)
+    .all()
+    .some((y) => isInFiscalPeriod(y, date))
+  throw new OutOfFiscalPeriodError(
+    closed
+      ? `${named}は、締めた${year}年度の日付です（使うには、決算整理で締めを取り消してください）`
+      : `${named}の年度は、この帳簿にありません`,
+  )
 }
 
 const NO_OPEN_YEAR = '開いている会計年度がありません'

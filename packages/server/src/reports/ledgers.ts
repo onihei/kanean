@@ -1,16 +1,31 @@
 import { and, asc, eq, inArray, isNull, lte, type SQL } from 'drizzle-orm'
-import { type GeneralLedger, type LedgerRow, NO_SUB_ACCOUNT, type Period, type SubLedger, type Yen, yen } from '@kanean/shared'
+import {
+  type GeneralLedger,
+  type LedgerRow,
+  NO_SUB_ACCOUNT,
+  type Period,
+  type SubLedger,
+  type Yen,
+  yen,
+} from '@kanean/shared'
 
 export type { GeneralLedger, LedgerRow, SubLedger }
 import { accountBalance, type Side } from '@kanean/core'
 import type { DataDb } from '../db/router.js'
 import { assertValidPeriod } from './base.js'
-import { accounts, counterparties, journalEntries, journalLines, openingBalances, subAccounts, taxCategories } from '../db/data/schema.js'
+import {
+  accounts,
+  counterparties,
+  journalEntries,
+  journalLines,
+  openingBalances,
+  subAccounts,
+  taxCategories,
+} from '../db/data/schema.js'
 
 /** 元帳（総勘定元帳・補助元帳）。reports.ts（B3=#116）から分割。 */
 
 // --- 総勘定元帳 ------------------------------------------------------------
-
 
 interface Counter {
   account: string
@@ -21,11 +36,20 @@ interface Counter {
  * 仕訳ごと・側ごとの科目を1クエリで集める。元帳の行の相手は、その行と反対側の科目。
  * 1科目に決まればその名前、複数なら「諸口」。補助科目も1つに決まるときだけ添える。
  */
-export function resolveCounters(db: DataDb, entryIds: number[]): (entryId: number, side: Side) => Counter {
+export function resolveCounters(
+  db: DataDb,
+  entryIds: number[],
+): (entryId: number, side: Side) => Counter {
   const bySide = new Map<string, { accountId: number; account: string; sub: string | null }[]>()
   if (entryIds.length > 0) {
     const lines = db
-      .select({ entryId: journalLines.entryId, side: journalLines.side, accountId: journalLines.accountId, account: accounts.name, sub: subAccounts.name })
+      .select({
+        entryId: journalLines.entryId,
+        side: journalLines.side,
+        accountId: journalLines.accountId,
+        account: accounts.name,
+        sub: subAccounts.name,
+      })
       .from(journalLines)
       .innerJoin(accounts, eq(journalLines.accountId, accounts.id))
       .leftJoin(subAccounts, eq(journalLines.subAccountId, subAccounts.id))
@@ -38,8 +62,12 @@ export function resolveCounters(db: DataDb, entryIds: number[]): (entryId: numbe
   }
   return (entryId, side) => {
     const others = bySide.get(`${entryId}:${side === 'debit' ? 'credit' : 'debit'}`) ?? []
-    if (new Set(others.map((o) => o.accountId)).size !== 1) return { account: others.length === 0 ? '—' : '諸口', sub: null }
-    return { account: others[0].account, sub: new Set(others.map((o) => o.sub)).size === 1 ? others[0].sub : null }
+    if (new Set(others.map((o) => o.accountId)).size !== 1)
+      return { account: others.length === 0 ? '—' : '諸口', sub: null }
+    return {
+      account: others[0].account,
+      sub: new Set(others.map((o) => o.sub)).size === 1 ? others[0].sub : null,
+    }
   }
 }
 
@@ -103,7 +131,9 @@ function buildLedger(
   const from = period?.from ?? ''
   const myLines = lines.filter((l) => l.entryDate >= from)
   const change = (l: { side: string; amount: number }) => (l.side === normal ? l.amount : -l.amount)
-  const openingBalance = yen(lines.filter((l) => l.entryDate < from).reduce((sum, l) => sum + change(l), opening as number))
+  const openingBalance = yen(
+    lines.filter((l) => l.entryDate < from).reduce((sum, l) => sum + change(l), opening as number),
+  )
 
   const counterOf = resolveCounters(db, [...new Set(myLines.map((l) => l.entryId))])
 
@@ -133,37 +163,71 @@ function buildLedger(
 }
 
 /** 総勘定元帳（1科目の時系列・累積残高）。開始残高を期首繰越として反映。 */
-export function generalLedger(db: DataDb, fiscalYearId: number, accountId: number, period?: Period): GeneralLedger {
+export function generalLedger(
+  db: DataDb,
+  fiscalYearId: number,
+  accountId: number,
+  period?: Period,
+): GeneralLedger {
   const account = db.select().from(accounts).where(eq(accounts.id, accountId)).all()[0]
   if (!account) throw new Error(`account ${accountId} が見つかりません`)
   const normal = account.normalBalance as Side
-  const conditions = { openingCond: eq(openingBalances.accountId, accountId), lineCond: eq(journalLines.accountId, accountId) }
-  return { accountId, accountName: account.name, normalBalance: normal, ...buildLedger(db, fiscalYearId, normal, conditions, period) }
+  const conditions = {
+    openingCond: eq(openingBalances.accountId, accountId),
+    lineCond: eq(journalLines.accountId, accountId),
+  }
+  return {
+    accountId,
+    accountName: account.name,
+    normalBalance: normal,
+    ...buildLedger(db, fiscalYearId, normal, conditions, period),
+  }
 }
 
 // --- 補助元帳 --------------------------------------------------------------
-
 
 /**
  * 補助元帳（F-BOK-2）。総勘定元帳を補助科目軸で分解した1補助科目の時系列・累積残高。
  * 残高の向き（normal_balance）は親勘定に従う。開始残高は sub_account 別の opening_balances を反映。
  */
-export function subLedger(db: DataDb, fiscalYearId: number, subAccountId: number, period?: Period): SubLedger {
+export function subLedger(
+  db: DataDb,
+  fiscalYearId: number,
+  subAccountId: number,
+  period?: Period,
+): SubLedger {
   const sub = db.select().from(subAccounts).where(eq(subAccounts.id, subAccountId)).all()[0]
   if (!sub) throw new Error(`補助科目 ${subAccountId} が見つかりません`)
   return ledgerPart(db, fiscalYearId, sub.accountId, sub, period)
 }
 
 /** 補助科目を付けずに入れた分だけの元帳。取引先を付け忘れた入金などを探すときに使う。 */
-export const ledgerWithoutSub = (db: DataDb, fiscalYearId: number, accountId: number, period?: Period): SubLedger => ledgerPart(db, fiscalYearId, accountId, null, period)
+export const ledgerWithoutSub = (
+  db: DataDb,
+  fiscalYearId: number,
+  accountId: number,
+  period?: Period,
+): SubLedger => ledgerPart(db, fiscalYearId, accountId, null, period)
 
-function ledgerPart(db: DataDb, fiscalYearId: number, accountId: number, sub: { id: number; name: string } | null, period?: Period): SubLedger {
+function ledgerPart(
+  db: DataDb,
+  fiscalYearId: number,
+  accountId: number,
+  sub: { id: number; name: string } | null,
+  period?: Period,
+): SubLedger {
   const account = db.select().from(accounts).where(eq(accounts.id, accountId)).all()[0]
   if (!account) throw new Error(`勘定科目 ${accountId} が見つかりません`)
   const normal = account.normalBalance as Side
   const conditions = {
-    openingCond: and(eq(openingBalances.accountId, accountId), sub ? eq(openingBalances.subAccountId, sub.id) : isNull(openingBalances.subAccountId))!,
-    lineCond: and(eq(journalLines.accountId, accountId), sub ? eq(journalLines.subAccountId, sub.id) : isNull(journalLines.subAccountId))!,
+    openingCond: and(
+      eq(openingBalances.accountId, accountId),
+      sub ? eq(openingBalances.subAccountId, sub.id) : isNull(openingBalances.subAccountId),
+    )!,
+    lineCond: and(
+      eq(journalLines.accountId, accountId),
+      sub ? eq(journalLines.subAccountId, sub.id) : isNull(journalLines.subAccountId),
+    )!,
   }
   return {
     subAccountId: sub?.id ?? null,

@@ -59,16 +59,36 @@ export function buildBlueReturnStatement(db: DataDb, fiscalYearId: number): Blue
     sumByCode.set(r.lineCode, (sumByCode.get(r.lineCode) ?? 0) + signed(r, r.balance))
   }
   const amt = (code: string): number => sumByCode.get(code) ?? 0
-  const mk = (code: string, label: string, box: string | null, amount: number): FormBox => ({ code, label, box, amount: yen(amount) })
+  const mk = (code: string, label: string, box: string | null, amount: number): FormBox => ({
+    code,
+    label,
+    box,
+    amount: yen(amount),
+  })
 
   // 売上・売上原価。期末棚卸高は売上原価から差し引く科目なのでマイナスで集まる。様式には正の額で書く。
   const sales = mk('AOIRO.PL.SALES', '売上（収入）金額', '①', amt('AOIRO.PL.SALES'))
-  const openStock = mk('AOIRO.PL.OPEN_STOCK', '期首商品（製品）棚卸高', '②', amt('AOIRO.PL.OPEN_STOCK'))
+  const openStock = mk(
+    'AOIRO.PL.OPEN_STOCK',
+    '期首商品（製品）棚卸高',
+    '②',
+    amt('AOIRO.PL.OPEN_STOCK'),
+  )
   const purchase = mk('AOIRO.PL.PURCHASE', '仕入金額', '③', amt('AOIRO.PL.PURCHASE'))
   const subtotalCost = mk('AOIRO.PL.SUBTOTAL_COST', '小計', '④', openStock.amount + purchase.amount)
-  const closeStock = mk('AOIRO.PL.CLOSE_STOCK', '期末商品（製品）棚卸高', '⑤', -amt('AOIRO.PL.CLOSE_STOCK'))
+  const closeStock = mk(
+    'AOIRO.PL.CLOSE_STOCK',
+    '期末商品（製品）棚卸高',
+    '⑤',
+    -amt('AOIRO.PL.CLOSE_STOCK'),
+  )
   const costOfSales = mk('AOIRO.PL.COST', '差引原価', '⑥', subtotalCost.amount - closeStock.amount)
-  const grossProfit = mk('AOIRO.PL.GROSS', '差引金額（売上総利益）', '⑦', sales.amount - costOfSales.amount)
+  const grossProfit = mk(
+    'AOIRO.PL.GROSS',
+    '差引金額（売上総利益）',
+    '⑦',
+    sales.amount - costOfSales.amount,
+  )
 
   // 標準経費 ⑧〜㉔。
   const expenses: FormBox[] = STD_EXPENSE_LINES.map((l) => mk(l.code, l.label, l.box, amt(l.code)))
@@ -85,7 +105,9 @@ export function buildBlueReturnStatement(db: DataDb, fiscalYearId: number): Blue
       blankByItem.set(r.itemName, { sum: signed(r, r.balance), sortOrder: r.sortOrder })
     }
   }
-  const blanks = [...blankByItem.entries()].filter(([, e]) => e.sum !== 0).sort((a, b) => a[1].sortOrder - b[1].sortOrder || a[0].localeCompare(b[0]))
+  const blanks = [...blankByItem.entries()]
+    .filter(([, e]) => e.sum !== 0)
+    .sort((a, b) => a[1].sortOrder - b[1].sortOrder || a[0].localeCompare(b[0]))
   let miscOverflow = 0
   blanks.forEach(([itemName, e], i) => {
     if (i < BLANK_BOXES.length) {
@@ -98,17 +120,37 @@ export function buildBlueReturnStatement(db: DataDb, fiscalYearId: number): Blue
   // 雑費㉛（空欄行に入らなかった分を含む）。
   expenses.push(mk('AOIRO.PL.EXP_MISC', '雑費', '㉛', amt('AOIRO.PL.EXP_MISC') + miscOverflow))
 
-  const expenseTotal = mk('AOIRO.PL.EXP_TOTAL', '経費計', '㉜', expenses.reduce((s, b) => s + b.amount, 0))
-  const netBeforeAdjust = mk('AOIRO.PL.NET_BEFORE_ADJ', '差引金額', '㉝', grossProfit.amount - expenseTotal.amount)
+  const expenseTotal = mk(
+    'AOIRO.PL.EXP_TOTAL',
+    '経費計',
+    '㉜',
+    expenses.reduce((s, b) => s + b.amount, 0),
+  )
+  const netBeforeAdjust = mk(
+    'AOIRO.PL.NET_BEFORE_ADJ',
+    '差引金額',
+    '㉝',
+    grossProfit.amount - expenseTotal.amount,
+  )
 
   // 繰戻額（その他 section）・繰入額・専従者給与。
-  const reserveBack = mk('AOIRO.PL.RESERVE_BACK', '貸倒引当金 繰戻額', '㉞', amt('AOIRO.PL.RESERVE_BACK'))
+  const reserveBack = mk(
+    'AOIRO.PL.RESERVE_BACK',
+    '貸倒引当金 繰戻額',
+    '㉞',
+    amt('AOIRO.PL.RESERVE_BACK'),
+  )
   const reserveIn = mk('AOIRO.PL.RESERVE_IN', '貸倒引当金 繰入額', '㊴', amt('AOIRO.PL.RESERVE_IN'))
   const senju = mk('AOIRO.PL.SENJU', '専従者給与', '㊳', amt('AOIRO.PL.SENJU'))
 
   // ㊸㊹㊺は所得確定ロジック（core blueSpecialDeduction）を単一の正として再利用。
   const summary = buildBlueReturnSummary(db, fiscalYearId)
-  const incomeBeforeDeduction = mk('AOIRO.PL.INCOME_BEFORE', '青色申告特別控除前の所得金額', '㊸', summary.incomeBeforeDeduction)
+  const incomeBeforeDeduction = mk(
+    'AOIRO.PL.INCOME_BEFORE',
+    '青色申告特別控除前の所得金額',
+    '㊸',
+    summary.incomeBeforeDeduction,
+  )
   const blueDeduction = mk('AOIRO.PL.BLUE_DEDUCT', '青色申告特別控除額', '㊹', summary.deduction)
   const income = mk('AOIRO.PL.INCOME', '所得金額', '㊺', summary.income)
 

@@ -32,7 +32,12 @@ export function buildBlueStatementReport(db: DataDb, fiscalYearId: number): Blue
     rent: rentBreakdown(db, fiscalYearId),
     interest: interestBreakdown(db, fiscalYearId),
     professionalFees: professionalFees(db, fiscalYearId),
-    specialNotes: db.select({ text: taxReturnInputs.specialNotes }).from(taxReturnInputs).where(eq(taxReturnInputs.fiscalYearId, fiscalYearId)).get()?.text ?? null,
+    specialNotes:
+      db
+        .select({ text: taxReturnInputs.specialNotes })
+        .from(taxReturnInputs)
+        .where(eq(taxReturnInputs.fiscalYearId, fiscalYearId))
+        .get()?.text ?? null,
     salesPartners: partnerBreakdown(db, fiscalYearId, 'sales'),
     purchasePartners: partnerBreakdown(db, fiscalYearId, 'purchase'),
     depreciation: depreciationBreakdown(db, fiscalYearId),

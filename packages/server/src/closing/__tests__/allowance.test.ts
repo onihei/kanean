@@ -25,11 +25,22 @@ afterEach(() => fs.rmSync(tmp, { recursive: true, force: true }))
 function setup(): { db: DataDb; fyId: number } {
   const db = new DbRouter().bookDb('allowance')
   seedDataPlane(db)
-  const fyId = db.insert(fiscalYears).values({ startDate: '2025-01-01', endDate: '2025-12-31', status: 'open', createdAt: 'x' }).returning().get().id
+  const fyId = db
+    .insert(fiscalYears)
+    .values({ startDate: '2025-01-01', endDate: '2025-12-31', status: 'open', createdAt: 'x' })
+    .returning()
+    .get().id
   return { db, fyId }
 }
-const accountId = (db: DataDb, name: string): number => db.select().from(accounts).where(eq(accounts.name, name)).get()!.id
-const post = (db: DataDb, entryDate: string, debit: string, credit: string, amount: number): number =>
+const accountId = (db: DataDb, name: string): number =>
+  db.select().from(accounts).where(eq(accounts.name, name)).get()!.id
+const post = (
+  db: DataDb,
+  entryDate: string,
+  debit: string,
+  credit: string,
+  amount: number,
+): number =>
   createManualEntry(db, {
     entryDate,
     lines: [
@@ -48,14 +59,29 @@ describe('貸倒引当金', () => {
   it('年末の売掛金の5.5%を今年の経費に入れ、決算書の計算欄にも出る。売掛金が変われば入れ直しを求める', () => {
     const { db, fyId } = setup()
     post(db, '2025-12-20', '売掛金', '売上高', 880_010)
-    expect(allowanceState(db, fyId)).toEqual({ receivables: 880_010, limit: 48_400, carried: 0, provided: null, upToDate: true, manual: false })
+    expect(allowanceState(db, fyId)).toEqual({
+      receivables: 880_010,
+      limit: 48_400,
+      carried: 0,
+      provided: null,
+      upToDate: true,
+      manual: false,
+    })
     postAllowance(db, fyId, true)
     expect(allowanceState(db, fyId)).toMatchObject({ provided: 48_400, upToDate: true })
     expect(profitAndLoss(db, fyId).netIncome).toBe(880_010 - 48_400)
-    expect(buildBlueStatementReport(db, fyId).reserveAllowance).toMatchObject({ grossReceivables: 880_010, limit: 48_400, total: 48_400 })
+    expect(buildBlueStatementReport(db, fyId).reserveAllowance).toMatchObject({
+      grossReceivables: 880_010,
+      limit: 48_400,
+      total: 48_400,
+    })
 
     post(db, '2025-12-25', '普通預金', '売掛金', 80_010)
-    expect(allowanceState(db, fyId)).toMatchObject({ limit: 44_000, provided: 48_400, upToDate: false })
+    expect(allowanceState(db, fyId)).toMatchObject({
+      limit: 44_000,
+      provided: 48_400,
+      upToDate: false,
+    })
     expect(filingPrecheck(db, fyId).issues.some((i) => i.code === 'allowance_outdated')).toBe(true)
     postAllowance(db, fyId, true)
     expect(allowanceState(db, fyId)).toMatchObject({ provided: 44_000, upToDate: true })
@@ -70,8 +96,16 @@ describe('貸倒引当金', () => {
     const { nextFiscalYearId: next } = executeRollover(db, fyId)
     post(db, '2026-01-31', '普通預金', '売掛金', 1_000_000)
 
-    expect(allowanceState(db, next)).toMatchObject({ receivables: 0, limit: 0, carried: 55_000, provided: null, upToDate: false })
-    expect(filingPrecheck(db, next).issues.find((i) => i.code === 'allowance_outdated')?.message).toBe('2025年の貸倒引当金55,000円を、2026年の収入に戻していません')
+    expect(allowanceState(db, next)).toMatchObject({
+      receivables: 0,
+      limit: 0,
+      carried: 55_000,
+      provided: null,
+      upToDate: false,
+    })
+    expect(
+      filingPrecheck(db, next).issues.find((i) => i.code === 'allowance_outdated')?.message,
+    ).toBe('2025年の貸倒引当金55,000円を、2026年の収入に戻していません')
     postAllowance(db, next, false)
     expect(allowanceState(db, next)).toMatchObject({ provided: null, upToDate: true })
     expect(profitAndLoss(db, next).netIncome).toBe(55_000)

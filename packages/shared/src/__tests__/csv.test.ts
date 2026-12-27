@@ -3,11 +3,18 @@ import { parseCsv, toCsv } from '../csv.js'
 
 describe('toCsv（RFC4180）', () => {
   it('単純な行は CRLF 区切りでそのまま出力', () => {
-    expect(toCsv([['a', 'b'], ['c', 'd']])).toBe('a,b\r\nc,d')
+    expect(
+      toCsv([
+        ['a', 'b'],
+        ['c', 'd'],
+      ]),
+    ).toBe('a,b\r\nc,d')
   })
 
   it('カンマ/改行/ダブルクォートを含むフィールドは囲み、" は "" にエスケープ', () => {
-    expect(toCsv([['x,y', 'a"b', 'line1\nline2', 'plain']])).toBe('"x,y","a""b","line1\nline2",plain')
+    expect(toCsv([['x,y', 'a"b', 'line1\nline2', 'plain']])).toBe(
+      '"x,y","a""b","line1\nline2",plain',
+    )
   })
 
   it('number はそのまま、null/undefined は空文字', () => {
@@ -25,7 +32,10 @@ describe('parseCsv（RFC4180）', () => {
   })
 
   it('先頭 BOM を除去し、最終行の改行なしも1行として読む', () => {
-    expect(parseCsv('\ufeffa,b\nc,d')).toEqual([['a', 'b'], ['c', 'd']])
+    expect(parseCsv('\ufeffa,b\nc,d')).toEqual([
+      ['a', 'b'],
+      ['c', 'd'],
+    ])
   })
 
   it('タブやセミコロンで区切ったものも読む。金額のカンマは区切りにしない', () => {
@@ -33,9 +43,17 @@ describe('parseCsv（RFC4180）', () => {
       ['日付', '摘要', '金額'],
       ['2026/5/1', 'カード', '1,000'],
     ])
-    expect(parseCsv('date;memo;amount\n2026/5/1;card;1000')[1]).toEqual(['2026/5/1', 'card', '1000'])
+    expect(parseCsv('date;memo;amount\n2026/5/1;card;1000')[1]).toEqual([
+      '2026/5/1',
+      'card',
+      '1000',
+    ])
     // 摘要の中のタブや、セミコロンの入った行が1つあるだけでは変えない
-    expect(parseCsv('a,b\nx\ty,1\nc;d,2')).toEqual([['a', 'b'], ['x\ty', '1'], ['c;d', '2']])
+    expect(parseCsv('a,b\nx\ty,1\nc;d,2')).toEqual([
+      ['a', 'b'],
+      ['x\ty', '1'],
+      ['c;d', '2'],
+    ])
   })
 
   it('toCsv とのラウンドトリップ（string[][] のみ・BOM は非対称なので片方向）', () => {

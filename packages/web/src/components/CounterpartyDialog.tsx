@@ -43,13 +43,28 @@ export function CounterpartyDialog({
   }))
   const [busy, setBusy] = useState(false)
   const patch = (p: Partial<CounterpartyInput>) => setForm((f) => ({ ...f, ...p }))
-  const text = (key: 'nameKana' | 'invoiceRegNo' | 'zip' | 'address1' | 'address2' | 'contactTitle' | 'contactName' | 'email' | 'phone' | 'memo') => ({
+  const text = (
+    key:
+      | 'nameKana'
+      | 'invoiceRegNo'
+      | 'zip'
+      | 'address1'
+      | 'address2'
+      | 'contactTitle'
+      | 'contactName'
+      | 'email'
+      | 'phone'
+      | 'memo',
+  ) => ({
     value: form[key] ?? '',
     onChange: (e: { target: { value: string } }) => patch({ [key]: e.target.value }),
   })
   const problems = useProblems({
     name: !form.name.trim() && '名前を入れてください',
-    invoiceRegNo: form.invoiceRegNo?.trim() && !registrationNumber(form.invoiceRegNo) ? '「T」と13桁の数字で入れてください' : null,
+    invoiceRegNo:
+      form.invoiceRegNo?.trim() && !registrationNumber(form.invoiceRegNo)
+        ? '「T」と13桁の数字で入れてください'
+        : null,
     zip: form.zip?.trim() && !postalCode(form.zip) ? '7桁の数字で入れてください' : null,
   })
   const save = async () => {
@@ -94,10 +109,18 @@ export function CounterpartyDialog({
       >
         <span className="row wide name-fields">
           <Field label="名前" error={problems.of('name')} style={{ flex: 1 }}>
-            <input data-autofocus value={form.name} placeholder="株式会社○○" onChange={(e) => patch({ name: e.target.value })} />
+            <input
+              data-autofocus
+              value={form.name}
+              placeholder="株式会社○○"
+              onChange={(e) => patch({ name: e.target.value })}
+            />
           </Field>
           <Field label="敬称" style={{ width: 84 }}>
-            <select value={form.honorific ?? ''} onChange={(e) => patch({ honorific: e.target.value })}>
+            <select
+              value={form.honorific ?? ''}
+              onChange={(e) => patch({ honorific: e.target.value })}
+            >
               {HONORIFICS.map((h) => (
                 <option key={h}>{h}</option>
               ))}
@@ -108,7 +131,11 @@ export function CounterpartyDialog({
         <Field label="フリガナ" hint="振込名義との突き合わせに使います">
           <input {...text('nameKana')} />
         </Field>
-        <Field label="登録番号（インボイス）" error={problems.of('invoiceRegNo')} hint={<RegistrationLink regNo={form.invoiceRegNo} />}>
+        <Field
+          label="登録番号（インボイス）"
+          error={problems.of('invoiceRegNo')}
+          hint={<RegistrationLink regNo={form.invoiceRegNo} />}
+        >
           <input {...text('invoiceRegNo')} placeholder="T1234567890123" />
         </Field>
         <Field label="郵便番号" error={problems.of('zip')}>
@@ -116,7 +143,20 @@ export function CounterpartyDialog({
         </Field>
         <Field label="支払条件">
           <span className="with-suffix">
-            <select aria-label="支払条件の月" value={form.paymentTermMonth ?? ''} onChange={(e) => patch(e.target.value ? { paymentTermMonth: e.target.value, paymentTermDay: form.paymentTermDay ?? '31' } : { paymentTermMonth: null, paymentTermDay: null })}>
+            <select
+              aria-label="支払条件の月"
+              value={form.paymentTermMonth ?? ''}
+              onChange={(e) =>
+                patch(
+                  e.target.value
+                    ? {
+                        paymentTermMonth: e.target.value,
+                        paymentTermDay: form.paymentTermDay ?? '31',
+                      }
+                    : { paymentTermMonth: null, paymentTermDay: null },
+                )
+              }
+            >
               <option value="">決めない</option>
               {TERM_MONTHS.map((label, i) => (
                 <option key={label} value={String(i)}>
@@ -125,7 +165,11 @@ export function CounterpartyDialog({
               ))}
             </select>
             {form.paymentTermMonth && (
-              <select aria-label="支払条件の日" value={form.paymentTermDay ?? ''} onChange={(e) => patch({ paymentTermDay: e.target.value })}>
+              <select
+                aria-label="支払条件の日"
+                value={form.paymentTermDay ?? ''}
+                onChange={(e) => patch({ paymentTermDay: e.target.value })}
+              >
                 <option value="31">末日</option>
                 {Array.from({ length: 28 }, (_, i) => (
                   <option key={i} value={String(i + 1)}>

@@ -6,7 +6,14 @@ import { eq } from 'drizzle-orm'
 import { yen } from '@kanean/shared'
 import { DbRouter, type DataDb } from '../../db/router.js'
 import { seedDataPlane } from '../../db/data/seed.js'
-import { fiscalYears, journalEntries, journalLines, accounts, subAccounts, taxCategories } from '../../db/data/schema.js'
+import {
+  fiscalYears,
+  journalEntries,
+  journalLines,
+  accounts,
+  subAccounts,
+  taxCategories,
+} from '../../db/data/schema.js'
 import { postDepreciation } from '../../fixedAssets/posting.js'
 import { createFixedAsset } from '../../fixedAssets/register.js'
 import { asset } from '../../fixedAssets/__tests__/book.js'
@@ -37,7 +44,12 @@ function setup(): { db: DataDb; fyId: number } {
   seedDataPlane(db)
   const fy = db
     .insert(fiscalYears)
-    .values({ startDate: '2026-01-01', endDate: '2026-12-31', status: 'open', createdAt: '2026-01-01T00:00:00Z' })
+    .values({
+      startDate: '2026-01-01',
+      endDate: '2026-12-31',
+      status: 'open',
+      createdAt: '2026-01-01T00:00:00Z',
+    })
     .returning()
     .all()[0]
   return { db, fyId: fy.id }
@@ -47,12 +59,36 @@ function setup(): { db: DataDb; fyId: number } {
 function addSale(db: DataDb, fyId: number, gross: number, tax: number) {
   const e = db
     .insert(journalEntries)
-    .values({ fiscalYearId: fyId, entryDate: '2026-03-01', description: '売上', source: 'manual', status: 'confirmed', createdAt: 'x', updatedAt: 'x' })
+    .values({
+      fiscalYearId: fyId,
+      entryDate: '2026-03-01',
+      description: '売上',
+      source: 'manual',
+      status: 'confirmed',
+      createdAt: 'x',
+      updatedAt: 'x',
+    })
     .returning()
     .all()[0]
-  db.insert(journalLines).values({ entryId: e.id, lineNo: 1, side: 'debit', accountId: accId(db, '普通預金'), amount: gross }).run()
   db.insert(journalLines)
-    .values({ entryId: e.id, lineNo: 2, side: 'credit', accountId: accId(db, '売上高'), amount: gross, taxCategoryId: taxCode(db, 'SALE_10'), taxAmount: tax })
+    .values({
+      entryId: e.id,
+      lineNo: 1,
+      side: 'debit',
+      accountId: accId(db, '普通預金'),
+      amount: gross,
+    })
+    .run()
+  db.insert(journalLines)
+    .values({
+      entryId: e.id,
+      lineNo: 2,
+      side: 'credit',
+      accountId: accId(db, '売上高'),
+      amount: gross,
+      taxCategoryId: taxCode(db, 'SALE_10'),
+      taxAmount: tax,
+    })
     .run()
 }
 
@@ -60,11 +96,23 @@ function addSale(db: DataDb, fyId: number, gross: number, tax: number) {
 function addExpense(db: DataDb, fyId: number, amount: number) {
   const e = db
     .insert(journalEntries)
-    .values({ fiscalYearId: fyId, entryDate: '2026-03-15', description: '経費', source: 'manual', status: 'confirmed', createdAt: 'x', updatedAt: 'x' })
+    .values({
+      fiscalYearId: fyId,
+      entryDate: '2026-03-15',
+      description: '経費',
+      source: 'manual',
+      status: 'confirmed',
+      createdAt: 'x',
+      updatedAt: 'x',
+    })
     .returning()
     .all()[0]
-  db.insert(journalLines).values({ entryId: e.id, lineNo: 1, side: 'debit', accountId: accId(db, '消耗品費'), amount }).run()
-  db.insert(journalLines).values({ entryId: e.id, lineNo: 2, side: 'credit', accountId: accId(db, '普通預金'), amount }).run()
+  db.insert(journalLines)
+    .values({ entryId: e.id, lineNo: 1, side: 'debit', accountId: accId(db, '消耗品費'), amount })
+    .run()
+  db.insert(journalLines)
+    .values({ entryId: e.id, lineNo: 2, side: 'credit', accountId: accId(db, '普通預金'), amount })
+    .run()
 }
 
 /** 共通 fixture: 上半期に 税込売上330万（内税30万）・経費30万 → ㊸＝300万。 */
@@ -126,7 +174,12 @@ describe('buildTaxForecast — 納税予測（年換算）', () => {
       description: '社用車の売却代金',
       lines: [
         { side: 'debit', accountId: accId(db, '普通預金'), amount: 1_100_000 },
-        { side: 'credit', accountId: accId(db, '事業主借'), amount: 1_100_000, taxCategoryId: taxCode(db, 'SALE_10_C4') },
+        {
+          side: 'credit',
+          accountId: accId(db, '事業主借'),
+          amount: 1_100_000,
+          taxCategoryId: taxCode(db, 'SALE_10_C4'),
+        },
       ],
     })
     const r = buildTaxForecast(db, fyId, { now: JUNE_15 })
@@ -188,7 +241,12 @@ describe('buildTaxForecast — 納税予測（年換算）', () => {
     // 1,000,000円・5年・1月取得 → 今年の償却 200,000。
     createFixedAsset(db, asset(db, { acquisitionCost: 1_000_000, acquiredDate: '2026-01-10' }))
     // 消耗品費 300,000 の 60% が家事分。残り半年も同じなら 1年で 360,000。
-    upsertProrationSetting(db, { fiscalYearId: fyId, accountId: accId(db, '消耗品費'), subAccountId: null, businessRatio: 40 })
+    upsertProrationSetting(db, {
+      fiscalYearId: fyId,
+      accountId: accId(db, '消耗品費'),
+      subAccountId: null,
+      businessRatio: 40,
+    })
     const planned = buildTaxForecast(db, fyId, { now: JUNE_15 })
     expect(planned.assumed).toEqual(['depreciation', 'proration'])
     // ㊸ = 600万 − 200,000 ＋ 360,000
@@ -210,7 +268,13 @@ describe('buildTaxForecast — 納税予測（年換算）', () => {
         entryDate: '2026-05-10',
         description,
         lines: [
-          { side: 'debit', accountId: accId(db, '事業主貸'), subAccountId: db.select().from(subAccounts).where(eq(subAccounts.name, sub)).all()[0].id, amount },
+          {
+            side: 'debit',
+            accountId: accId(db, '事業主貸'),
+            subAccountId: db.select().from(subAccounts).where(eq(subAccounts.name, sub)).all()[0]
+              .id,
+            amount,
+          },
           { side: 'credit', accountId: accId(db, '普通預金'), amount },
         ],
       })
@@ -219,7 +283,10 @@ describe('buildTaxForecast — 納税予測（年換算）', () => {
     // 年 539,598。源泉徴収は半年 51,050 → 1年 102,100。差引 437,498 → 437,400。
     expect(r.projected.incomeTax).toBe(539_598)
     expect(r.prepaid).toBe(102_100)
-    expect(r.atFiling).toEqual({ incomeTax: { amount: 437_400, due: '2027-03-15' }, consumption: { amount: 300_000, due: '2027-03-31' } })
+    expect(r.atFiling).toEqual({
+      incomeTax: { amount: 437_400, due: '2027-03-15' },
+      consumption: { amount: 300_000, due: '2027-03-31' },
+    })
     // 437,498 ÷ 3 = 145,832 → 145,800 を2回
     expect(r.nextYearPrepayment).toBe(145_800)
   })

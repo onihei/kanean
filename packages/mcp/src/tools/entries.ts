@@ -17,7 +17,12 @@ export function registerEntryTools(server: McpServer, deps: ToolDeps): void {
         '仕訳を検索する（期間・検索語・勘定科目で絞り込み）。' +
         '既定は確定済みのみ。承認待ちを見たいときは status に draft を指定する。',
       inputSchema: {
-        q: z.string().optional().describe('検索語。摘要・メモ・科目・補助科目・取引先の部分一致、伝票番号。数字だけなら金額とも突き合わせる'),
+        q: z
+          .string()
+          .optional()
+          .describe(
+            '検索語。摘要・メモ・科目・補助科目・取引先の部分一致、伝票番号。数字だけなら金額とも突き合わせる',
+          ),
         from: z.string().optional().describe('取引日の開始 YYYY-MM-DD'),
         to: z.string().optional().describe('取引日の終了 YYYY-MM-DD'),
         accountId: z.number().int().optional().describe('この勘定科目を含む仕訳に限定'),

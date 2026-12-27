@@ -32,7 +32,8 @@ interface AmountRows {
 }
 
 function amountFields(g: AmountRows) {
-  const row = (x: Span, i: number): FormRect => rect(x, [g.top + g.height * i, g.top + g.height * (i + 1)])
+  const row = (x: Span, i: number): FormRect =>
+    rect(x, [g.top + g.height * i, g.top + g.height * (i + 1)])
   const left = (i: number) => row(g.left, i)
   const right = (i: number) => row(g.right, i)
   /** 所得控除欄。`other` は様式に欄が無い。 */
@@ -182,7 +183,11 @@ const R07: KakuteiLayout = {
     businessName: rect([2021.5, 2389.5], [626.5, 700.5]),
     blue: rect([405.5, 508.5], [700.5, 779.5]),
     loss: rect([1104.5, 1197], [700.5, 779.5]),
-    phone: [rect([1837.5, 1998], [700.5, 779.5]), rect([2034, 2196], [700.5, 779.5]), rect([2232, 2389.5], [700.5, 779.5])],
+    phone: [
+      rect([1837.5, 1998], [700.5, 779.5]),
+      rect([2034, 2196], [700.5, 779.5]),
+      rect([2232, 2389.5], [700.5, 779.5]),
+    ],
   },
   page2: {
     year: rect([152, 214], [85, 155]),
@@ -253,7 +258,11 @@ const R08: KakuteiLayout = {
     businessName: rect([2020.5, 2381.5], [596.5, 666.5]),
     blue: rect([404.5, 499.5], [666.5, 745.5]),
     loss: rect([1088.5, 1184], [666.5, 745.5]),
-    phone: [rect([1830.5, 1995], [666.5, 745.5]), rect([2040, 2185], [666.5, 745.5]), rect([2225, 2381.5], [666.5, 745.5])],
+    phone: [
+      rect([1830.5, 1995], [666.5, 745.5]),
+      rect([2040, 2185], [666.5, 745.5]),
+      rect([2225, 2381.5], [666.5, 745.5]),
+    ],
   },
   page2: {
     year: rect([150, 212], [55, 125]),

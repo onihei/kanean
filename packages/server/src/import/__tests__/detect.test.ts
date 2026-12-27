@@ -11,7 +11,13 @@ const read = (file: Buffer) => {
   const { layout, kind, result } = readCsv(file, null)
   const roles: Partial<Record<ColumnRole, number[]>> = {}
   layout.roles.forEach((r, i) => r && (roles[r] = [...(roles[r] ?? []), i]))
-  return { ...layout, kind, roles, result, signed: result?.rows.map((r) => (r.direction === 'in' ? r.amount : -r.amount)) }
+  return {
+    ...layout,
+    kind,
+    roles,
+    result,
+    signed: result?.rows.map((r) => (r.direction === 'in' ? r.amount : -r.amount)),
+  }
 }
 
 describe('CSV の読み方の推測', () => {
@@ -31,7 +37,15 @@ describe('CSV の読み方の推測', () => {
     expect(got.roles).toEqual({ date: [0], in: [2], out: [3], text: [4, 5], balance: [6] })
     expect(got.header?.[2]).toBe('受入金額（円）')
     expect(got.signed).toEqual([-1100, 330000, -110])
-    expect(got.result).toMatchObject({ count: 3, from: '2026-05-01', to: '2026-05-25', totalIn: 330000, totalOut: 1210, errorCount: 0, balanceLinked: true })
+    expect(got.result).toMatchObject({
+      count: 3,
+      from: '2026-05-01',
+      to: '2026-05-25',
+      totalIn: 330000,
+      totalOut: 1210,
+      errorCount: 0,
+      balanceLinked: true,
+    })
     expect(got.result!.rows[1].description).toBe('振込 カ)アオバシヨウジ')
   })
 
@@ -43,13 +57,30 @@ describe('CSV の読み方の推測', () => {
         '"2026","5","11","15","02","10","0000201","振込　ミナトショウカイ","","55000","152020","4月分"',
       ]),
     )
-    expect(got.roles).toEqual({ year: [0], month: [1], day: [2], text: [7, 11], out: [8], in: [9], balance: [10] })
+    expect(got.roles).toEqual({
+      year: [0],
+      month: [1],
+      day: [2],
+      text: [7, 11],
+      out: [8],
+      in: [9],
+      balance: [10],
+    })
     expect(got.signed).toEqual([-2980, 55000])
-    expect(got.result!.rows[1]).toMatchObject({ txnDate: '2026-05-11', description: '振込 ミナトショウカイ 4月分' })
+    expect(got.result!.rows[1]).toMatchObject({
+      txnDate: '2026-05-11',
+      description: '振込 ミナトショウカイ 4月分',
+    })
   })
 
   it('1つの列に入金と出金が入る銀行', () => {
-    const got = read(sjis(['取引日,入出金(円),残高(円),入出金先内容', '20260501,-3300,96700,ドメイン更新', '20260502,110000,206700,アオバ商事']))
+    const got = read(
+      sjis([
+        '取引日,入出金(円),残高(円),入出金先内容',
+        '20260501,-3300,96700,ドメイン更新',
+        '20260502,110000,206700,アオバ商事',
+      ]),
+    )
     expect(got.roles).toEqual({ date: [0], signed: [1], balance: [2], text: [3] })
     expect(got.signed).toEqual([-3300, 110000])
   })
@@ -65,11 +96,20 @@ describe('CSV の読み方の推測', () => {
     expect(got.roles).toMatchObject({ date: [6], direction: [7], amount: [9] })
     expect(got.outValues).toEqual(['2'])
     expect(got.signed).toEqual([-1100, 330000])
-    expect(got.result!.rows[1]).toMatchObject({ txnDate: '2026-05-11', description: 'ミナトシヨウカイ フリコミ' })
+    expect(got.result!.rows[1]).toMatchObject({
+      txnDate: '2026-05-11',
+      description: 'ミナトシヨウカイ フリコミ',
+    })
   })
 
   it('新しい順に並んだ、日付にピリオドを使う銀行', () => {
-    const got = read(sjis(['お取引日,お引出金額,お預入金額,お取引内容,残高', '2026.05.20,1100,,水道局,98900', '2026.05.01,,100000,給付金,100000']))
+    const got = read(
+      sjis([
+        'お取引日,お引出金額,お預入金額,お取引内容,残高',
+        '2026.05.20,1100,,水道局,98900',
+        '2026.05.01,,100000,給付金,100000',
+      ]),
+    )
     expect(got.roles).toEqual({ date: [0], out: [1], in: [2], text: [3], balance: [4] })
     expect(got.result!.balanceLinked).toBe(true)
   })
@@ -104,7 +144,14 @@ describe('CSV の読み方の推測', () => {
   })
 
   it('払戻額の列があるカード', () => {
-    const got = read(sjis(['利用年月日,利用箇所,ご利用額,払戻額,ご請求額（うち手数料・利息）', '2026/05/01,ＪＲ東日本,14000,,14000', '2026/05/02,ＪＲ東日本　払戻,,13000,-13000', '2026/05/03,駅ビル,800,,800']))
+    const got = read(
+      sjis([
+        '利用年月日,利用箇所,ご利用額,払戻額,ご請求額（うち手数料・利息）',
+        '2026/05/01,ＪＲ東日本,14000,,14000',
+        '2026/05/02,ＪＲ東日本　払戻,,13000,-13000',
+        '2026/05/03,駅ビル,800,,800',
+      ]),
+    )
     expect(got.roles).toMatchObject({ date: [0], text: [1], out: [2], in: [3] })
     expect(got.kind).toBe('card')
     expect(got.signed).toEqual([-14000, 13000, -800])
@@ -145,13 +192,25 @@ describe('CSV の読み方の推測', () => {
   })
 
   it('見出しの無い銀行は、残高のつながりで入金と出金を見分ける', () => {
-    const got = read(sjis(['2026/05/01,振込,330000,,1330000', '2026/05/02,ATM,,20000,1310000', '2026/05/03,水道局,,4400,1305600']))
+    const got = read(
+      sjis([
+        '2026/05/01,振込,330000,,1330000',
+        '2026/05/02,ATM,,20000,1310000',
+        '2026/05/03,水道局,,4400,1305600',
+      ]),
+    )
     expect(got.roles).toEqual({ date: [0], text: [1], in: [2], out: [3], balance: [4] })
     expect(got.result!.balanceLinked).toBe(true)
   })
 
   it('知らない言葉の見出しでも、見出しとして覚える', () => {
-    const got = read(utf8(['Datum,Omschrijving,Bedrag', '2026-05-01,Hosting,-1200', '2026-05-03,Factuur 12,55000']))
+    const got = read(
+      utf8([
+        'Datum,Omschrijving,Bedrag',
+        '2026-05-01,Hosting,-1200',
+        '2026-05-03,Factuur 12,55000',
+      ]),
+    )
     expect(got.header).toEqual(['Datum', 'Omschrijving', 'Bedrag'])
     expect(got.roles).toEqual({ date: [0], text: [1], signed: [2] })
   })
@@ -159,7 +218,10 @@ describe('CSV の読み方の推測', () => {
   it('取引が見分けられないファイルでは、役割を決めずにもとの行を返す', () => {
     const { layout, sample, result } = readCsv(utf8(['品名,単価', 'ノート,200']), null)
     expect(layout.roles).toEqual([null, null])
-    expect(sample).toEqual([['品名', '単価'], ['ノート', '200']])
+    expect(sample).toEqual([
+      ['品名', '単価'],
+      ['ノート', '200'],
+    ])
     expect(result).toBeNull()
   })
 
@@ -169,17 +231,28 @@ describe('CSV の読み方の推測', () => {
 })
 
 describe('役割を選び直したとき', () => {
-  const file = utf8(['日付,内容,金額,種別', '2026/05/01,文具,1000,支出', '2026/05/02,売上,5000,収入'])
+  const file = utf8([
+    '日付,内容,金額,種別',
+    '2026/05/01,文具,1000,支出',
+    '2026/05/02,売上,5000,収入',
+  ])
 
   it('区分の列を選ぶと、出てくる値を返し、出金を表す値は推測する', () => {
     const { layout } = readCsv(file, null)
-    const { directions, result } = readCsv(file, { ...layout, roles: ['date', 'text', 'amount', 'direction'], outValues: [] })
+    const { directions, result } = readCsv(file, {
+      ...layout,
+      roles: ['date', 'text', 'amount', 'direction'],
+      outValues: [],
+    })
     expect(directions).toEqual(['収入', '支出'].sort())
     expect(result!.rows.map((r) => r.direction)).toEqual(['out', 'in'])
   })
 
   it('金額の列を外すと、結果は出ない', () => {
     const { layout } = readCsv(file, null)
-    expect(readCsv(file, { ...layout, roles: ['date', 'text', null, null] })).toMatchObject({ lacking: ['金額'], result: null })
+    expect(readCsv(file, { ...layout, roles: ['date', 'text', null, null] })).toMatchObject({
+      lacking: ['金額'],
+      result: null,
+    })
   })
 })

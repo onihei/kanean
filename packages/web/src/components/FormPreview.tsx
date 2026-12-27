@@ -32,7 +32,15 @@ async function loadPaper(path: string, filename: string): Promise<Uint8Array | U
   }
 }
 
-export function FormPreview({ paper, pages, blanks = [] }: { paper: PaperKey; /** ページの名前（移動の見出しになる）。 */ pages: readonly string[]; /** 空けてある欄の名前。 */ blanks?: readonly string[] }) {
+export function FormPreview({
+  paper,
+  pages,
+  blanks = [],
+}: {
+  paper: PaperKey
+  /** ページの名前（移動の見出しになる）。 */ pages: readonly string[]
+  /** 空けてある欄の名前。 */ blanks?: readonly string[]
+}) {
   const { year } = useWorkspace()
   const { path, name } = PAPERS[paper]
   const filename = paperFilename(paper, year.year)
@@ -51,43 +59,80 @@ export function FormPreview({ paper, pages, blanks = [] }: { paper: PaperKey; /*
       window.scrollBy(0, at.top + y * at.height - window.innerHeight / 2)
     } else {
       const frame = box.getBoundingClientRect()
-      box.scrollTo(box.scrollLeft + at.left - frame.left + x * at.width - box.clientWidth / 2, box.scrollTop + at.top - frame.top + y * at.height - box.clientHeight / 2)
+      box.scrollTo(
+        box.scrollLeft + at.left - frame.left + x * at.width - box.clientWidth / 2,
+        box.scrollTop + at.top - frame.top + y * at.height - box.clientHeight / 2,
+      )
       window.scrollBy(0, frame.top - BAR_HEIGHT)
     }
   }
   /** いま見えている紙面。 */
-  const visibleSheet = (): Element | undefined => [...(holder.current?.children ?? [])].find((s) => s.getBoundingClientRect().bottom > BAR_HEIGHT + 80)
+  const visibleSheet = (): Element | undefined =>
+    [...(holder.current?.children ?? [])].find(
+      (s) => s.getBoundingClientRect().bottom > BAR_HEIGHT + 80,
+    )
 
-  if (paperQuery.data && !bytes) return <Callout kind="info">{(paperQuery.data as Unavailable).reason}</Callout>
+  if (paperQuery.data && !bytes)
+    return <Callout kind="info">{(paperQuery.data as Unavailable).reason}</Callout>
   const error = paperQuery.error || failed
   return (
     <section className="form-preview" aria-label={name}>
       <div className="form-bar">
         {pages.slice(0, count).map((name, i) => (
-          <button key={name} type="button" className="btn btn-sm btn-ghost" onClick={() => void holder.current?.children[i]?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
+          <button
+            key={name}
+            type="button"
+            className="btn btn-sm btn-ghost"
+            onClick={() =>
+              void holder.current?.children[i]?.scrollIntoView({
+                behavior: 'smooth',
+                block: 'start',
+              })
+            }
+          >
             {name}
           </button>
         ))}
         <span className="spacer" />
-        <button type="button" className="btn btn-sm" aria-pressed={large} onClick={() => zoom(visibleSheet())}>
+        <button
+          type="button"
+          className="btn btn-sm"
+          aria-pressed={large}
+          onClick={() => zoom(visibleSheet())}
+        >
           <Icon name="search" />
           {large ? '幅に合わせる' : '拡大する'}
         </button>
-        <button type="button" className="btn btn-sm" data-once disabled={count === 0} onClick={() => void saveFile(path, filename)}>
+        <button
+          type="button"
+          className="btn btn-sm"
+          data-once
+          disabled={count === 0}
+          onClick={() => void saveFile(path, filename)}
+        >
           <Icon name="download" />
           PDF を保存
         </button>
         <PrintFileLink path={path} className="btn-sm" />
       </div>
       {error && (
-        <Callout kind="error" actions={<button className="btn btn-sm" onClick={paperQuery.reload}>読み直す</button>}>
+        <Callout
+          kind="error"
+          actions={
+            <button className="btn btn-sm" onClick={paperQuery.reload}>
+              読み直す
+            </button>
+          }
+        >
           {error}
         </Callout>
       )}
       {count === 0 && !error && <Loading />}
       {count > 0 && blanks.length > 0 && (
         <p className="note">
-          帳簿に無いので空けてある欄: {blanks.join('、')}。紙で出すときは手で書きます。作成コーナーでは、<a href={formatHash({ tab: 'filing' })}>確定申告</a>の画面が順に聞きます。
+          帳簿に無いので空けてある欄: {blanks.join('、')}
+          。紙で出すときは手で書きます。作成コーナーでは、
+          <a href={formatHash({ tab: 'filing' })}>確定申告</a>の画面が順に聞きます。
         </p>
       )}
       <div

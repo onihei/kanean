@@ -1,19 +1,43 @@
 import { describe, expect, it } from 'vitest'
 import type { MonthlyTrend, ProfitAndLoss, TrialBalance } from '../../api.js'
-import { changeLines, plLines, sheetParts, trendBsLines, trendPlLines, trialLines, type StatementLine } from '../statement.js'
+import {
+  changeLines,
+  plLines,
+  sheetParts,
+  trendBsLines,
+  trendPlLines,
+  trialLines,
+  type StatementLine,
+} from '../statement.js'
 
-const find = (lines: readonly StatementLine[], label: string, kind?: StatementLine['kind']) => lines.find((l) => l.label === label && (!kind || l.kind === kind))
-const section = (...rows: [string, number][]) => ({ rows: rows.map(([accountName, amount], i) => ({ accountId: i + 1, accountName, amount })), total: rows.reduce((s, [, n]) => s + n, 0) })
+const find = (lines: readonly StatementLine[], label: string, kind?: StatementLine['kind']) =>
+  lines.find((l) => l.label === label && (!kind || l.kind === kind))
+const section = (...rows: [string, number][]) => ({
+  rows: rows.map(([accountName, amount], i) => ({ accountId: i + 1, accountName, amount })),
+  total: rows.reduce((s, [, n]) => s + n, 0),
+})
 
 describe('損益計算書の行', () => {
   const pl = (over: object = {}) =>
-    ({ sales: section(['売上高', 1000]), costOfSales: section(), expenses: section(['通信費', 200], ['会議費', 100]), otherIncome: section(), grossProfit: 1000, netIncome: 700, ...over }) as unknown as ProfitAndLoss
+    ({
+      sales: section(['売上高', 1000]),
+      costOfSales: section(),
+      expenses: section(['通信費', 200], ['会議費', 100]),
+      otherIncome: section(),
+      grossProfit: 1000,
+      netIncome: 700,
+      ...over,
+    }) as unknown as ProfitAndLoss
 
   it('使っていない売上原価と繰戻額等は出さない', () => {
     const labels = plLines(pl()).map((l) => l.label)
     expect(labels).not.toContain('売上総利益')
     expect(labels).not.toContain('繰戻額等')
-    expect(plLines(pl({ costOfSales: section(['仕入金額', 300]), grossProfit: 700 })).map((l) => l.label)).toContain('売上総利益')
+    expect(
+      plLines(pl({ costOfSales: section(['仕入金額', 300]), grossProfit: 700 })).map(
+        (l) => l.label,
+      ),
+    ).toContain('売上総利益')
   })
 
   it('売上に対する割合を添える。売上が無ければ空欄', () => {
@@ -23,7 +47,14 @@ describe('損益計算書の行', () => {
 })
 
 describe('残高試算表の行', () => {
-  const row = (section: string, accountName: string, balance: number, debit: number, credit: number, contra = false) => ({ accountId: 1, accountName, section, contra, opening: 0, debit, credit, balance })
+  const row = (
+    section: string,
+    accountName: string,
+    balance: number,
+    debit: number,
+    credit: number,
+    contra = false,
+  ) => ({ accountId: 1, accountName, section, contra, opening: 0, debit, credit, balance })
   const tb = {
     rows: [
       row('流動資産', '普通預金', 900, 1100, 200),
@@ -43,7 +74,11 @@ describe('残高試算表の行', () => {
     expect(find(lines, '売上 計')?.values?.[3]).toBe(900)
     expect(find(lines, '資産 合計')?.values?.[3]).toBe(1000)
     expect(find(lines, '負債・資本 合計')?.values?.[3]).toBe(1000)
-    expect(lines.at(-1)).toEqual({ kind: 'total', label: '借方・貸方 合計', values: [null, 1500, 1500, null, null] })
+    expect(lines.at(-1)).toEqual({
+      kind: 'total',
+      label: '借方・貸方 合計',
+      values: [null, 1500, 1500, null, null],
+    })
   })
 
   it('区分と同じ名前の科目だけなら1行で済ませる', () => {
@@ -53,7 +88,21 @@ describe('残高試算表の行', () => {
 
 describe('推移表の行', () => {
   const months = ['2026-01', '2026-02', '2026-03']
-  const row = (section: string, reportType: 'BS' | 'PL', accountName: string, opening: number, monthly: number[]) => ({ accountId: 1, accountName, section, reportType, opening, monthly, total: monthly.reduce((a, b) => a + b, 0) })
+  const row = (
+    section: string,
+    reportType: 'BS' | 'PL',
+    accountName: string,
+    opening: number,
+    monthly: number[],
+  ) => ({
+    accountId: 1,
+    accountName,
+    section,
+    reportType,
+    opening,
+    monthly,
+    total: monthly.reduce((a, b) => a + b, 0),
+  })
   const trend = {
     months,
     lastMonth: '2026-02',
@@ -89,7 +138,11 @@ describe('推移表の行', () => {
 
 describe('紙でのページの分け方', () => {
   const lines = (...sizes: number[]): StatementLine[] =>
-    sizes.flatMap((n, i) => [{ kind: 'section' as const, label: `区分${i}` }, ...Array.from({ length: n }, (_, k) => ({ kind: 'account' as const, label: `科目${k}` })), { kind: 'subtotal' as const, label: '計' }])
+    sizes.flatMap((n, i) => [
+      { kind: 'section' as const, label: `区分${i}` },
+      ...Array.from({ length: n }, (_, k) => ({ kind: 'account' as const, label: `科目${k}` })),
+      { kind: 'subtotal' as const, label: '計' },
+    ])
 
   it('区分の途中では分けない。1枚に近い長さの区分は、分かれてもよい', () => {
     expect(sheetParts(lines(3, 20), 40)).toEqual([
@@ -106,6 +159,8 @@ describe('紙でのページの分け方', () => {
   })
 
   it('左右の高さをそろえる表は分けない', () => {
-    expect(sheetParts([...lines(3), { kind: 'filler', label: '' }], 4)).toEqual([{ from: 0, to: 6 }])
+    expect(sheetParts([...lines(3), { kind: 'filler', label: '' }], 4)).toEqual([
+      { from: 0, to: 6 },
+    ])
   })
 })

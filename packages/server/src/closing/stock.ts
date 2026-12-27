@@ -23,25 +23,39 @@ export function stockState(db: DataDb, fiscalYearId: number): StockState {
   const booked = bookedClosingEntries(db, fiscalYearId, 'stock')
   const closingId = requireAccountIdByName(db, CLOSING)
   const items = stockAccounts(db, fiscalYearId).map((a) => {
-    const line = booked.flatMap((e) => (e.lines.some((l) => l.accountId === closingId) ? e.lines : [])).find((l) => l.accountId === a.accountId)
+    const line = booked
+      .flatMap((e) => (e.lines.some((l) => l.accountId === closingId) ? e.lines : []))
+      .find((l) => l.accountId === a.accountId)
     return { ...a, closing: booked.length === 0 ? null : yen(line?.amount ?? 0) }
   })
   const balances = accountAggregates(db, fiscalYearId)
   return {
     items,
-    purchases: yen(balances.filter((r) => r.categoryName === PURCHASES).reduce((s, r) => s + (r.contra ? -r.balance : r.balance), 0)),
+    purchases: yen(
+      balances
+        .filter((r) => r.categoryName === PURCHASES)
+        .reduce((s, r) => s + (r.contra ? -r.balance : r.balance), 0),
+    ),
     ownUse: balances.find((r) => r.accountName === OWN_USE)?.balance ?? yen(0),
     manual: hasManualEntries(db, fiscalYearId),
   }
 }
 
 /** 期末に数えた額から、棚卸の仕訳を入れる（入っていれば入れ替える）。 */
-export function postStock(db: DataDb, fiscalYearId: number, counted: readonly { accountId: number; amount: number }[]): StockState {
+export function postStock(
+  db: DataDb,
+  fiscalYearId: number,
+  counted: readonly { accountId: number; amount: number }[],
+): StockState {
   const fiscalYear = requireFiscalYear(db, fiscalYearId)
-  if (hasManualEntries(db, fiscalYearId)) throw new Error('期首・期末の棚卸高が、仕訳入力ですでに入っています。二重にならないよう、先にその仕訳を消してください')
+  if (hasManualEntries(db, fiscalYearId))
+    throw new Error(
+      '期首・期末の棚卸高が、仕訳入力ですでに入っています。二重にならないよう、先にその仕訳を消してください',
+    )
   const accounts = stockAccounts(db, fiscalYearId)
   for (const { accountId, amount } of counted) {
-    if (!accounts.some((a) => a.accountId === accountId)) throw new Error('棚卸に使えない勘定科目です')
+    if (!accounts.some((a) => a.accountId === accountId))
+      throw new Error('棚卸に使えない勘定科目です')
     if (!isYen(amount) || amount < 0) throw new Error('期末の在庫は0円以上で入力してください')
   }
   const openingId = requireAccountIdByName(db, OPENING)
@@ -50,22 +64,56 @@ export function postStock(db: DataDb, fiscalYearId: number, counted: readonly { 
     const closing = counted.find((c) => c.accountId === accountId)?.amount ?? 0
     const move = (kind: string, debit: number, credit: number, amount: number): ClosingEntry[] =>
       amount > 0
-        ? [{ ref: `${accountId}/${kind}`, description: `棚卸 ${kind}の${name}`, lines: [{ side: 'debit', accountId: debit, amount }, { side: 'credit', accountId: credit, amount }] }]
+        ? [
+            {
+              ref: `${accountId}/${kind}`,
+              description: `棚卸 ${kind}の${name}`,
+              lines: [
+                { side: 'debit', accountId: debit, amount },
+                { side: 'credit', accountId: credit, amount },
+              ],
+            },
+          ]
         : []
-    return [...move('期首', openingId, accountId, opening), ...move('期末', accountId, closingId, closing)]
+    return [
+      ...move('期首', openingId, accountId, opening),
+      ...move('期末', accountId, closingId, closing),
+    ]
   })
   db.transaction((tx) => replaceClosingEntries(tx, fiscalYear, 'stock', entries))
   return stockState(db, fiscalYearId)
 }
 
-function stockAccounts(db: DataDb, fiscalYearId: number): { accountId: number; name: string; opening: ReturnType<typeof yen> }[] {
+function stockAccounts(
+  db: DataDb,
+  fiscalYearId: number,
+): { accountId: number; name: string; opening: ReturnType<typeof yen> }[] {
   const ids = STOCK_ACCOUNTS.map((name) => ({ accountId: requireAccountIdByName(db, name), name }))
   const rows = db
-    .select({ accountId: openingBalances.accountId, side: openingBalances.side, amount: openingBalances.amount })
+    .select({
+      accountId: openingBalances.accountId,
+      side: openingBalances.side,
+      amount: openingBalances.amount,
+    })
     .from(openingBalances)
-    .where(and(eq(openingBalances.fiscalYearId, fiscalYearId), inArray(openingBalances.accountId, ids.map((a) => a.accountId))))
+    .where(
+      and(
+        eq(openingBalances.fiscalYearId, fiscalYearId),
+        inArray(
+          openingBalances.accountId,
+          ids.map((a) => a.accountId),
+        ),
+      ),
+    )
     .all()
-  return ids.map((a) => ({ ...a, opening: yen(rows.filter((r) => r.accountId === a.accountId).reduce((s, r) => s + (r.side === 'debit' ? r.amount : -r.amount), 0)) }))
+  return ids.map((a) => ({
+    ...a,
+    opening: yen(
+      rows
+        .filter((r) => r.accountId === a.accountId)
+        .reduce((s, r) => s + (r.side === 'debit' ? r.amount : -r.amount), 0),
+    ),
+  }))
 }
 
 /** 期首・期末の棚卸高に、この画面以外から入れた仕訳があるか。 */
@@ -79,7 +127,10 @@ function hasManualEntries(db: DataDb, fiscalYearId: number): boolean {
         and(
           eq(journalEntries.fiscalYearId, fiscalYearId),
           notInArray(journalEntries.source, ['stock']),
-          inArray(journalLines.accountId, [requireAccountIdByName(db, OPENING), requireAccountIdByName(db, CLOSING)]),
+          inArray(journalLines.accountId, [
+            requireAccountIdByName(db, OPENING),
+            requireAccountIdByName(db, CLOSING),
+          ]),
         ),
       )
       .limit(1)

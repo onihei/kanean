@@ -27,7 +27,12 @@ function setup(): { db: DataDb; fyId: number } {
   seedDataPlane(db)
   const fy = db
     .insert(fiscalYears)
-    .values({ startDate: '2026-01-01', endDate: '2026-12-31', status: 'open', createdAt: '2026-01-01T00:00:00Z' })
+    .values({
+      startDate: '2026-01-01',
+      endDate: '2026-12-31',
+      status: 'open',
+      createdAt: '2026-01-01T00:00:00Z',
+    })
     .returning()
     .all()[0]
   return { db, fyId: fy.id }
@@ -37,11 +42,23 @@ function setup(): { db: DataDb; fyId: number } {
 function addSale(db: DataDb, fyId: number, amount: number) {
   const e = db
     .insert(journalEntries)
-    .values({ fiscalYearId: fyId, entryDate: '2026-06-01', description: '売上', source: 'manual', status: 'confirmed', createdAt: 'x', updatedAt: 'x' })
+    .values({
+      fiscalYearId: fyId,
+      entryDate: '2026-06-01',
+      description: '売上',
+      source: 'manual',
+      status: 'confirmed',
+      createdAt: 'x',
+      updatedAt: 'x',
+    })
     .returning()
     .all()[0]
-  db.insert(journalLines).values({ entryId: e.id, lineNo: 1, side: 'debit', accountId: accId(db, '普通預金'), amount }).run()
-  db.insert(journalLines).values({ entryId: e.id, lineNo: 2, side: 'credit', accountId: accId(db, '売上高'), amount }).run()
+  db.insert(journalLines)
+    .values({ entryId: e.id, lineNo: 1, side: 'debit', accountId: accId(db, '普通預金'), amount })
+    .run()
+  db.insert(journalLines)
+    .values({ entryId: e.id, lineNo: 2, side: 'credit', accountId: accId(db, '売上高'), amount })
+    .run()
 }
 
 describe('青色申告特別控除㊹・所得金額㊺ 組成', () => {

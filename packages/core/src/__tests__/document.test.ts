@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { documentTotals, type DocumentAmountLine } from '../document.js'
 
-const line = (amount: number, taxRate: DocumentAmountLine['taxRate'] = 10, withholding = false): DocumentAmountLine => ({ amount, taxRate, withholding })
+const line = (
+  amount: number,
+  taxRate: DocumentAmountLine['taxRate'] = 10,
+  withholding = false,
+): DocumentAmountLine => ({ amount, taxRate, withholding })
 
 describe('documentTotals', () => {
   it('消費税は、税率ごとに合計してから1回だけ端数を切り捨てる', () => {
@@ -50,6 +54,13 @@ describe('documentTotals', () => {
   })
 
   it('まだ何も入れていない書類は 0円', () => {
-    expect(documentTotals([line(0)])).toEqual({ subtotal: 0, rates: [], taxTotal: 0, total: 0, withholdingTotal: 0, receivable: 0 })
+    expect(documentTotals([line(0)])).toEqual({
+      subtotal: 0,
+      rates: [],
+      taxTotal: 0,
+      total: 0,
+      withholdingTotal: 0,
+      receivable: 0,
+    })
   })
 })

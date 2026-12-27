@@ -33,7 +33,8 @@ export interface ResolvedLineTax {
   taxAmount: number | null
 }
 
-const asRounding = (v: string | undefined): Rounding => (v === 'ceil' || v === 'round' ? v : 'floor')
+const asRounding = (v: string | undefined): Rounding =>
+  v === 'ceil' || v === 'round' ? v : 'floor'
 
 export type LineTaxResolver = (input: LineTaxInput) => ResolvedLineTax
 
@@ -50,8 +51,20 @@ function remember<K, V>(read: (key: K) => V): (key: K) => V {
 export function lineTaxResolver(db: DataDb | DataTx): LineTaxResolver {
   const categories = remember(() => db.select().from(taxCategories).all())
   const settings = remember(() => db.select().from(businessSettings).get())
-  const accountOf = remember((id: number) => db.select({ name: accounts.name, categoryId: accounts.defaultTaxCategoryId }).from(accounts).where(eq(accounts.id, id)).get())
-  const subOf = remember((id: number) => db.select({ accountId: subAccounts.accountId, categoryId: subAccounts.defaultTaxCategoryId }).from(subAccounts).where(eq(subAccounts.id, id)).get())
+  const accountOf = remember((id: number) =>
+    db
+      .select({ name: accounts.name, categoryId: accounts.defaultTaxCategoryId })
+      .from(accounts)
+      .where(eq(accounts.id, id))
+      .get(),
+  )
+  const subOf = remember((id: number) =>
+    db
+      .select({ accountId: subAccounts.accountId, categoryId: subAccounts.defaultTaxCategoryId })
+      .from(subAccounts)
+      .where(eq(subAccounts.id, id))
+      .get(),
+  )
   const all = () => categories(undefined)
 
   /** 人が選んでいないときの税区分。 */
@@ -59,21 +72,33 @@ export function lineTaxResolver(db: DataDb | DataTx): LineTaxResolver {
     const account = accountOf(accountId)
     // 補助科目の既定は、その補助がこの科目のものであるときだけ使う（別の科目の補助の混入を防ぐ）。
     const sub = subAccountId == null ? undefined : subOf(subAccountId)
-    const id = suggestedTaxCategoryId ?? (sub?.accountId === accountId ? sub.categoryId : null) ?? account?.categoryId
+    const id =
+      suggestedTaxCategoryId ??
+      (sub?.accountId === accountId ? sub.categoryId : null) ??
+      account?.categoryId
     const category = all().find((t) => t.id === id)
     return category && categoryOnDate(all(), category, date, account?.name ?? '')
   }
 
   return (input) => {
-    const category = input.taxCategoryId == null ? implied(input) : all().find((t) => t.id === input.taxCategoryId)
+    const category =
+      input.taxCategoryId == null ? implied(input) : all().find((t) => t.id === input.taxCategoryId)
     if (!category) return { taxCategoryId: null, taxAmount: null }
-    if (category.rate === 1 && input.date < FOOD_RATE_CUT.from) throw new Error(`「${category.label}」は、2027年4月1日からの取引に使います`)
-    if (category.taxability !== 'taxable' || !category.rate) return { taxCategoryId: category.id, taxAmount: null }
+    if (category.rate === 1 && input.date < FOOD_RATE_CUT.from)
+      throw new Error(`「${category.label}」は、2027年4月1日からの取引に使います`)
+    if (category.taxability !== 'taxable' || !category.rate)
+      return { taxCategoryId: category.id, taxAmount: null }
     const bs = settings(undefined)
-    const rounding = asRounding(category.direction === 'sale' ? bs?.roundingSales : bs?.roundingPurchase)
-    return { taxCategoryId: category.id, taxAmount: inclusiveTax(yen(input.amount), category.rate, rounding) }
+    const rounding = asRounding(
+      category.direction === 'sale' ? bs?.roundingSales : bs?.roundingPurchase,
+    )
+    return {
+      taxCategoryId: category.id,
+      taxAmount: inclusiveTax(yen(input.amount), category.rate, rounding),
+    }
   }
 }
 
 /** 明細1行の税区分と税額を決める。 */
-export const resolveLineTax = (db: DataDb | DataTx, input: LineTaxInput): ResolvedLineTax => lineTaxResolver(db)(input)
+export const resolveLineTax = (db: DataDb | DataTx, input: LineTaxInput): ResolvedLineTax =>
+  lineTaxResolver(db)(input)

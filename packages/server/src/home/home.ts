@@ -1,4 +1,11 @@
-import type { HomeAccount, HomeFiling, HomeReceivable, HomeResult, HomeSummary, HomeTodo } from '@kanean/shared'
+import type {
+  HomeAccount,
+  HomeFiling,
+  HomeReceivable,
+  HomeResult,
+  HomeSummary,
+  HomeTodo,
+} from '@kanean/shared'
 import { and, asc, eq, inArray, max, sql } from 'drizzle-orm'
 import { taxYearOf } from '@kanean/core'
 import { compareCell, yen } from '@kanean/shared'
@@ -6,9 +13,26 @@ import type { DataDb } from '../db/router.js'
 import { isFiledElsewhere } from '../closing/checks.js'
 import { CLOSING_SOURCES } from '../closing/entries.js'
 import { oddBalances } from '../closing/oddBalances.js'
-import { accountBalanceCheck, countUnbookedRows, openingState, SUSPENSE } from '../closing/status.js'
-import { fiscalYears, importBatches, journalEntries, journalLines, openingBalances, subAccounts } from '../db/data/schema.js'
-import { localToday, openFiscalYears, requireFiscalYear, type FiscalYearRow } from '../db/lookups.js'
+import {
+  accountBalanceCheck,
+  countUnbookedRows,
+  openingState,
+  SUSPENSE,
+} from '../closing/status.js'
+import {
+  fiscalYears,
+  importBatches,
+  journalEntries,
+  journalLines,
+  openingBalances,
+  subAccounts,
+} from '../db/data/schema.js'
+import {
+  localToday,
+  openFiscalYears,
+  requireFiscalYear,
+  type FiscalYearRow,
+} from '../db/lookups.js'
 import { listOpenInvoices } from '../documents/receivables.js'
 import { filingState } from '../filing/deadlines.js'
 import { countEntries } from '../journal/confirm.js'
@@ -32,7 +56,11 @@ export function buildHome(db: DataDb, fiscalYearId: number, now = new Date()): H
   return {
     today,
     todo: {
-      drafts: countEntries(db, open.map((y) => y.id), 'draft'),
+      drafts: countEntries(
+        db,
+        open.map((y) => y.id),
+        'draft',
+      ),
       ...bookIssues(db, open),
       staleImports: staleImports(db, services, now),
       filings: dueFilings(db, open, today),
@@ -41,14 +69,30 @@ export function buildHome(db: DataDb, fiscalYearId: number, now = new Date()): H
     },
     setup: {
       business: getBusinessSettings(db).configured,
-      opening: openingState(db, db.select().from(fiscalYears).orderBy(asc(fiscalYears.startDate)).limit(1).get()!) !== 'missing',
+      opening:
+        openingState(
+          db,
+          db.select().from(fiscalYears).orderBy(asc(fiscalYears.startDate)).limit(1).get()!,
+        ) !== 'missing',
       service: services.length > 0,
-      entries: db.select({ id: journalEntries.id }).from(journalEntries).limit(STARTED).all().length === STARTED,
+      entries:
+        db.select({ id: journalEntries.id }).from(journalEntries).limit(STARTED).all().length ===
+        STARTED,
     },
     result: resultOf(db, requireFiscalYear(db, fiscalYearId), today),
-    accounts: accountBalances(db, fiscalYearId, services.filter((s) => s.kind === 'card').map((s) => s.subAccountId)),
+    accounts: accountBalances(
+      db,
+      fiscalYearId,
+      services.filter((s) => s.kind === 'card').map((s) => s.subAccountId),
+    ),
     receivables: listOpenInvoices(db)
-      .map((i): HomeReceivable => ({ documentId: i.id, docNo: i.docNo, counterpartyName: i.counterpartyName, dueDate: i.dueDate, amount: yen(i.receivable) }))
+      .map((i): HomeReceivable => ({
+        documentId: i.id,
+        docNo: i.docNo,
+        counterpartyName: i.counterpartyName,
+        dueDate: i.dueDate,
+        amount: yen(i.receivable),
+      }))
       .sort((a, b) => (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999')),
   }
 }
@@ -57,24 +101,47 @@ export function buildHome(db: DataDb, fiscalYearId: number, now = new Date()): H
  * 開いている年度（古い順）の、帳簿の気になるところ。資産と負債の残高は翌年度へ持ち越すので、
  * 前の年度から続いているものは、原因のある始めの年度にだけ出す（同じことを2行にしない）。
  */
-function bookIssues(db: DataDb, open: readonly FiscalYearRow[]): Pick<HomeTodo, 'unbookedRows' | 'unbalanced' | 'oddBalances' | 'suspense'> {
+function bookIssues(
+  db: DataDb,
+  open: readonly FiscalYearRow[],
+): Pick<HomeTodo, 'unbookedRows' | 'unbalanced' | 'oddBalances' | 'suspense'> {
   const meta = accountMetaById(db)
   const years = open.map((fy) => {
     const year = taxYearOf(fy.startDate)
-    const suspense = accountAggregates(db, fy.id).filter((r) => r.accountName === SUSPENSE && r.balance !== 0)
+    const suspense = accountAggregates(db, fy.id).filter(
+      (r) => r.accountName === SUSPENSE && r.balance !== 0,
+    )
     return {
-      unbookedRows: [{ year, count: countUnbookedRows(db, fy.startDate, fy.endDate) }].filter((r) => r.count > 0),
+      unbookedRows: [{ year, count: countUnbookedRows(db, fy.startDate, fy.endDate) }].filter(
+        (r) => r.count > 0,
+      ),
       unbalanced: accountBalanceCheck(db, fy).unbalanced.map((u) => ({ ...u, year })),
       oddBalances: oddBalances(db, fy.id).map((o) => ({ ...o, year })),
-      suspense: suspense.map((r) => ({ year, accountId: r.accountId, amount: yen(Math.abs(r.balance)) })),
+      suspense: suspense.map((r) => ({
+        year,
+        accountId: r.accountId,
+        amount: yen(Math.abs(r.balance)),
+      })),
     }
   })
   return {
     unbookedRows: years.flatMap((y) => y.unbookedRows),
-    unbalanced: firstOfEach(years.flatMap((y) => y.unbalanced), (u) => u.label),
+    unbalanced: firstOfEach(
+      years.flatMap((y) => y.unbalanced),
+      (u) => u.label,
+    ),
     // 損益の科目は年ごとに0から始まるので、年度が違えば別のこと。
-    oddBalances: firstOfEach(years.flatMap((y) => y.oddBalances), (o) => [o.accountId, o.subAccountId, meta.get(o.accountId)?.reportType === 'PL' && o.year].join('/')),
-    suspense: firstOfEach(years.flatMap((y) => y.suspense), (s) => String(s.accountId)),
+    oddBalances: firstOfEach(
+      years.flatMap((y) => y.oddBalances),
+      (o) =>
+        [o.accountId, o.subAccountId, meta.get(o.accountId)?.reportType === 'PL' && o.year].join(
+          '/',
+        ),
+    ),
+    suspense: firstOfEach(
+      years.flatMap((y) => y.suspense),
+      (s) => String(s.accountId),
+    ),
   }
 }
 
@@ -97,10 +164,24 @@ function resultOf(db: DataDb, year: FiscalYearRow, today: string): HomeResult {
   const booked = db
     .selectDistinct({ source: journalEntries.source })
     .from(journalEntries)
-    .where(and(eq(journalEntries.fiscalYearId, year.id), inArray(journalEntries.source, [...CLOSING_SOURCES])))
+    .where(
+      and(
+        eq(journalEntries.fiscalYearId, year.id),
+        inArray(journalEntries.source, [...CLOSING_SOURCES]),
+      ),
+    )
     .all()
     .map((e) => e.source)
-  const prior = priorId === null ? null : profitAndLoss(db, priorId, inProgress ? { ...samePeriodOf(db, { to: today }, year.id, priorId), including: booked } : undefined)
+  const prior =
+    priorId === null
+      ? null
+      : profitAndLoss(
+          db,
+          priorId,
+          inProgress
+            ? { ...samePeriodOf(db, { to: today }, year.id, priorId), including: booked }
+            : undefined,
+        )
   return {
     comparedWith: prior === null ? null : inProgress ? 'same_day' : 'year',
     sales: compareCell(current.sales.total, prior?.sales.total ?? 0),
@@ -111,7 +192,11 @@ function resultOf(db: DataDb, year: FiscalYearRow, today: string): HomeResult {
 }
 
 /** 前に取り込んだことのある銀行・カードで、間が空いているもの。 */
-function staleImports(db: DataDb, services: ReturnType<typeof listServices>, now: Date): HomeSummary['todo']['staleImports'] {
+function staleImports(
+  db: DataDb,
+  services: ReturnType<typeof listServices>,
+  now: Date,
+): HomeSummary['todo']['staleImports'] {
   const limit = localToday(new Date(now.getFullYear(), now.getMonth(), now.getDate() - STALE_DAYS))
   const last = new Map(
     db
@@ -124,58 +209,107 @@ function staleImports(db: DataDb, services: ReturnType<typeof listServices>, now
   return services.flatMap((s) => {
     const at = last.get(s.accountRef)
     const lastImportedOn = at && localToday(new Date(at))
-    return s.kind !== 'ec' && lastImportedOn && lastImportedOn < limit ? [{ subAccountId: s.subAccountId, name: s.name, lastImportedOn }] : []
+    return s.kind !== 'ec' && lastImportedOn && lastImportedOn < limit
+      ? [{ subAccountId: s.subAccountId, name: s.name, lastImportedOn }]
+      : []
   })
 }
 
 /** 決算と申告の時期に入った年度のうち、まだ出していない申告か、出した後に税額が変わった申告があるもの。 */
 function dueFilings(db: DataDb, open: readonly FiscalYearRow[], today: string): HomeFiling[] {
   // まだ1件も記帳していない年度は、申告の時期が来ても知らせない。
-  const recorded = (y: FiscalYearRow) => db.select({ id: journalEntries.id }).from(journalEntries).where(and(eq(journalEntries.fiscalYearId, y.id), eq(journalEntries.status, 'confirmed'))).limit(1).all().length > 0
+  const recorded = (y: FiscalYearRow) =>
+    db
+      .select({ id: journalEntries.id })
+      .from(journalEntries)
+      .where(and(eq(journalEntries.fiscalYearId, y.id), eq(journalEntries.status, 'confirmed')))
+      .limit(1)
+      .all().length > 0
   return open
     .filter((y) => today >= `${y.endDate.slice(0, 4)}-12-01` && recorded(y))
     .map((y) => filingState(db, y))
-    .filter(({ incomeTax, consumption }) => [incomeTax, consumption].some((t) => t && (!t.filed || t.difference)))
+    .filter(({ incomeTax, consumption }) =>
+      [incomeTax, consumption].some((t) => t && (!t.filed || t.difference)),
+    )
 }
 
 /** 今日がどの年度にも入らなければ、最後の年度の次の年。 */
 function nextYear(db: DataDb, today: string): number | null {
-  const last = db.select({ endDate: max(fiscalYears.endDate) }).from(fiscalYears).all()[0].endDate
+  const last = db
+    .select({ endDate: max(fiscalYears.endDate) })
+    .from(fiscalYears)
+    .all()[0].endDate
   return last !== null && today > last ? Number(last.slice(0, 4)) + 1 : null
 }
 
 /** 現金・預金とカードの、口座ごとの残高（確定した仕訳と期首残高）。 */
-function accountBalances(db: DataDb, fiscalYearId: number, cards: readonly number[]): HomeAccount[] {
+function accountBalances(
+  db: DataDb,
+  fiscalYearId: number,
+  cards: readonly number[],
+): HomeAccount[] {
   const meta = accountMetaById(db)
   const kindOf = (accountId: number, subAccountId: number | null): HomeAccount['kind'] | null =>
-    meta.get(accountId)?.categoryName === '現金及び預金' ? 'cash' : subAccountId !== null && cards.includes(subAccountId) ? 'card' : null
+    meta.get(accountId)?.categoryName === '現金及び預金'
+      ? 'cash'
+      : subAccountId !== null && cards.includes(subAccountId)
+        ? 'card'
+        : null
   const amounts = [
     ...db
-      .select({ accountId: openingBalances.accountId, subAccountId: openingBalances.subAccountId, side: openingBalances.side, amount: openingBalances.amount })
+      .select({
+        accountId: openingBalances.accountId,
+        subAccountId: openingBalances.subAccountId,
+        side: openingBalances.side,
+        amount: openingBalances.amount,
+      })
       .from(openingBalances)
       .where(eq(openingBalances.fiscalYearId, fiscalYearId))
       .all(),
     ...db
-      .select({ accountId: journalLines.accountId, subAccountId: journalLines.subAccountId, side: journalLines.side, amount: sql<number>`sum(${journalLines.amount})` })
+      .select({
+        accountId: journalLines.accountId,
+        subAccountId: journalLines.subAccountId,
+        side: journalLines.side,
+        amount: sql<number>`sum(${journalLines.amount})`,
+      })
       .from(journalLines)
       .innerJoin(journalEntries, eq(journalLines.entryId, journalEntries.id))
-      .where(and(eq(journalEntries.fiscalYearId, fiscalYearId), eq(journalEntries.status, 'confirmed')))
+      .where(
+        and(eq(journalEntries.fiscalYearId, fiscalYearId), eq(journalEntries.status, 'confirmed')),
+      )
       .groupBy(journalLines.accountId, journalLines.subAccountId, journalLines.side)
       .all(),
   ]
-  const subs = new Map(db.select().from(subAccounts).all().map((s) => [s.id, s]))
+  const subs = new Map(
+    db
+      .select()
+      .from(subAccounts)
+      .all()
+      .map((s) => [s.id, s]),
+  )
   const balances = new Map<string, HomeAccount>()
   for (const { accountId, subAccountId, side, amount } of amounts) {
     const kind = kindOf(accountId, subAccountId)
     if (!kind) continue
     const key = `${accountId}/${subAccountId ?? ''}`
-    const name = (subAccountId !== null && subs.get(subAccountId)?.name) || meta.get(accountId)!.accountName
+    const name =
+      (subAccountId !== null && subs.get(subAccountId)?.name) || meta.get(accountId)!.accountName
     const account = balances.get(key) ?? { accountId, subAccountId, name, kind, balance: yen(0) }
     const increases = (side === 'debit') === (kind === 'cash')
-    balances.set(key, { ...account, balance: yen(account.balance + (increases ? amount : -amount)) })
+    balances.set(key, {
+      ...account,
+      balance: yen(account.balance + (increases ? amount : -amount)),
+    })
   }
   // 科目の順、口座の順。口座を分けていない額は、その科目の後ろに置く。
-  const subOrder = (a: HomeAccount): number => (a.subAccountId === null ? Infinity : (subs.get(a.subAccountId)?.sortOrder ?? 0))
+  const subOrder = (a: HomeAccount): number =>
+    a.subAccountId === null ? Infinity : (subs.get(a.subAccountId)?.sortOrder ?? 0)
   const accountOrder = (a: HomeAccount): number => meta.get(a.accountId)!.sortOrder
-  return [...balances.values()].sort((a, b) => accountOrder(a) - accountOrder(b) || a.accountId - b.accountId || (subOrder(a) === subOrder(b) ? 0 : subOrder(a) - subOrder(b)))
+  return [...balances.values()].sort(
+    (a, b) =>
+      accountOrder(a) - accountOrder(b) ||
+      a.accountId - b.accountId ||
+      (subOrder(a) === subOrder(b) ? 0 : subOrder(a) - subOrder(b)),
+  )
 }

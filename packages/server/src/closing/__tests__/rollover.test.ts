@@ -5,14 +5,28 @@ import path from 'node:path'
 import { eq } from 'drizzle-orm'
 import { DbRouter, type DataDb } from '../../db/router.js'
 import { seedDataPlane } from '../../db/data/seed.js'
-import { fiscalYears, journalEntries, journalLines, accounts, openingBalances, subAccounts, importBatches, rawTransactions } from '../../db/data/schema.js'
+import {
+  fiscalYears,
+  journalEntries,
+  journalLines,
+  accounts,
+  openingBalances,
+  subAccounts,
+  importBatches,
+  rawTransactions,
+} from '../../db/data/schema.js'
 import { balanceSheet, subLedger } from '../../reports/reports.js'
 import { syncCarryForward } from '../carryForward.js'
 import { upsertOpeningBalance } from '../openingBalances.js'
 import { createAccount, listStatementItems } from '../../masters/accounts.js'
 import { buildBlueBalanceSheet } from '../../reports/blueBalanceSheet.js'
 import { previewCapitalTransfer } from '../capitalTransfer.js'
-import { executeRollover, openNextFiscalYear, reopenFiscalYear, rolloverPrecheck } from '../rollover.js'
+import {
+  executeRollover,
+  openNextFiscalYear,
+  reopenFiscalYear,
+  rolloverPrecheck,
+} from '../rollover.js'
 
 let tmp: string
 const USER = 'u_rollover'
@@ -32,7 +46,12 @@ function setup(): { db: DataDb; fyId: number } {
   seedDataPlane(db)
   const fy = db
     .insert(fiscalYears)
-    .values({ startDate: '2026-01-01', endDate: '2026-12-31', status: 'open', createdAt: '2026-01-01T00:00:00Z' })
+    .values({
+      startDate: '2026-01-01',
+      endDate: '2026-12-31',
+      status: 'open',
+      createdAt: '2026-01-01T00:00:00Z',
+    })
     .returning()
     .all()[0]
   return { db, fyId: fy.id }
@@ -46,18 +65,66 @@ function subAcc(db: DataDb, account: string, name: string): number {
     .all()[0].id
 }
 
-function opening(db: DataDb, fyId: number, account: string, side: 'debit' | 'credit', amount: number, subAccountId?: number) {
-  db.insert(openingBalances).values({ fiscalYearId: fyId, accountId: accId(db, account), subAccountId: subAccountId ?? null, side, amount }).run()
+function opening(
+  db: DataDb,
+  fyId: number,
+  account: string,
+  side: 'debit' | 'credit',
+  amount: number,
+  subAccountId?: number,
+) {
+  db.insert(openingBalances)
+    .values({
+      fiscalYearId: fyId,
+      accountId: accId(db, account),
+      subAccountId: subAccountId ?? null,
+      side,
+      amount,
+    })
+    .run()
 }
 
-function addEntry(db: DataDb, fyId: number, debit: string, credit: string, amount: number, subs?: { debit?: number; credit?: number }) {
+function addEntry(
+  db: DataDb,
+  fyId: number,
+  debit: string,
+  credit: string,
+  amount: number,
+  subs?: { debit?: number; credit?: number },
+) {
   const e = db
     .insert(journalEntries)
-    .values({ fiscalYearId: fyId, entryDate: '2026-06-01', description: 't', source: 'manual', status: 'confirmed', createdAt: 'x', updatedAt: 'x' })
+    .values({
+      fiscalYearId: fyId,
+      entryDate: '2026-06-01',
+      description: 't',
+      source: 'manual',
+      status: 'confirmed',
+      createdAt: 'x',
+      updatedAt: 'x',
+    })
     .returning()
     .all()[0]
-  db.insert(journalLines).values({ entryId: e.id, lineNo: 1, side: 'debit', accountId: accId(db, debit), subAccountId: subs?.debit ?? null, amount }).run()
-  db.insert(journalLines).values({ entryId: e.id, lineNo: 2, side: 'credit', accountId: accId(db, credit), subAccountId: subs?.credit ?? null, amount }).run()
+  db.insert(journalLines)
+    .values({
+      entryId: e.id,
+      lineNo: 1,
+      side: 'debit',
+      accountId: accId(db, debit),
+      subAccountId: subs?.debit ?? null,
+      amount,
+    })
+    .run()
+  db.insert(journalLines)
+    .values({
+      entryId: e.id,
+      lineNo: 2,
+      side: 'credit',
+      accountId: accId(db, credit),
+      subAccountId: subs?.credit ?? null,
+      amount,
+    })
+    .run()
 }
 
 /** 期首 普通預金100万/元入金100万、売上80万・事業主借30万・事業主貸50万 の balanced な当期。 */
@@ -100,7 +167,11 @@ describe('balanceSheet 事業主貸の貸借一致修正', () => {
     // 繰越: 機械装置・累計額が翌期へ往復し翌期首も balanced。
     const r = executeRollover(db, fyId)
     expect(r.nextMotoire).toBe(900_000)
-    const obs = db.select().from(openingBalances).where(eq(openingBalances.fiscalYearId, r.nextFiscalYearId)).all()
+    const obs = db
+      .select()
+      .from(openingBalances)
+      .where(eq(openingBalances.fiscalYearId, r.nextFiscalYearId))
+      .all()
     const byAcc = (name: string) => obs.find((o) => o.accountId === accId(db, name))
     expect(byAcc('機械装置')).toMatchObject({ side: 'debit', amount: 1_000_000 })
     expect(byAcc('減価償却累計額')).toMatchObject({ side: 'credit', amount: 100_000 })
@@ -115,14 +186,24 @@ describe('年度繰越（executeRollover）', () => {
 
     expect(r.nextMotoire).toBe(1_600_000) // 100万 + 80万 + 30万 − 50万
     // 当期 closed・翌期 open。
-    expect(db.select().from(fiscalYears).where(eq(fiscalYears.id, fyId)).all()[0].status).toBe('closed')
-    const nextFy = db.select().from(fiscalYears).where(eq(fiscalYears.id, r.nextFiscalYearId)).all()[0]
+    expect(db.select().from(fiscalYears).where(eq(fiscalYears.id, fyId)).all()[0].status).toBe(
+      'closed',
+    )
+    const nextFy = db
+      .select()
+      .from(fiscalYears)
+      .where(eq(fiscalYears.id, r.nextFiscalYearId))
+      .all()[0]
     expect(nextFy.status).toBe('open')
     expect(nextFy.startDate).toBe('2027-01-01')
     expect(nextFy.endDate).toBe('2027-12-31')
 
     // 翌期 opening_balances: 普通預金160万(借)・元入金160万(貸)。事業主貸/借は無い。
-    const obs = db.select().from(openingBalances).where(eq(openingBalances.fiscalYearId, nextFy.id)).all()
+    const obs = db
+      .select()
+      .from(openingBalances)
+      .where(eq(openingBalances.fiscalYearId, nextFy.id))
+      .all()
     const byAcc = (name: string) => obs.find((o) => o.accountId === accId(db, name))
     expect(byAcc('普通預金')).toMatchObject({ side: 'debit', amount: 1_600_000 })
     expect(byAcc('元入金')).toMatchObject({ side: 'credit', amount: 1_600_000 })
@@ -144,10 +225,18 @@ describe('年度繰越（executeRollover）', () => {
     addEntry(db, fyId, '生活費', '普通預金', 100_000)
     addEntry(db, fyId, '資産譲渡損', '普通預金', 20_000)
     addEntry(db, fyId, '普通預金', '家族から', 50_000)
-    expect(previewCapitalTransfer(db, fyId)).toMatchObject({ ownerDraw: 620_000, ownerLoan: 350_000, nextMotoire: 1_530_000 })
+    expect(previewCapitalTransfer(db, fyId)).toMatchObject({
+      ownerDraw: 620_000,
+      ownerLoan: 350_000,
+      nextMotoire: 1_530_000,
+    })
     // 決算書では、どれも事業主貸・事業主借の行に入る。
     const form = buildBlueBalanceSheet(db, fyId)
-    expect([form.balanced, form.assets.find((r) => r.row === 24)?.closing, form.liabilities.find((r) => r.row === 22)?.closing]).toEqual([true, 620_000, 350_000])
+    expect([
+      form.balanced,
+      form.assets.find((r) => r.row === 24)?.closing,
+      form.liabilities.find((r) => r.row === 22)?.closing,
+    ]).toEqual([true, 620_000, 350_000])
 
     const { nextFiscalYearId } = executeRollover(db, fyId)
     expect(balanceSheet(db, nextFiscalYearId).balanced).toBe(true)
@@ -182,9 +271,14 @@ describe('年度繰越 — 補助科目レベルの開始残高', () => {
     addEntry(db, fyId, '売掛金', '売上高', 30_000)
 
     const r = executeRollover(db, fyId)
-    const obs = db.select().from(openingBalances).where(eq(openingBalances.fiscalYearId, r.nextFiscalYearId)).all()
+    const obs = db
+      .select()
+      .from(openingBalances)
+      .where(eq(openingBalances.fiscalYearId, r.nextFiscalYearId))
+      .all()
     const uriId = accId(db, '売掛金')
-    const bySub = (sub: number | null) => obs.find((o) => o.accountId === uriId && o.subAccountId === sub)
+    const bySub = (sub: number | null) =>
+      obs.find((o) => o.accountId === uriId && o.subAccountId === sub)
     expect(bySub(subA)).toMatchObject({ side: 'debit', amount: 60_000 })
     expect(bySub(subB)).toMatchObject({ side: 'debit', amount: 200_000 })
     expect(bySub(null)).toMatchObject({ side: 'debit', amount: 30_000 })
@@ -211,9 +305,14 @@ describe('年度繰越 — 補助科目レベルの開始残高', () => {
     addEntry(db, fyId, '普通預金', '売掛金', 100_000, { credit: subB })
 
     const r = executeRollover(db, fyId)
-    const obs = db.select().from(openingBalances).where(eq(openingBalances.fiscalYearId, r.nextFiscalYearId)).all()
+    const obs = db
+      .select()
+      .from(openingBalances)
+      .where(eq(openingBalances.fiscalYearId, r.nextFiscalYearId))
+      .all()
     const uriId = accId(db, '売掛金')
-    const bySub = (sub: number | null) => obs.find((o) => o.accountId === uriId && o.subAccountId === sub)
+    const bySub = (sub: number | null) =>
+      obs.find((o) => o.accountId === uriId && o.subAccountId === sub)
     expect(bySub(subA)).toMatchObject({ side: 'debit', amount: 100_000 })
     expect(bySub(subB)).toMatchObject({ side: 'credit', amount: 100_000 })
     expect(subLedger(db, r.nextFiscalYearId, subB).openingBalance).toBe(-100_000)
@@ -222,9 +321,15 @@ describe('年度繰越 — 補助科目レベルの開始残高', () => {
 })
 
 describe('翌年度を先に始める（openNextFiscalYear）', () => {
-  const statusOf = (db: DataDb, id: number) => db.select().from(fiscalYears).where(eq(fiscalYears.id, id)).all()[0].status
+  const statusOf = (db: DataDb, id: number) =>
+    db.select().from(fiscalYears).where(eq(fiscalYears.id, id)).all()[0].status
   const openingOf = (db: DataDb, fyId: number, account: string) =>
-    db.select().from(openingBalances).where(eq(openingBalances.fiscalYearId, fyId)).all().find((o) => o.accountId === accId(db, account))
+    db
+      .select()
+      .from(openingBalances)
+      .where(eq(openingBalances.fiscalYearId, fyId))
+      .all()
+      .find((o) => o.accountId === accId(db, account))
 
   it('前年度を締めずに翌年度を作り、開始残高を前年度の残高から写す', () => {
     const { db, fyId } = balancedYear()
@@ -272,7 +377,12 @@ describe('翌年度を先に始める（openNextFiscalYear）', () => {
   it('前年度を締めるまで、翌年度の開始残高は手で変えられない', () => {
     const { db, fyId } = balancedYear()
     const next = openNextFiscalYear(db)
-    const input = { fiscalYearId: next.id, accountId: accId(db, '現金'), side: 'debit', amount: 1000 }
+    const input = {
+      fiscalYearId: next.id,
+      accountId: accId(db, '現金'),
+      side: 'debit',
+      amount: 1000,
+    }
     expect(() => upsertOpeningBalance(db, input)).toThrow('自動で作られます')
     executeRollover(db, fyId)
     expect(() => upsertOpeningBalance(db, input)).not.toThrow()
@@ -285,7 +395,13 @@ describe('締めの取消（reopenFiscalYear）', () => {
     const r = executeRollover(db, fyId)
     addEntry(db, r.nextFiscalYearId, '普通預金', '売上高', 10_000)
     reopenFiscalYear(db, fyId)
-    expect(db.select().from(fiscalYears).all().map((y) => y.status)).toEqual(['open', 'open'])
+    expect(
+      db
+        .select()
+        .from(fiscalYears)
+        .all()
+        .map((y) => y.status),
+    ).toEqual(['open', 'open'])
 
     addEntry(db, fyId, '普通預金', '売上高', 50_000)
     syncCarryForward(db)
@@ -302,14 +418,33 @@ describe('締めの取消（reopenFiscalYear）', () => {
 
 describe('繰越前の警告（rolloverPrecheck）', () => {
   /** 当期(2026)に取込明細を1件足す。日付を変えれば過年度・翌期も作れる。 */
-  function addRaw(db: DataDb, status: string, txnDate = '2026-06-01', hash = `h-${status}-${txnDate}`) {
+  function addRaw(
+    db: DataDb,
+    status: string,
+    txnDate = '2026-06-01',
+    hash = `h-${status}-${txnDate}`,
+  ) {
     const batchId = db
       .insert(importBatches)
-      .values({ sourceType: 'bank_ufj', accountRef: 'ufj-1', status: 'done', importedAt: '2026-06-01T00:00:00Z' })
+      .values({
+        sourceType: 'bank_ufj',
+        accountRef: 'ufj-1',
+        status: 'done',
+        importedAt: '2026-06-01T00:00:00Z',
+      })
       .returning()
       .all()[0].id
     db.insert(rawTransactions)
-      .values({ batchId, txnDate, amount: 1000, direction: 'out', description: 'x', dedupHash: hash, accountRef: 'ufj-1', status })
+      .values({
+        batchId,
+        txnDate,
+        amount: 1000,
+        direction: 'out',
+        description: 'x',
+        dedupHash: hash,
+        accountRef: 'ufj-1',
+        status,
+      })
       .run()
   }
 
@@ -328,6 +463,8 @@ describe('繰越前の警告（rolloverPrecheck）', () => {
     const { db, fyId } = balancedYear()
     addRaw(db, 'pending')
     expect(() => executeRollover(db, fyId)).not.toThrow()
-    expect(db.select().from(fiscalYears).where(eq(fiscalYears.id, fyId)).all()[0].status).toBe('closed')
+    expect(db.select().from(fiscalYears).where(eq(fiscalYears.id, fyId)).all()[0].status).toBe(
+      'closed',
+    )
   })
 })

@@ -13,7 +13,10 @@ export interface Autosaver<T> {
 }
 
 /** 保存は1つずつ順に送り、保存中に続けて直したら、最後の内容だけを次に送る。 */
-export function autosaver<T>(save: (value: T) => Promise<void>, report: (status: SaveStatus) => void): Autosaver<T> {
+export function autosaver<T>(
+  save: (value: T) => Promise<void>,
+  report: (status: SaveStatus) => void,
+): Autosaver<T> {
   let waiting: { value: T } | null = null
   let timer: ReturnType<typeof setTimeout> | undefined
   let running = Promise.resolve(true)
@@ -45,7 +48,9 @@ export function autosaver<T>(save: (value: T) => Promise<void>, report: (status:
 }
 
 /** 打つそばから保存する。画面を離れるときは、待っている分をすぐに送る。 */
-export function useAutosave<T>(save: (value: T) => Promise<void>): Autosaver<T> & { status: SaveStatus } {
+export function useAutosave<T>(
+  save: (value: T) => Promise<void>,
+): Autosaver<T> & { status: SaveStatus } {
   const [status, setStatus] = useState<SaveStatus>({ kind: 'idle' })
   const latest = useRef(save)
   latest.current = save

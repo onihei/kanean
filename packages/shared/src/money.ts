@@ -8,11 +8,13 @@ export type Yen = number & { readonly __brand: 'Yen' }
 export const YEN_MAX = 999_999_999_999
 
 /** 円の金額として受け取れる値か（{@link YEN_MAX} までの整数。マイナスも可）。 */
-export const isYen = (value: unknown): value is number => Number.isSafeInteger(value) && Math.abs(value as number) <= YEN_MAX
+export const isYen = (value: unknown): value is number =>
+  Number.isSafeInteger(value) && Math.abs(value as number) <= YEN_MAX
 
 /** 整数（円）から Yen を作る。非整数・非有限・安全整数域外（±2^53超）はエラー。符号を反転して生じる -0 は 0 にする。 */
 export function yen(value: number): Yen {
-  if (!Number.isSafeInteger(value)) throw new RangeError(`円の整数として扱えない金額です（${value}）`)
+  if (!Number.isSafeInteger(value))
+    throw new RangeError(`円の整数として扱えない金額です（${value}）`)
   return (value === 0 ? 0 : value) as Yen
 }
 
@@ -25,7 +27,12 @@ export type Rounding = 'floor' | 'ceil' | 'round'
  * パーセント按分で1円ズレが出ない。割り算より先に余りで丸めを判定するので商の float 誤差も影響しない。
  * 例: 家事分 = applyRate(経費, 100 − 事業%, 100, 'floor')。
  */
-export function applyRate(amount: Yen, num: number, den: number, rounding: Rounding = 'floor'): Yen {
+export function applyRate(
+  amount: Yen,
+  num: number,
+  den: number,
+  rounding: Rounding = 'floor',
+): Yen {
   if (!Number.isInteger(num) || !Number.isInteger(den) || den <= 0) {
     throw new RangeError(`applyRate は整数 num/den・den>0 を要求（got num=${num} den=${den}）`)
   }

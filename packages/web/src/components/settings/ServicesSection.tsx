@@ -25,7 +25,8 @@ export function ServicesSection() {
       title="口座・カード"
       lead={
         <>
-          明細を取り込む銀行の口座・カード・ネット通販です。取り込みは<a href={formatHash({ tab: 'services' })}>取込と確認</a>で行います。
+          明細を取り込む銀行の口座・カード・ネット通販です。取り込みは
+          <a href={formatHash({ tab: 'services' })}>取込と確認</a>で行います。
         </>
       }
       actions={
@@ -35,7 +36,17 @@ export function ServicesSection() {
         </button>
       }
     >
-      <Loaded query={query}>{(list) => <Services list={list} howOf={(s) => (!s.csv ? 'アプリ' : acquisition.targetOf(s.serviceKey) ? 'アプリ・CSV' : 'CSV')} onFix={setFixing} />}</Loaded>
+      <Loaded query={query}>
+        {(list) => (
+          <Services
+            list={list}
+            howOf={(s) =>
+              !s.csv ? 'アプリ' : acquisition.targetOf(s.serviceKey) ? 'アプリ・CSV' : 'CSV'
+            }
+            onFix={setFixing}
+          />
+        )}
+      </Loaded>
       {adding && (
         <AddServiceDialog
           onClose={() => setAdding(false)}
@@ -45,20 +56,33 @@ export function ServicesSection() {
           }}
         />
       )}
-      {importing && <ImportDialog {...importing} acquisition={acquisition} onClose={() => setImporting(null)} />}
+      {importing && (
+        <ImportDialog {...importing} acquisition={acquisition} onClose={() => setImporting(null)} />
+      )}
       {fixing && <FixCsvDialog service={fixing} onClose={() => setFixing(null)} />}
     </Section>
   )
 }
 
-function Services({ list, howOf, onFix }: { list: readonly LinkedService[]; howOf: (s: LinkedService) => string; onFix: (s: LinkedService) => void }) {
+function Services({
+  list,
+  howOf,
+  onFix,
+}: {
+  list: readonly LinkedService[]
+  howOf: (s: LinkedService) => string
+  onFix: (s: LinkedService) => void
+}) {
   const [all, setAll] = useKept('settings/services/all', false)
   const unused = list.filter((s) => !s.isActive).length
   const shown = list.filter((s) => all || s.isActive)
   if (list.length === 0) {
     return (
       <Empty icon="inbox" title="口座・カードはまだありません">
-        <p>追加すると、明細から仕訳を作れます。一覧に無い銀行やカードも、明細の CSV があれば追加できます。</p>
+        <p>
+          追加すると、明細から仕訳を作れます。一覧に無い銀行やカードも、明細の CSV
+          があれば追加できます。
+        </p>
       </Empty>
     )
   }
@@ -97,12 +121,18 @@ function Services({ list, howOf, onFix }: { list: readonly LinkedService[]; howO
             {shown.map((s) => (
               <tr key={s.subAccountId} className={s.isActive ? undefined : 'inactive'}>
                 <td>
-                  <SavedName value={s.name} label={`${s.name}の帳簿での呼び名`} onSave={(name) => api.updateSubAccount(s.subAccountId, { name })} />
+                  <SavedName
+                    value={s.name}
+                    label={`${s.name}の帳簿での呼び名`}
+                    onSave={(name) => api.updateSubAccount(s.subAccountId, { name })}
+                  />
                 </td>
                 <td title={s.label ?? undefined}>{s.label}</td>
                 <td>{s.accountName}</td>
                 <td>{howOf(s)}</td>
-                <td>{s.lastTxnDate ? slashDate(s.lastTxnDate) : <span className="muted">未取込</span>}</td>
+                <td>
+                  {s.lastTxnDate ? slashDate(s.lastTxnDate) : <span className="muted">未取込</span>}
+                </td>
                 <td className="row-actions">
                   <Menu
                     button={<Icon name="more" />}
@@ -110,9 +140,32 @@ function Services({ list, howOf, onFix }: { list: readonly LinkedService[]; howO
                     label={`${s.name}の操作`}
                     align="right"
                     items={[
-                      { label: '補助元帳を見る', icon: 'ledger', onSelect: () => navigate({ tab: 'ledger', ledgerAccountId: s.accountId, ledgerSubId: s.subAccountId }) },
-                      ...(s.serviceKey.startsWith('format:') ? [{ label: 'CSV の読み方を直す', icon: 'pen', onSelect: () => onFix(s) } as const] : []),
-                      { label: s.isActive ? 'この口座を使わない' : 'この口座を使う', onSelect: () => void setUsed(s.name, !s.isActive, (active) => api.setSubAccountActive(s.subAccountId, active)) },
+                      {
+                        label: '補助元帳を見る',
+                        icon: 'ledger',
+                        onSelect: () =>
+                          navigate({
+                            tab: 'ledger',
+                            ledgerAccountId: s.accountId,
+                            ledgerSubId: s.subAccountId,
+                          }),
+                      },
+                      ...(s.serviceKey.startsWith('format:')
+                        ? [
+                            {
+                              label: 'CSV の読み方を直す',
+                              icon: 'pen',
+                              onSelect: () => onFix(s),
+                            } as const,
+                          ]
+                        : []),
+                      {
+                        label: s.isActive ? 'この口座を使わない' : 'この口座を使う',
+                        onSelect: () =>
+                          void setUsed(s.name, !s.isActive, (active) =>
+                            api.setSubAccountActive(s.subAccountId, active),
+                          ),
+                      },
                     ]}
                   />
                 </td>

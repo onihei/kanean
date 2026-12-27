@@ -2,7 +2,13 @@ import type { ClosingEntriesState } from '@kanean/shared'
 import type { DataDb } from '../db/router.js'
 import { requireAccountIdByName, requireFiscalYear, taxYearOfFiscalYear } from '../db/lookups.js'
 import { buildConsumptionTaxReturn } from '../taxreturn/consumptionTax.js'
-import { bookedClosingEntries, closingEntriesState, debitTo, replaceClosingEntries, type ClosingEntry } from './entries.js'
+import {
+  bookedClosingEntries,
+  closingEntriesState,
+  debitTo,
+  replaceClosingEntries,
+  type ClosingEntry,
+} from './entries.js'
 
 /**
  * 消費税の未払計上（accounting-spec §2）。税込経理では、消費税は申告書を出した年の経費になるが、
@@ -23,15 +29,29 @@ function plan(db: DataDb, fiscalYearId: number): ClosingEntry[] | null {
       description: `${taxYearOfFiscalYear(db, fiscalYearId)}年分の消費税（未払計上）`,
       lines: [
         { side: 'debit', accountId: requireAccountIdByName(db, EXPENSE), amount: calc.payable },
-        { side: 'credit', accountId: requireAccountIdByName(db, TAX_PAYABLE), amount: calc.payable },
+        {
+          side: 'credit',
+          accountId: requireAccountIdByName(db, TAX_PAYABLE),
+          amount: calc.payable,
+        },
       ],
     },
   ]
 }
 
-export function consumptionAccrualState(db: DataDb, fiscalYearId: number): ClosingEntriesState | null {
+export function consumptionAccrualState(
+  db: DataDb,
+  fiscalYearId: number,
+): ClosingEntriesState | null {
   const entries = plan(db, fiscalYearId)
-  return entries && closingEntriesState(entries, bookedClosingEntries(db, fiscalYearId, 'consumption_tax'), debitTo(requireAccountIdByName(db, EXPENSE)))
+  return (
+    entries &&
+    closingEntriesState(
+      entries,
+      bookedClosingEntries(db, fiscalYearId, 'consumption_tax'),
+      debitTo(requireAccountIdByName(db, EXPENSE)),
+    )
+  )
 }
 
 /** 未払計上の仕訳を入れる（accrue=false で取り消す）。 */

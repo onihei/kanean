@@ -19,15 +19,26 @@ export async function issueDocument(db: DataDb, bookId: string, id: number): Pro
   db.transaction(() => {
     if (doc.docType === 'invoice') issueInvoice(db, id)
     else setDocumentStatus(db, [id], 'issued')
-    addAttachmentTo(db, bookId, { type: 'document', id }, { fileName: documentFileName(doc, doc.counterpartyName), contentType: 'application/pdf', bytes })
+    addAttachmentTo(
+      db,
+      bookId,
+      { type: 'document', id },
+      {
+        fileName: documentFileName(doc, doc.counterpartyName),
+        contentType: 'application/pdf',
+        bytes,
+      },
+    )
   })
 }
 
 /** 発行を取り消して下書きに戻す。請求書は売上の仕訳を消す。送ったかもしれない控えは残す。 */
 export function reopenDocument(db: DataDb, id: number): void {
   const doc = getDocument(db, id)
-  if (doc.status === 'collected') throw new Error('入金まで済んでいます（先に入金を取り消してください）')
+  if (doc.status === 'collected')
+    throw new Error('入金まで済んでいます（先に入金を取り消してください）')
   if (doc.status !== 'issued') throw new Error('発行済みの書類ではありません')
-  if (doc.journalEntryId != null && doc.docType === 'invoice') deleteEntry(db, doc.journalEntryId, '請求書を下書きに戻した')
+  if (doc.journalEntryId != null && doc.docType === 'invoice')
+    deleteEntry(db, doc.journalEntryId, '請求書を下書きに戻した')
   else setDocumentStatus(db, [id], 'draft')
 }

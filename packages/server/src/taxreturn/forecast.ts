@@ -70,11 +70,13 @@ interface Span {
 function spanFrom(from: string, now: Date): Span {
   const month = Number(from.slice(5, 7))
   const months = 13 - month
-  const elapsed = (now.getFullYear() - Number(from.slice(0, 4))) * 12 + (now.getMonth() + 1 - month) + 1
+  const elapsed =
+    (now.getFullYear() - Number(from.slice(0, 4))) * 12 + (now.getMonth() + 1 - month) + 1
   return { elapsed: Math.min(months, Math.max(1, elapsed)), months }
 }
 
-const annualize = (amount: Yen, { elapsed, months }: Span): Yen => annualizeIncome(amount, elapsed, months)
+const annualize = (amount: Yen, { elapsed, months }: Span): Yen =>
+  annualizeIncome(amount, elapsed, months)
 
 /** open 年度の年間税負担を予測する（＋任意の what-if）。年度が無ければ throw。 */
 export function buildTaxForecast(
@@ -98,16 +100,25 @@ export function buildTaxForecast(
   // 理由を consumptionNote に入れる。
   const consumption = buildConsumptionTaxReturn(db, fiscalYearId)
   const taxable = collectTaxableSales(db, fiscalYearId, consumption.businessCategory)
-  const taxableSpan = consumption.taxableFrom && consumption.taxableFrom > started ? spanFrom(consumption.taxableFrom, now) : span
+  const taxableSpan =
+    consumption.taxableFrom && consumption.taxableFrom > started
+      ? spanFrom(consumption.taxableFrom, now)
+      : span
   const interim = yen(consumption.inputs.interimNational + consumption.inputs.interimLocal)
   const consumptionDue = consumption.calc
     ? computeConsumptionTax({
         method: consumption.calc.method,
-        sales: [...taxable.sales.map((s) => ({ ...s, gross: annualize(s.gross, taxableSpan) })), ...taxable.assetSales],
+        sales: [
+          ...taxable.sales.map((s) => ({ ...s, gross: annualize(s.gross, taxableSpan) })),
+          ...taxable.assetSales,
+        ],
         returns: taxable.returns,
         badDebts: taxable.badDebts,
         exports: annualize(netExports(taxable), taxableSpan),
-        interim: { national: consumption.inputs.interimNational, local: consumption.inputs.interimLocal },
+        interim: {
+          national: consumption.inputs.interimNational,
+          local: consumption.inputs.interimLocal,
+        },
       }).payable
     : yen(0)
   const consumptionTax = consumption.calc ? yen(consumptionDue + interim) : yen(0)
@@ -124,17 +135,23 @@ export function buildTaxForecast(
   // 前の会計ソフトから移した償却の仕訳も、1年に1回。台帳のどの資産の分か分からないうちは、二重にならないように台帳の分を見込まない。
   const { matched, others: unmatched } = depreciation.outside
   const outside = yen(matched.amount + unmatched.reduce((sum, e) => sum + e.amount, 0))
-  const planned = unmatched.length > 0 && depreciation.bookedAmount === null ? yen(0) : depreciation.amount
+  const planned =
+    unmatched.length > 0 && depreciation.bookedAmount === null ? yen(0) : depreciation.amount
   const running = yen(blue.incomeBeforeDeduction - generated + proration.amount + outside)
   const projectedPre = yen(annualize(running, span) - planned - outside + others)
 
   // 源泉徴収は売上について回るので、売上と同じように1年分に延ばす。給与・予定納税・中間納付は、入れた額のまま。
   const { salary, losses } = actualReturn
-  const withholding = yen(annualize(yen(actualReturn.withholding - salary.withholding), span) + salary.withholding)
+  const withholding = yen(
+    annualize(yen(actualReturn.withholding - salary.withholding), span) + salary.withholding,
+  )
   const lossesByYear = Object.fromEntries(losses.years.map((y) => [y.year, y.amount]))
   const lossesTotal = losses.years.reduce((sum, y) => sum + y.amount, 0)
 
-  const scenario = (preDeductionIncome: Yen, extraDeduction: Yen): TaxForecastScenario & { incomeTaxDue: Yen } => {
+  const scenario = (
+    preDeductionIncome: Yen,
+    extraDeduction: Yen,
+  ): TaxForecastScenario & { incomeTaxDue: Yen } => {
     const blueCalc = blueSpecialDeduction({
       year: actualReturn.year,
       incomeBeforeDeduction: preDeductionIncome,
@@ -147,7 +164,12 @@ export function buildTaxForecast(
     const family = familyWorkerDeduction(preDeductionIncome, blue.familyWorkers)
     const businessIncome = yen(blueCalc.incomeAfter - family)
     const totalIncome = yen(businessIncome + salary.income)
-    const carried = applyCarriedLosses({ year: actualReturn.year, totalIncome, losses: lossesByYear, blue: blue.filingType === 'blue' }).used
+    const carried = applyCarriedLosses({
+      year: actualReturn.year,
+      totalIncome,
+      losses: lossesByYear,
+      blue: blue.filingType === 'blue',
+    }).used
     const incomeAfterLosses = yen(totalIncome - carried)
     // 控除は実績ではなく予測の所得で決め直す（基礎控除・医療費・配偶者などは所得で変わる）。
     const deductions = resolveDeductions({
@@ -168,7 +190,9 @@ export function buildTaxForecast(
     })
     const donation = deductions.find((d) => d.key === 'donation')?.amount ?? 0
     // 住民税から引かれるのは、ふるさと納税の分だけ。控除額だけを入れているときは、ふるさと納税とみなす（控除額は、寄附した額から 2,000円を引いたもの）。
-    const furusato = yen(actualReturn.worksheet.donation?.furusato ?? (donation > 0 ? donation + 2_000 : 0))
+    const furusato = yen(
+      actualReturn.worksheet.donation?.furusato ?? (donation > 0 ? donation + 2_000 : 0),
+    )
     const resident = estimateResidentTax({
       year: actualReturn.year,
       totalIncome,
@@ -178,7 +202,10 @@ export function buildTaxForecast(
     })
     const residentTax = resident.total
     // 個人事業税に青色申告特別控除の適用はない → 課税標準の概算に控除前㊸（年換算）を使う。青色申告の赤字は、こちらでも3年繰り越せる。
-    const businessTax = estimateBusinessTax(yen(preDeductionIncome - family - lossesTotal), span.months)
+    const businessTax = estimateBusinessTax(
+      yen(preDeductionIncome - family - lossesTotal),
+      span.months,
+    )
     return {
       businessIncome,
       taxableIncome: calc.taxableIncome,
@@ -213,14 +240,21 @@ export function buildTaxForecast(
     prepaid: yen(withholding + actualReturn.estimatedPrepaid + interim),
     atFiling: {
       incomeTax: { amount: incomeTaxDue, due: filingDeadline(actualReturn.year, 'income_tax') },
-      consumption: { amount: consumptionDue, due: filingDeadline(actualReturn.year, 'consumption') },
+      consumption: {
+        amount: consumptionDue,
+        due: filingDeadline(actualReturn.year, 'consumption'),
+      },
     },
     nextYearPrepayment: nextYearPrepayment(yen(projected.incomeTax - withholding)),
     assumed: [
       ...(planned !== (depreciation.bookedAmount ?? 0) ? (['depreciation'] as const) : []),
       ...(proration.amount !== (proration.bookedAmount ?? 0) ? (['proration'] as const) : []),
     ],
-    consumptionNote: consumption.calc ? null : consumption.taxMethod === 'exempt' ? '免税の設定です' : '一般課税は計算できません',
+    consumptionNote: consumption.calc
+      ? null
+      : consumption.taxMethod === 'exempt'
+        ? '免税の設定です'
+        : '一般課税は計算できません',
     disclaimer: TAX_FORECAST_DISCLAIMER,
   }
 }

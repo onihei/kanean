@@ -19,7 +19,9 @@ export function bookRoutes(router: DbRouter): Hono {
 
   // 既定はアクティブのみ。?includeArchived=1 でアーカイブ済みを含む全件（真偽フラグは masters と同じ '1'）。
   app.get('/books', (c) =>
-    c.json({ books: listBooks(router, { includeArchived: c.req.query('includeArchived') === '1' }) }),
+    c.json({
+      books: listBooks(router, { includeArchived: c.req.query('includeArchived') === '1' }),
+    }),
   )
 
   app.post('/books', async (c) => {
@@ -30,7 +32,8 @@ export function bookRoutes(router: DbRouter): Hono {
         {
           error: {
             code: 'mode_personal',
-            message: '「じぶんの帳簿」モードでは帳簿を作成できません。事務所モードへ切り替えてください',
+            message:
+              '「じぶんの帳簿」モードでは帳簿を作成できません。事務所モードへ切り替えてください',
           },
         },
         409,
@@ -38,7 +41,10 @@ export function bookRoutes(router: DbRouter): Hono {
     }
     const parsed = nameSchema.safeParse(await c.req.json().catch(() => null))
     if (!parsed.success) {
-      return c.json({ error: { code: 'validation_error', message: 'name は1〜100文字で指定してください' } }, 400)
+      return c.json(
+        { error: { code: 'validation_error', message: 'name は1〜100文字で指定してください' } },
+        400,
+      )
     }
     return c.json({ book: createBook(router, parsed.data.name) }, 201)
   })
@@ -46,10 +52,16 @@ export function bookRoutes(router: DbRouter): Hono {
   app.patch('/books/:id', async (c) => {
     const parsed = nameSchema.safeParse(await c.req.json().catch(() => null))
     if (!parsed.success) {
-      return c.json({ error: { code: 'validation_error', message: 'name は1〜100文字で指定してください' } }, 400)
+      return c.json(
+        { error: { code: 'validation_error', message: 'name は1〜100文字で指定してください' } },
+        400,
+      )
     }
     if (!renameBook(router, c.req.param('id'), parsed.data.name)) {
-      return c.json({ error: { code: 'book_not_found', message: '指定された帳簿が存在しません' } }, 404)
+      return c.json(
+        { error: { code: 'book_not_found', message: '指定された帳簿が存在しません' } },
+        404,
+      )
     }
     return c.json({ ok: true })
   })
@@ -57,7 +69,10 @@ export function bookRoutes(router: DbRouter): Hono {
   app.post('/books/:id/archive', (c) => {
     const result = archiveBook(router, c.req.param('id'))
     if (result === 'not_found') {
-      return c.json({ error: { code: 'book_not_found', message: '指定された帳簿が存在しません' } }, 404)
+      return c.json(
+        { error: { code: 'book_not_found', message: '指定された帳簿が存在しません' } },
+        404,
+      )
     }
     if (result === 'last_active') {
       return c.json(
@@ -75,7 +90,10 @@ export function bookRoutes(router: DbRouter): Hono {
 
   app.post('/books/:id/unarchive', (c) => {
     if (!unarchiveBook(router, c.req.param('id'))) {
-      return c.json({ error: { code: 'book_not_found', message: '指定された帳簿が存在しません' } }, 404)
+      return c.json(
+        { error: { code: 'book_not_found', message: '指定された帳簿が存在しません' } },
+        404,
+      )
     }
     return c.json({ ok: true })
   })

@@ -12,7 +12,8 @@ export function YearBar({ route, base }: { route: Route; base: FiscalYearView })
   const { year, years, readOnly } = useWorkspace()
   const reopen = useReopenYear()
   if (year.id === base.id) return null
-  if (route.tab === 'settings' && !YEARLY_SETTINGS.includes(route.settingsSection ?? 'business')) return null
+  if (route.tab === 'settings' && !YEARLY_SETTINGS.includes(route.settingsSection ?? 'business'))
+    return null
   const back = <a href={formatHash({ ...route, year: null })}>{base.year}年度を表示</a>
   // 取込と確認は、選んでいる年度によらず、開いている年度の分を出す。
   if (route.tab === 'services') {
@@ -20,7 +21,8 @@ export function YearBar({ route, base }: { route: Route; base: FiscalYearView })
     return (
       <div className="year-bar">
         <Icon name="calendar" />
-        {open.join('と')}の確認待ちを表示しています。{readOnly && `${year.year}年度は締めてあるので、確認待ちはありません。`}
+        {open.join('と')}の確認待ちを表示しています。
+        {readOnly && `${year.year}年度は締めてあるので、確認待ちはありません。`}
         {back}
       </div>
     )

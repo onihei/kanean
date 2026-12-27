@@ -5,7 +5,13 @@ import path from 'node:path'
 import { eq } from 'drizzle-orm'
 import { DbRouter, type DataDb } from '../../db/router.js'
 import { seedDataPlane } from '../../db/data/seed.js'
-import { fiscalYears, journalEntries, journalLines, accounts, subAccounts } from '../../db/data/schema.js'
+import {
+  fiscalYears,
+  journalEntries,
+  journalLines,
+  accounts,
+  subAccounts,
+} from '../../db/data/schema.js'
 import { createManualEntry } from '../manualEntry.js'
 import { trialBalance, generalLedger } from '../../reports/reports.js'
 import { listDrafts } from '../confirm.js'
@@ -28,7 +34,12 @@ function setup(): { db: DataDb; fyId: number } {
   seedDataPlane(db)
   const fy = db
     .insert(fiscalYears)
-    .values({ startDate: '2026-01-01', endDate: '2026-12-31', status: 'open', createdAt: '2026-01-01T00:00:00Z' })
+    .values({
+      startDate: '2026-01-01',
+      endDate: '2026-12-31',
+      status: 'open',
+      createdAt: '2026-01-01T00:00:00Z',
+    })
     .returning()
     .all()[0]
   return { db, fyId: fy.id }
@@ -93,12 +104,32 @@ describe('手入力・複合仕訳の起票（createManualEntry）', () => {
     const { db, fyId } = setup()
     const cash = accId(db, '普通預金')
     const sales = accId(db, '売上高')
-    expect(() => createManualEntry(db, { fiscalYearId: fyId, entryDate: '2026-05-01', lines: [{ side: 'debit', accountId: cash, amount: 100 }] })).toThrow(/2明細以上/)
     expect(() =>
-      createManualEntry(db, { fiscalYearId: fyId, entryDate: '2026-05-01', lines: [{ side: 'debit', accountId: cash, amount: 0 }, { side: 'credit', accountId: sales, amount: 0 }] }),
+      createManualEntry(db, {
+        fiscalYearId: fyId,
+        entryDate: '2026-05-01',
+        lines: [{ side: 'debit', accountId: cash, amount: 100 }],
+      }),
+    ).toThrow(/2明細以上/)
+    expect(() =>
+      createManualEntry(db, {
+        fiscalYearId: fyId,
+        entryDate: '2026-05-01',
+        lines: [
+          { side: 'debit', accountId: cash, amount: 0 },
+          { side: 'credit', accountId: sales, amount: 0 },
+        ],
+      }),
     ).toThrow(/1円以上/)
     expect(() =>
-      createManualEntry(db, { fiscalYearId: fyId, entryDate: '2026-05-01', lines: [{ side: 'debit', accountId: cash, amount: -100 }, { side: 'credit', accountId: sales, amount: -100 }] }),
+      createManualEntry(db, {
+        fiscalYearId: fyId,
+        entryDate: '2026-05-01',
+        lines: [
+          { side: 'debit', accountId: cash, amount: -100 },
+          { side: 'credit', accountId: sales, amount: -100 },
+        ],
+      }),
     ).toThrow(/1円以上/)
   })
 
@@ -123,7 +154,14 @@ describe('手入力・複合仕訳の起票（createManualEntry）', () => {
     // 売上高の下に補助科目を作り、普通預金明細に誤って付与する。
     const sub = db
       .insert(subAccounts)
-      .values({ accountId: sales, name: 'A店', isActive: true, sortOrder: 0, createdAt: 'x', updatedAt: 'x' })
+      .values({
+        accountId: sales,
+        name: 'A店',
+        isActive: true,
+        sortOrder: 0,
+        createdAt: 'x',
+        updatedAt: 'x',
+      })
       .returning()
       .all()[0]
     expect(() =>
@@ -156,7 +194,12 @@ describe('手入力・複合仕訳の起票（createManualEntry）', () => {
     const { db } = setup()
     const closed = db
       .insert(fiscalYears)
-      .values({ startDate: '2025-01-01', endDate: '2025-12-31', status: 'closed', createdAt: '2025-01-01T00:00:00Z' })
+      .values({
+        startDate: '2025-01-01',
+        endDate: '2025-12-31',
+        status: 'closed',
+        createdAt: '2025-01-01T00:00:00Z',
+      })
       .returning()
       .all()[0]
     expect(() =>

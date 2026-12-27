@@ -28,22 +28,34 @@ export interface OpeningAccount {
 }
 
 export type OpeningSide = 'assets' | 'funding'
-export const sideOf = (account: BsAccountView): OpeningSide => (account.part === '資産の部' ? 'assets' : 'funding')
+export const sideOf = (account: BsAccountView): OpeningSide =>
+  account.part === '資産の部' ? 'assets' : 'funding'
 
-const signed = (b: OpeningBalanceView | undefined, account: BsAccountView): number | null => (b ? (b.side === account.normalBalance ? b.amount : -b.amount) : null)
+const signed = (b: OpeningBalanceView | undefined, account: BsAccountView): number | null =>
+  b ? (b.side === account.normalBalance ? b.amount : -b.amount) : null
 
 /**
  * 欄を出す科目。残高のある科目・補助科目と、ふだん使う科目、added（この画面で足した欄）を出す。
  * 補助科目を分けている科目は、補助科目ごとの欄にする。
  */
-export function openingAccounts({ accounts, subAccounts, balances }: OpeningBalancesResponse, added: ReadonlySet<string>): OpeningAccount[] {
+export function openingAccounts(
+  { accounts, subAccounts, balances }: OpeningBalancesResponse,
+  added: ReadonlySet<string>,
+): OpeningAccount[] {
   const byKey = new Map(balances.map((b) => [accountKey(b), b]))
   const subsOf = Map.groupBy(subAccounts, (s) => s.accountId)
   return accounts.flatMap((account) => {
     const row = (subAccountId: number | null, label: string): OpeningRow => {
       const key = accountKey({ accountId: account.id, subAccountId })
       const balance = byKey.get(key)
-      return { key, accountId: account.id, subAccountId, label, amount: signed(balance, account), balance }
+      return {
+        key,
+        accountId: account.id,
+        subAccountId,
+        label,
+        amount: signed(balance, account),
+        balance,
+      }
     }
     const usual = USUAL.includes(account.name)
     const wanted = (r: OpeningRow): boolean => r.balance !== undefined || added.has(r.key)
@@ -51,17 +63,35 @@ export function openingAccounts({ accounts, subAccounts, balances }: OpeningBala
     // 取引先ごとに分けた売掛金などは数が多いので、残高のあるものだけ出す。
     const subs = SPLIT.includes(account.name) && all.length <= 6 ? all : all.filter(wanted)
     const own = row(null, account.name)
-    const rows = subs.length === 0 ? [own].filter((r) => usual || wanted(r)) : wanted(own) ? [{ ...own, label: '補助科目なし' }, ...subs] : subs
+    const rows =
+      subs.length === 0
+        ? [own].filter((r) => usual || wanted(r))
+        : wanted(own)
+          ? [{ ...own, label: '補助科目なし' }, ...subs]
+          : subs
     if (rows.length === 0) return []
-    return [{ account, contra: (account.normalBalance === 'credit') === (sideOf(account) === 'assets'), rows, total: rows.reduce((sum, r) => sum + (r.amount ?? 0), 0) }]
+    return [
+      {
+        account,
+        contra: (account.normalBalance === 'credit') === (sideOf(account) === 'assets'),
+        rows,
+        total: rows.reduce((sum, r) => sum + (r.amount ?? 0), 0),
+      },
+    ]
   })
 }
 
 /** 明細を取り込む銀行の口座があるのに、口座に分けていない残高。口座をあとから足すと、ここに残る。to は、移す先が1つに決まるとき。 */
-export const unsplitBanks = ({ subAccounts }: OpeningBalancesResponse, accounts: readonly OpeningAccount[]): { account: BsAccountView; amount: number; to: BsSubAccountView | null }[] =>
+export const unsplitBanks = (
+  { subAccounts }: OpeningBalancesResponse,
+  accounts: readonly OpeningAccount[],
+): { account: BsAccountView; amount: number; to: BsSubAccountView | null }[] =>
   accounts.flatMap(({ account, rows }) => {
     const amount = rows.find((r) => r.subAccountId === null)?.amount
-    const banks = sideOf(account) === 'assets' ? subAccounts.filter((s) => s.accountId === account.id && s.linked) : []
+    const banks =
+      sideOf(account) === 'assets'
+        ? subAccounts.filter((s) => s.accountId === account.id && s.linked)
+        : []
     if (!amount || banks.length === 0) return []
     const empty = banks.filter((b) => !rows.some((r) => r.subAccountId === b.id && r.amount))
     const targets = empty.length > 0 ? empty : banks
@@ -70,10 +100,15 @@ export const unsplitBanks = ({ subAccounts }: OpeningBalancesResponse, accounts:
 
 /** 左（資産）・右（負債と元入金）の合計。 */
 export const sideTotal = (accounts: readonly OpeningAccount[], side: OpeningSide): number =>
-  accounts.filter((a) => sideOf(a.account) === side).reduce((sum, a) => sum + (a.contra ? -a.total : a.total), 0)
+  accounts
+    .filter((a) => sideOf(a.account) === side)
+    .reduce((sum, a) => sum + (a.contra ? -a.total : a.total), 0)
 
 /** 入力した額を、保存する向きと金額にする。 */
-export const toSide = (amount: number, normalBalance: string): { side: 'debit' | 'credit'; amount: number } => ({
+export const toSide = (
+  amount: number,
+  normalBalance: string,
+): { side: 'debit' | 'credit'; amount: number } => ({
   side: (normalBalance === 'debit') === amount >= 0 ? 'debit' : 'credit',
   amount: Math.abs(amount),
 })

@@ -17,7 +17,10 @@ export function DepartmentReportTab() {
     <ReportPage
       title={title}
       period={label}
-      csv={{ path: `/api/reports/${view === 'pl' ? 'department-pl' : 'department-trial-balance'}.csv${qsOf({ ...range })}`, filename: `${title}_${label}.csv` }}
+      csv={{
+        path: `/api/reports/${view === 'pl' ? 'department-pl' : 'department-trial-balance'}.csv${qsOf({ ...range })}`,
+        filename: `${title}_${label}.csv`,
+      }}
       views={
         <Seg
           label="見方"
@@ -39,14 +42,23 @@ export function DepartmentReportTab() {
 /** これより部門が多ければ、文字と余白を詰め、科目と合計を残して横に送れる表にする。 */
 const WIDE = 4
 
-function Report({ departments, lines }: { departments: readonly DepartmentColumn[]; lines: readonly StatementLine[] }) {
+function Report({
+  departments,
+  lines,
+}: {
+  departments: readonly DepartmentColumn[]
+  lines: readonly StatementLine[]
+}) {
   const dense = departments.length > WIDE
   const width = dense ? 88 : 124
   return (
     <StatementTable
       dense={dense}
       labelWidth={dense ? 128 : undefined}
-      columns={[...departments.map((d) => ({ label: d.departmentName, kind: 'money' as const, width })), { label: '合計', kind: 'money', width, stay: dense }]}
+      columns={[
+        ...departments.map((d) => ({ label: d.departmentName, kind: 'money' as const, width })),
+        { label: '合計', kind: 'money', width, stay: dense },
+      ]}
       lines={lines}
     />
   )
@@ -55,7 +67,18 @@ function Report({ departments, lines }: { departments: readonly DepartmentColumn
 function Pl() {
   const { range } = useReportPeriod()
   const query = useQuery('departmentPl', range, () => api.departmentPl(range))
-  return <Loaded query={query}>{(pl) => pl && (hasDepartments(pl.departments) ? <Report departments={pl.departments} lines={departmentPlLines(pl)} /> : <NoDepartments />)}</Loaded>
+  return (
+    <Loaded query={query}>
+      {(pl) =>
+        pl &&
+        (hasDepartments(pl.departments) ? (
+          <Report departments={pl.departments} lines={departmentPlLines(pl)} />
+        ) : (
+          <NoDepartments />
+        ))
+      }
+    </Loaded>
+  )
 }
 
 function Trial() {
@@ -67,7 +90,9 @@ function Trial() {
         tb &&
         (hasDepartments(tb.departments) ? (
           <>
-            <p className="note">部門ごとの期間中の動きです。繰り越した残高は部門に分かれていないので含みません。</p>
+            <p className="note">
+              部門ごとの期間中の動きです。繰り越した残高は部門に分かれていないので含みません。
+            </p>
             <Report departments={tb.departments} lines={departmentTrialLines(tb)} />
           </>
         ) : (
@@ -78,7 +103,8 @@ function Trial() {
   )
 }
 
-const hasDepartments = (departments: readonly DepartmentColumn[]): boolean => departments.some((d) => d.departmentId !== null)
+const hasDepartments = (departments: readonly DepartmentColumn[]): boolean =>
+  departments.some((d) => d.departmentId !== null)
 
 function NoDepartments() {
   return (

@@ -22,7 +22,14 @@ import { listAttachmentsFor } from '../attachments/service.js'
 import { trimToNull as t } from '../db/crudHelpers.js'
 import type { DataDb, DataTx } from '../db/router.js'
 import { findWithheldAccount } from '../journal/withheldAccount.js'
-import { counterparties, documentLines, documents, journalEntries, journalLines, rawTransactions } from '../db/data/schema.js'
+import {
+  counterparties,
+  documentLines,
+  documents,
+  journalEntries,
+  journalLines,
+  rawTransactions,
+} from '../db/data/schema.js'
 
 /**
  * 書類（見積書・納品書・請求書・領収書）の下書きと一覧（F-INV・data-model §2.13）。
@@ -42,22 +49,37 @@ function assertDate(value: string | null, label: string): void {
 
 /** 明細の金額。数量と単価があれば、そこから計算する。 */
 function amountOf(l: DocumentLineInput): number {
-  return l.quantity != null && l.unitPrice != null ? documentLineAmount(l.unitPrice, l.quantity) : (l.amount ?? 0)
+  return l.quantity != null && l.unitPrice != null
+    ? documentLineAmount(l.unitPrice, l.quantity)
+    : (l.amount ?? 0)
 }
 
 function assertLine(l: DocumentLineInput, n: number): void {
-  if (l.unitPrice != null && !isYen(l.unitPrice)) throw new Error(`明細${n}: 単価は円単位で指定してください`)
-  if (l.quantity != null && !isDocumentQuantity(l.quantity)) throw new Error(`明細${n}: 数量は小数第3位までで指定してください`)
-  if (l.amount != null && !isYen(l.amount)) throw new Error(`明細${n}: 金額は円単位で指定してください`)
-  if (l.taxRate != null && !RATES.includes(l.taxRate)) throw new Error(`明細${n}: 税率は 10 / 8 / 1 / 0（輸出免税）で指定してください。対象外は null です`)
+  if (l.unitPrice != null && !isYen(l.unitPrice))
+    throw new Error(`明細${n}: 単価は円単位で指定してください`)
+  if (l.quantity != null && !isDocumentQuantity(l.quantity))
+    throw new Error(`明細${n}: 数量は小数第3位までで指定してください`)
+  if (l.amount != null && !isYen(l.amount))
+    throw new Error(`明細${n}: 金額は円単位で指定してください`)
+  if (l.taxRate != null && !RATES.includes(l.taxRate))
+    throw new Error(
+      `明細${n}: 税率は 10 / 8 / 1 / 0（輸出免税）で指定してください。対象外は null です`,
+    )
 }
 
 /** 明細を、金額の計算に使う形にする。 */
 export const amountLines = (lines: readonly DocumentLineInput[]): DocumentAmountLine[] =>
-  lines.map((l) => ({ amount: amountOf(l), taxRate: (l.taxRate ?? null) as DocumentTaxRate, withholding: l.withholding ?? false }))
+  lines.map((l) => ({
+    amount: amountOf(l),
+    taxRate: (l.taxRate ?? null) as DocumentTaxRate,
+    withholding: l.withholding ?? false,
+  }))
 
 function headerOf(input: DocumentInput) {
-  if (!Object.hasOwn(DOCUMENT_LABELS, input.docType)) throw new Error(`docType は ${Object.keys(DOCUMENT_LABELS).join('/')} のいずれかで指定してください`)
+  if (!Object.hasOwn(DOCUMENT_LABELS, input.docType))
+    throw new Error(
+      `docType は ${Object.keys(DOCUMENT_LABELS).join('/')} のいずれかで指定してください`,
+    )
   input.lines.forEach((l, i) => assertLine(l, i + 1))
   const header = {
     docType: input.docType,
@@ -109,12 +131,24 @@ function requireRow(db: DataDb | DataTx, id: number): DocumentRow {
 
 const viewQuery = (db: DataDb) =>
   db
-    .select({ doc: documents, counterpartyName: counterparties.name, paymentDate: journalEntries.entryDate })
+    .select({
+      doc: documents,
+      counterpartyName: counterparties.name,
+      paymentDate: journalEntries.entryDate,
+    })
     .from(documents)
     .leftJoin(counterparties, eq(documents.counterpartyId, counterparties.id))
     .leftJoin(journalEntries, eq(documents.paymentEntryId, journalEntries.id))
 
-const toView = ({ doc, counterpartyName, paymentDate }: { doc: DocumentRow; counterpartyName: string | null; paymentDate: string | null }): DocumentView => ({
+const toView = ({
+  doc,
+  counterpartyName,
+  paymentDate,
+}: {
+  doc: DocumentRow
+  counterpartyName: string | null
+  paymentDate: string | null
+}): DocumentView => ({
   ...doc,
   docType: doc.docType as DocumentType,
   status: doc.status as DocumentStatus,
@@ -137,7 +171,11 @@ function receiptOf(db: DataDb, entryId: number | null): DocumentReceipt | null {
     amount: yen(deposit?.amount ?? 0),
     withholding: sum(cuts.filter((l) => l.subAccountId !== null && l.subAccountId === withheld)),
     fee: sum(cuts.filter((l) => l.subAccountId === null || l.subAccountId !== withheld)),
-    invoices: db.select({ id: documents.id }).from(documents).where(eq(documents.paymentEntryId, entryId)).all().length,
+    invoices: db
+      .select({ id: documents.id })
+      .from(documents)
+      .where(eq(documents.paymentEntryId, entryId))
+      .all().length,
     from: paymentOrigin(db, entryId),
   }
 }
@@ -157,11 +195,26 @@ export function paymentOrigin(db: DataDb, entryId: number): DocumentReceipt['fro
 export function getDocument(db: DataDb, id: number): DocumentDetail {
   requireRow(db, id)
   const view = toView(viewQuery(db).where(eq(documents.id, id)).get()!)
-  const lines: DocumentLineView[] = db.select().from(documentLines).where(eq(documentLines.documentId, id)).orderBy(asc(documentLines.lineNo)).all()
+  const lines: DocumentLineView[] = db
+    .select()
+    .from(documentLines)
+    .where(eq(documentLines.documentId, id))
+    .orderBy(asc(documentLines.lineNo))
+    .all()
   const linked = db
-    .select({ id: documents.id, docType: documents.docType, docNo: documents.docNo, status: documents.status })
+    .select({
+      id: documents.id,
+      docType: documents.docType,
+      docNo: documents.docNo,
+      status: documents.status,
+    })
     .from(documents)
-    .where(and(ne(documents.status, 'void'), or(eq(documents.convertedFromId, id), eq(documents.id, view.convertedFromId ?? -1))))
+    .where(
+      and(
+        ne(documents.status, 'void'),
+        or(eq(documents.convertedFromId, id), eq(documents.id, view.convertedFromId ?? -1)),
+      ),
+    )
     .orderBy(asc(documents.id))
     .all()
   return {
@@ -169,7 +222,11 @@ export function getDocument(db: DataDb, id: number): DocumentDetail {
     lines,
     totals: documentTotals(amountLines(lines)),
     received: receiptOf(db, view.paymentEntryId),
-    linked: linked.map((d) => ({ ...d, docType: d.docType as DocumentType, status: d.status as DocumentStatus })),
+    linked: linked.map((d) => ({
+      ...d,
+      docType: d.docType as DocumentType,
+      status: d.status as DocumentStatus,
+    })),
     copies: listAttachmentsFor(db, { type: 'document', id }),
   }
 }
@@ -192,8 +249,17 @@ export function listDocuments(db: DataDb, filter: ListDocumentsFilter = {}): Doc
       and(
         filter.docType ? eq(documents.docType, filter.docType) : undefined,
         filter.status ? eq(documents.status, filter.status) : ne(documents.status, 'void'),
-        filter.counterpartyId != null ? eq(documents.counterpartyId, filter.counterpartyId) : undefined,
-        q ? or(containsText(documents.docNo, q), containsText(documents.subject, q), containsText(counterparties.name, q), amount === null ? undefined : eq(documents.total, amount)) : undefined,
+        filter.counterpartyId != null
+          ? eq(documents.counterpartyId, filter.counterpartyId)
+          : undefined,
+        q
+          ? or(
+              containsText(documents.docNo, q),
+              containsText(documents.subject, q),
+              containsText(counterparties.name, q),
+              amount === null ? undefined : eq(documents.total, amount),
+            )
+          : undefined,
       ),
     )
     .orderBy(desc(documents.issueDate), desc(documents.id))
@@ -210,7 +276,13 @@ export function createDocument(db: DataDb, input: DocumentInput): number {
     if (input.convertedFromId != null) requireRow(tx, input.convertedFromId)
     const doc = tx
       .insert(documents)
-      .values({ ...header, convertedFromId: input.convertedFromId ?? null, status: 'draft', createdAt: now, updatedAt: now })
+      .values({
+        ...header,
+        convertedFromId: input.convertedFromId ?? null,
+        status: 'draft',
+        createdAt: now,
+        updatedAt: now,
+      })
       .returning()
       .get()
     insertLines(tx, doc.id, input.lines)
@@ -220,22 +292,34 @@ export function createDocument(db: DataDb, input: DocumentInput): number {
 
 /** 下書きを直す（明細は丸ごと入れ替える）。もとにした書類は変えない。 */
 export function updateDocument(db: DataDb, id: number, input: DocumentInput): void {
-  if (requireRow(db, id).status !== 'draft') throw new Error('発行済みの書類は直せません（先に下書きに戻してください）')
+  if (requireRow(db, id).status !== 'draft')
+    throw new Error('発行済みの書類は直せません（先に下書きに戻してください）')
   const header = headerOf(input)
   db.transaction((tx) => {
-    tx.update(documents).set({ ...header, updatedAt: new Date().toISOString() }).where(eq(documents.id, id)).run()
+    tx.update(documents)
+      .set({ ...header, updatedAt: new Date().toISOString() })
+      .where(eq(documents.id, id))
+      .run()
     tx.delete(documentLines).where(eq(documentLines.documentId, id)).run()
     insertLines(tx, id, input.lines)
   })
 }
 
-export function setDocumentStatus(db: DataDb | DataTx, ids: readonly number[], status: DocumentStatus): void {
-  db.update(documents).set({ status, updatedAt: new Date().toISOString() }).where(inArray(documents.id, [...ids])).run()
+export function setDocumentStatus(
+  db: DataDb | DataTx,
+  ids: readonly number[],
+  status: DocumentStatus,
+): void {
+  db.update(documents)
+    .set({ status, updatedAt: new Date().toISOString() })
+    .where(inArray(documents.id, [...ids]))
+    .run()
 }
 
 /** 下書きを削除する（論理削除。{@link restoreDocument} で戻せる）。 */
 export function voidDocument(db: DataDb, id: number): void {
-  if (requireRow(db, id).status !== 'draft') throw new Error('発行済みの書類は削除できません（先に下書きに戻してください）')
+  if (requireRow(db, id).status !== 'draft')
+    throw new Error('発行済みの書類は削除できません（先に下書きに戻してください）')
   setDocumentStatus(db, [id], 'void')
 }
 

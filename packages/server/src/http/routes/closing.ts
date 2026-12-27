@@ -1,8 +1,21 @@
-import type { ClosingCheck, OpeningBalancesResponse, OpeningShift, SetPayeeRatio, UpsertProrationSetting } from '@kanean/shared'
+import type {
+  ClosingCheck,
+  OpeningBalancesResponse,
+  OpeningShift,
+  SetPayeeRatio,
+  UpsertProrationSetting,
+} from '@kanean/shared'
 import { Hono } from 'hono'
 import type { DbRouter } from '../../db/router.js'
 import type { BookVariables } from '../../books/middleware.js'
-import { copyPriorProration, deleteProrationSetting, postProration, prorationSetup, setPayeeRatio, upsertProrationSetting } from '../../proration/proration.js'
+import {
+  copyPriorProration,
+  deleteProrationSetting,
+  postProration,
+  prorationSetup,
+  setPayeeRatio,
+  upsertProrationSetting,
+} from '../../proration/proration.js'
 import { postAllowance } from '../../closing/allowance.js'
 import { postConsumptionAccrual } from '../../closing/consumptionTax.js'
 import { setClosingCheck } from '../../closing/checks.js'
@@ -31,18 +44,26 @@ export function closingRoutes(router: DbRouter): Hono<{ Variables: BookVariables
   const { dbOf, withYearOrNull, requireYear, requireOpenYear } = bookHelpers(router)
 
   // 決算の手順（どこまで済んだか）。
-  app.get('/closing/status', (c) => c.json({ status: withYearOrNull(c, (db, fyId) => closingStatus(db, fyId)) }))
+  app.get('/closing/status', (c) =>
+    c.json({ status: withYearOrNull(c, (db, fyId) => closingStatus(db, fyId)) }),
+  )
   // 帳簿からは判断できない項目に、確かめた印を付ける・外す。
   app.post('/closing/checks', async (c) => {
-    const body = (await c.req.json().catch(() => null)) as { check?: ClosingCheck; done?: boolean } | null
-    if (!body?.check || typeof body.done !== 'boolean') return c.json({ error: 'check と done が必要' }, 400)
+    const body = (await c.req.json().catch(() => null)) as {
+      check?: ClosingCheck
+      done?: boolean
+    } | null
+    if (!body?.check || typeof body.done !== 'boolean')
+      return c.json({ error: 'check と done が必要' }, 400)
     const { db, fyId } = requireOpenYear(c)
     setClosingCheck(db, fyId, body.check, body.done)
     return c.json({ ok: true })
   })
   // 棚卸。期末に数えた在庫の額から、期首・期末の棚卸高の仕訳を入れ替える。
   app.post('/closing/stock', async (c) => {
-    const body = (await c.req.json().catch(() => null)) as { items?: { accountId: number; amount: number }[] } | null
+    const body = (await c.req.json().catch(() => null)) as {
+      items?: { accountId: number; amount: number }[]
+    } | null
     if (!Array.isArray(body?.items)) return c.json({ error: 'items が必要' }, 400)
     const { db, fyId } = requireOpenYear(c)
     const stock = postStock(db, fyId, body.items)
@@ -68,7 +89,9 @@ export function closingRoutes(router: DbRouter): Hono<{ Variables: BookVariables
   })
 
   // 家事按分。
-  app.get('/proration', (c) => c.json({ proration: withYearOrNull(c, (db, fyId) => prorationSetup(db, fyId)) }))
+  app.get('/proration', (c) =>
+    c.json({ proration: withYearOrNull(c, (db, fyId) => prorationSetup(db, fyId)) }),
+  )
   app.post('/proration/settings', async (c) => {
     const body = (await c.req.json().catch(() => null)) as UpsertProrationSetting | null
     if (!body?.accountId) return c.json({ error: 'accountId が必要' }, 400)
@@ -86,9 +109,14 @@ export function closingRoutes(router: DbRouter): Hono<{ Variables: BookVariables
   app.put('/proration/settings/:id/payee', async (c) => {
     const id = intParam(c)
     const body = (await c.req.json().catch(() => null)) as Partial<SetPayeeRatio> | null
-    if (id == null || !body || body.businessRatio === undefined) return c.json({ error: 'id と businessRatio が必要' }, 400)
+    if (id == null || !body || body.businessRatio === undefined)
+      return c.json({ error: 'id と businessRatio が必要' }, 400)
     const { db, fyId } = requireOpenYear(c)
-    setPayeeRatio(db, fyId, id, { counterpartyId: body.counterpartyId ?? null, description: body.description ?? null, businessRatio: body.businessRatio })
+    setPayeeRatio(db, fyId, id, {
+      counterpartyId: body.counterpartyId ?? null,
+      description: body.description ?? null,
+      businessRatio: body.businessRatio,
+    })
     return c.json({ ok: true })
   })
   app.post('/proration/copy-prior', (c) => {
@@ -110,19 +138,32 @@ export function closingRoutes(router: DbRouter): Hono<{ Variables: BookVariables
       subAccounts: listBalanceSheetSubAccounts(db, fyId),
       provisional: isOpeningBalanceProvisional(db, fyId),
     })) ?? { balances: [], accounts: [], subAccounts: [], provisional: false }
-    return c.json({ ...opening, totals: openingBalanceTotals(opening.balances) } satisfies OpeningBalancesResponse)
+    return c.json({
+      ...opening,
+      totals: openingBalanceTotals(opening.balances),
+    } satisfies OpeningBalancesResponse)
   })
   app.post('/opening-balances', async (c) => {
-    const body = (await c.req.json().catch(() => null)) as Omit<UpsertOpeningBalanceInput, 'fiscalYearId'> | null
+    const body = (await c.req.json().catch(() => null)) as Omit<
+      UpsertOpeningBalanceInput,
+      'fiscalYearId'
+    > | null
     if (!body?.accountId) return c.json({ error: 'accountId が必要' }, 400)
     const { db, fyId } = requireOpenYear(c)
     return c.json({ id: upsertOpeningBalance(db, { ...body, fiscalYearId: fyId }) })
   })
   app.post('/opening-balances/shift', async (c) => {
-    const body = (await c.req.json().catch(() => null)) as { shifts?: OpeningShift[]; exact?: boolean } | null
+    const body = (await c.req.json().catch(() => null)) as {
+      shifts?: OpeningShift[]
+      exact?: boolean
+    } | null
     if (!Array.isArray(body?.shifts)) return c.json({ error: 'shifts が必要' }, 400)
     const { db, fyId } = requireOpenYear(c)
-    const shifts = body.shifts.map(({ accountId, subAccountId, delta }) => ({ accountId, subAccountId: subAccountId ?? null, delta }))
+    const shifts = body.shifts.map(({ accountId, subAccountId, delta }) => ({
+      accountId,
+      subAccountId: subAccountId ?? null,
+      delta,
+    }))
     return c.json({ shifts: shiftOpening(db, fyId, shifts, body.exact === true) })
   })
   app.delete('/opening-balances/:id', (c) => {
@@ -144,7 +185,8 @@ export function closingRoutes(router: DbRouter): Hono<{ Variables: BookVariables
   // 年度を締める（翌年度の開始残高を確定する。legalRisk:high＝明示確認 {confirm:true} 必須）。
   app.post('/closing/rollover', async (c) => {
     const body = (await c.req.json().catch(() => null)) as { confirm?: boolean } | null
-    if (body?.confirm !== true) return c.json({ error: 'confirm:true が必要（年度繰越は確定操作）' }, 400)
+    if (body?.confirm !== true)
+      return c.json({ error: 'confirm:true が必要（年度繰越は確定操作）' }, 400)
     const { db, fyId } = requireOpenYear(c)
     return c.json({ result: executeRollover(db, fyId) })
   })

@@ -18,4 +18,5 @@ const eraText = ({ era, year }: EraYear): string => `${era}${year === 1 ? '元' 
 export const eraYearText = (year: number): string => eraText(eraOf(`${year}-12-31`))
 
 /** 「令和6年8月」。 */
-export const eraMonthText = (date: string): string => `${eraText(eraOf(date))}${Number(date.slice(5, 7))}月`
+export const eraMonthText = (date: string): string =>
+  `${eraText(eraOf(date))}${Number(date.slice(5, 7))}月`

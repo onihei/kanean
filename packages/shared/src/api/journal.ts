@@ -44,7 +44,9 @@ export interface EntryView {
 }
 
 /** ほかの画面の処理が作る仕訳（source）と、その画面。直すのもその画面で、仕訳帳からは変えられない。 */
-export const MADE_ON: Readonly<Record<string, { screen: 'assets' | 'proration' | 'closing'; label: string }>> = {
+export const MADE_ON: Readonly<
+  Record<string, { screen: 'assets' | 'proration' | 'closing'; label: string }>
+> = {
   depreciation: { screen: 'assets', label: '固定資産' },
   retirement: { screen: 'assets', label: '固定資産' },
   sale: { screen: 'assets', label: '固定資産' },
@@ -174,7 +176,19 @@ export interface DraftLineView {
 }
 
 /** 科目を分けて入れるときの、口座の行を除いた1行。 */
-export type SplitLine = Pick<EntryLineView, 'side' | 'accountId' | 'accountName' | 'subAccountId' | 'subAccountName' | 'counterpartyId' | 'counterpartyName' | 'departmentId' | 'taxCategoryId' | 'amount'>
+export type SplitLine = Pick<
+  EntryLineView,
+  | 'side'
+  | 'accountId'
+  | 'accountName'
+  | 'subAccountId'
+  | 'subAccountName'
+  | 'counterpartyId'
+  | 'counterpartyName'
+  | 'departmentId'
+  | 'taxCategoryId'
+  | 'amount'
+>
 
 /** ある取引先の、入金を待っている売掛金（発行した請求書の分を除く）。 */
 export interface ReceivableCollection {
@@ -188,16 +202,37 @@ export type DraftSuggestion =
   /** 同じ口座・同じ額の取引が、この明細とは別に記帳してある（手入力・相手口座からの振替）。載せると二重になる。 */
   | { kind: 'recorded'; entryId: number; label: string; confidence: 'high' | 'medium' }
   /** 発行済みの請求書の入金。請求額との差は、源泉徴収税額 withholding と振込手数料 fee とみる。 */
-  | { kind: 'invoice'; documentIds: number[]; label: string; receivable: number; withholding: number; fee: number; confidence: 'high' | 'medium' }
+  | {
+      kind: 'invoice'
+      documentIds: number[]
+      label: string
+      receivable: number
+      withholding: number
+      fee: number
+      confidence: 'high' | 'medium'
+    }
   /** 自分の口座どうしの移動。label は相手の口座。 */
-  | { kind: 'transfer'; outRawId: number; inRawId: number; label: string; confidence: 'high' | 'medium' }
+  | {
+      kind: 'transfer'
+      outRawId: number
+      inRawId: number
+      label: string
+      confidence: 'high' | 'medium'
+    }
   /**
    * 1つの科目では足りない入出金。withheld は源泉徴収された売上、again は前回も科目を分けた明細、
    * receivable はもう入れた売上（売掛金）の入金で、差し引かれた源泉所得税や手数料があればその行も含む。
    * lines は口座の行を除いた分け方。ready ならそのまま確定でき、そうでなければ額や支払者を足してもらう。
    * uncovered は、前回は売掛金を減らしたのに、今回は減らす売掛金が残っていない（売上をまだ入れていないかもしれない）。
    */
-  | { kind: 'split'; reason: 'withheld' | 'receivable' | 'again'; lines: SplitLine[]; ready: boolean; uncovered?: true; confidence: 'high' | 'medium' }
+  | {
+      kind: 'split'
+      reason: 'withheld' | 'receivable' | 'again'
+      lines: SplitLine[]
+      ready: boolean
+      uncovered?: true
+      confidence: 'high' | 'medium'
+    }
 
 export interface DraftView {
   id: number
@@ -247,7 +282,14 @@ export type AuditAction = 'update' | 'unconfirm' | 'delete'
 /** 変更の前後に残した、仕訳の内容（読むのに使う項目だけ）。 */
 export interface EntrySnapshot {
   entry: { entryDate: string; description: string | null; slipNo: string | null }
-  lines: { side: Side; accountId: number; subAccountId: number | null; amount: number; counterpartyId: number | null; taxCategoryId: number | null }[]
+  lines: {
+    side: Side
+    accountId: number
+    subAccountId: number | null
+    amount: number
+    counterpartyId: number | null
+    taxCategoryId: number | null
+  }[]
 }
 
 /** 仕訳の訂正・確定の取り消し・削除の記録。 */

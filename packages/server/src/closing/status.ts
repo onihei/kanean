@@ -26,7 +26,15 @@ export const SUSPENSE = '未確定勘定'
 const RECEIVABLES = ['売上債権', 'その他流動資産']
 const PAYABLES = ['仕入債務', 'その他流動負債']
 /** 決算の手順が別に扱うもの・残っていて当たり前のもの。 */
-const NOT_OPEN_ITEMS = ['仮払消費税', '仮受消費税', '未払消費税', '貸倒引当金', '貸付金', '借入金', '保証金・敷金']
+const NOT_OPEN_ITEMS = [
+  '仮払消費税',
+  '仮受消費税',
+  '未払消費税',
+  '貸倒引当金',
+  '貸付金',
+  '借入金',
+  '保証金・敷金',
+]
 
 /** 決算の手順に出す、この年度の状態。 */
 export function closingStatus(db: DataDb, fiscalYearId: number): ClosingStatus {
@@ -44,8 +52,14 @@ export function closingStatus(db: DataDb, fiscalYearId: number): ClosingStatus {
     oddBalances: oddBalances(db, fiscalYearId),
     invoiceGaps: invoiceGaps(db, fiscalYearId),
     openItems: balances.flatMap((r): OpenItem[] => {
-      const kind = RECEIVABLES.includes(r.categoryName) ? 'receivable' : PAYABLES.includes(r.categoryName) ? 'payable' : null
-      return kind && r.balance !== 0 && !NOT_OPEN_ITEMS.includes(r.accountName) ? [{ accountId: r.accountId, name: r.accountName, kind, balance: r.balance }] : []
+      const kind = RECEIVABLES.includes(r.categoryName)
+        ? 'receivable'
+        : PAYABLES.includes(r.categoryName)
+          ? 'payable'
+          : null
+      return kind && r.balance !== 0 && !NOT_OPEN_ITEMS.includes(r.accountName)
+        ? [{ accountId: r.accountId, name: r.accountName, kind, balance: r.balance }]
+        : []
     }),
     stock: stockState(db, fiscalYearId),
     depreciation: {
@@ -67,7 +81,12 @@ export function closingStatus(db: DataDb, fiscalYearId: number): ClosingStatus {
 
 /** 開始残高を入れてあるか。人が入れるのはいちばん古い年度だけで、その年に始めたのなら入れるものが無くてよい。 */
 export function openingState(db: DataDb, year: FiscalYearRow): ClosingStatus['opening'] {
-  const first = db.select({ id: fiscalYears.id }).from(fiscalYears).orderBy(asc(fiscalYears.startDate)).limit(1).get()
+  const first = db
+    .select({ id: fiscalYears.id })
+    .from(fiscalYears)
+    .orderBy(asc(fiscalYears.startDate))
+    .limit(1)
+    .get()
   if (first?.id !== year.id) return 'carried'
   if (hasFirstOpening(db)) return 'entered'
   const { openedOn } = getBusinessSettings(db)
@@ -85,7 +104,10 @@ export function countUnbookedRows(db: DataDb, from: string, to: string): number 
 }
 
 /** 明細の残高と帳簿の残高を比べた口座の数と、合わなかった口座。 */
-export function accountBalanceCheck(db: DataDb, year: FiscalYearRow): { checked: number; unbalanced: UnbalancedAccount[] } {
+export function accountBalanceCheck(
+  db: DataDb,
+  year: FiscalYearRow,
+): { checked: number; unbalanced: UnbalancedAccount[] } {
   const names = new Map(listServices(db).map((s) => [s.subAccountId, s.name]))
   const { accounts } = reconcileBalances(db, year)
   return {

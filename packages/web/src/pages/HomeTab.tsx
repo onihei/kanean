@@ -1,5 +1,12 @@
 import { compareCell, type BookBackups } from '@kanean/shared'
-import { api, type HomeAccount, type HomeReceivable, type HomeSummary, type McpLinkStatus, type MonthlyTrend } from '../api.js'
+import {
+  api,
+  type HomeAccount,
+  type HomeReceivable,
+  type HomeSummary,
+  type McpLinkStatus,
+  type MonthlyTrend,
+} from '../api.js'
 import { TaxForecastPanel } from '../components/home/TaxForecastPanel.js'
 import { HouseholdNote } from '../components/report.js'
 import { yen } from '../lib/format.js'
@@ -26,7 +33,9 @@ export function HomeTab() {
   const { book, year, readOnly } = useWorkspace()
   const home = useQuery('home', null, api.home)
   const trend = useQuery('trend', null, () => api.monthlyTrend())
-  const forecast = useQuery('forecast', null, () => (readOnly ? Promise.resolve(null) : api.taxForecast()))
+  const forecast = useQuery('forecast', null, () =>
+    readOnly ? Promise.resolve(null) : api.taxForecast(),
+  )
   const link = useQuery('mcpLink', null, api.mcpLink, true)
   const backups = useQuery('backups', { book: book.id }, () => api.backups(book.id), true)
   const queries = [home, trend, forecast]
@@ -58,7 +67,9 @@ export function HomeTab() {
       ) : (
         <div className="stack">
           {errors.length > 0 && <LoadErrors queries={errors} />}
-          {home.data && !readOnly && <Now home={home.data} link={link.data ?? null} backups={backups.data ?? undefined} />}
+          {home.data && !readOnly && (
+            <Now home={home.data} link={link.data ?? null} backups={backups.data ?? undefined} />
+          )}
           {started && home.data && <Kpis home={home.data} trend={trend.data ?? null} />}
           {started ? (
             <div className="report-with-side">
@@ -68,11 +79,16 @@ export function HomeTab() {
               </div>
               <div className="stack">
                 {home.data && <Accounts accounts={home.data.accounts} />}
-                {home.data && !readOnly && home.data.receivables.length > 0 && <Receivables rows={home.data.receivables} today={home.data.today} />}
+                {home.data && !readOnly && home.data.receivables.length > 0 && (
+                  <Receivables rows={home.data.receivables} today={home.data.today} />
+                )}
               </div>
             </div>
           ) : (
-            <Empty icon="pl" title="仕訳を確定すると、ここに売上と経費・口座の残高・税金の見込みが出ます" />
+            <Empty
+              icon="pl"
+              title="仕訳を確定すると、ここに売上と経費・口座の残高・税金の見込みが出ます"
+            />
           )}
         </div>
       )}
@@ -96,19 +112,33 @@ function LoadErrors({ queries }: { queries: readonly Query<unknown>[] }) {
 }
 
 /** はじめの設定（済むまで）と、やること。 */
-function Now({ home, link, backups }: { home: HomeSummary; link: McpLinkStatus | null; backups: BookBackups | undefined }) {
+function Now({
+  home,
+  link,
+  backups,
+}: {
+  home: HomeSummary
+  link: McpLinkStatus | null
+  backups: BookBackups | undefined
+}) {
   const { book, year, years } = useWorkspace()
   const [hidden, setHidden] = useStored<readonly string[]>(`kanean.home.hidden.${book.id}`, [])
-  const setup = setupItems(home, link, years[0].year, inDesktop ? backups : undefined).filter((s) => !s.skip || !hidden.includes(s.key))
+  const setup = setupItems(home, link, years[0].year, inDesktop ? backups : undefined).filter(
+    (s) => !s.skip || !hidden.includes(s.key),
+  )
   const { due } = useDueInvoices()
   const todo = todoItems(home, due, year.year, backups)
   const settingUp = setup.some((s) => !s.done)
   const skip = async ({ key, title }: SetupItem) => {
     // 開始残高が要るかどうかは、決算や残高の確認にも関わるので、帳簿に覚えておく。
-    const mark = (done: boolean) => attempt(() => api.setClosingCheck('noOpening', done, years[0].year))
+    const mark = (done: boolean) =>
+      attempt(() => api.setClosingCheck('noOpening', done, years[0].year))
     if (key !== 'opening') setHidden([...hidden, key])
     else if (!(await mark(true))) return
-    toast(`「${title}」を出さないようにしました`, { label: '元に戻す', onSelect: () => (key === 'opening' ? void mark(false) : setHidden(hidden)) })
+    toast(`「${title}」を出さないようにしました`, {
+      label: '元に戻す',
+      onSelect: () => (key === 'opening' ? void mark(false) : setHidden(hidden)),
+    })
   }
   return (
     <>
@@ -118,7 +148,13 @@ function Now({ home, link, backups }: { home: HomeSummary; link: McpLinkStatus |
   )
 }
 
-function Setup({ items, onSkip }: { items: readonly SetupItem[]; onSkip: (item: SetupItem) => void }) {
+function Setup({
+  items,
+  onSkip,
+}: {
+  items: readonly SetupItem[]
+  onSkip: (item: SetupItem) => void
+}) {
   return (
     <Panel title="はじめの設定" note={`残り${items.filter((s) => !s.done).length}つ`} flush>
       <ul className="todo">
@@ -130,7 +166,12 @@ function Setup({ items, onSkip }: { items: readonly SetupItem[]; onSkip: (item: 
               {!s.done && <span className="muted">{s.detail}</span>}
             </span>
             {!s.done && s.skip && (
-              <button type="button" className="btn btn-sm btn-ghost" aria-label={`${s.skip}: ${s.title}`} onClick={() => onSkip(s)}>
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                aria-label={`${s.skip}: ${s.title}`}
+                onClick={() => onSkip(s)}
+              >
                 {s.skip}
               </button>
             )}
@@ -176,12 +217,24 @@ function Todo({ items, lastCopy }: { items: readonly TodoItem[]; lastCopy: strin
               {t.detail && <span className="muted">{t.detail}</span>}
             </span>
             {t.route ? (
-              <a className="cover btn-link" href={formatHash(t.route)} onClick={t.route.tab === 'raw' ? () => setRawView({ ...RAW_VIEW, state: 'pending' }) : undefined}>
+              <a
+                className="cover btn-link"
+                href={formatHash(t.route)}
+                onClick={
+                  t.route.tab === 'raw'
+                    ? () => setRawView({ ...RAW_VIEW, state: 'pending' })
+                    : undefined
+                }
+              >
                 {t.action}
                 <Icon name="right" size={12} />
               </a>
             ) : (
-              <button type="button" className="btn btn-sm btn-primary" onClick={() => void startNextYear()}>
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                onClick={() => void startNextYear()}
+              >
                 {t.action}
               </button>
             )}
@@ -195,18 +248,27 @@ function Todo({ items, lastCopy }: { items: readonly TodoItem[]; lastCopy: strin
 /** 主な数字。売上・経費・所得は損益計算書と同じ額。 */
 function Kpis({ home, trend }: { home: HomeSummary; trend: MonthlyTrend | null }) {
   const { comparedWith, sales, costOfSales, expenses, income } = home.result
-  const cost = { current: costOfSales.current + expenses.current, prior: costOfSales.prior + expenses.prior }
+  const cost = {
+    current: costOfSales.current + expenses.current,
+    prior: costOfSales.prior + expenses.prior,
+  }
   const cash = home.accounts.filter((a) => a.kind === 'cash')
   const cashIds = new Set(cash.map((a) => a.accountId))
   const cashNow = cash.reduce((s, a) => s + a.balance, 0)
-  const cashStart = trend?.rows.filter((r) => cashIds.has(r.accountId)).reduce((s, r) => s + r.opening, 0) ?? 0
-  const before = (v: { current: number; prior: number }) => comparedWith && <Prior label={comparedWith === 'same_day' ? '前年同期' : '前年'} {...v} />
+  const cashStart =
+    trend?.rows.filter((r) => cashIds.has(r.accountId)).reduce((s, r) => s + r.opening, 0) ?? 0
+  const before = (v: { current: number; prior: number }) =>
+    comparedWith && <Prior label={comparedWith === 'same_day' ? '前年同期' : '前年'} {...v} />
   return (
     <div className="kpis">
       <Kpi label="売上" value={sales.current} href={formatHash({ tab: 'pl' })}>
         {before(sales)}
       </Kpi>
-      <Kpi label={costOfSales.current > 0 ? '売上原価と経費' : '経費'} value={cost.current} href={formatHash({ tab: 'pl' })}>
+      <Kpi
+        label={costOfSales.current > 0 ? '売上原価と経費' : '経費'}
+        value={cost.current}
+        href={formatHash({ tab: 'pl' })}
+      >
         {before(cost)}
       </Kpi>
       <Kpi label="所得" value={income.current} href={formatHash({ tab: 'pl' })}>
@@ -241,7 +303,12 @@ function SalesChart({ trend }: { trend: MonthlyTrend }) {
         </a>
       }
     >
-      <MonthlyChart title="月ごとの売上・経費・所得" labels={trend.months.map((m) => `${Number(m.slice(5))}月`)} series={overviewSeries(trendPlLines(trend))} height={210} />
+      <MonthlyChart
+        title="月ごとの売上・経費・所得"
+        labels={trend.months.map((m) => `${Number(m.slice(5))}月`)}
+        series={overviewSeries(trendPlLines(trend))}
+        height={210}
+      />
       <HouseholdNote trend={trend} />
     </Panel>
   )
@@ -259,7 +326,15 @@ function Accounts({ accounts }: { accounts: readonly HomeAccount[] }) {
   )
 }
 
-function AccountRows({ rows, head, total }: { rows: readonly HomeAccount[]; head?: string; total?: string }) {
+function AccountRows({
+  rows,
+  head,
+  total,
+}: {
+  rows: readonly HomeAccount[]
+  head?: string
+  total?: string
+}) {
   return (
     <ul className="amounts">
       {head && <li className="head">{head}</li>}
@@ -298,8 +373,16 @@ function Receivables({ rows, today }: { rows: readonly HomeReceivable[]; today: 
       <ul className="amounts">
         {rows.slice(0, SHOWN).map((r) => (
           <li key={r.documentId}>
-            <span className={r.dueDate !== null && r.dueDate < today ? 'due error-text' : 'due muted'}>{r.dueDate ? `${Number(r.dueDate.slice(5, 7))}/${Number(r.dueDate.slice(8))}` : '—'}</span>
-            <a className="plain cover ellipsis grow" href={formatHash({ tab: 'invoices', documentId: r.documentId })} title={r.counterpartyName ?? undefined}>
+            <span
+              className={r.dueDate !== null && r.dueDate < today ? 'due error-text' : 'due muted'}
+            >
+              {r.dueDate ? `${Number(r.dueDate.slice(5, 7))}/${Number(r.dueDate.slice(8))}` : '—'}
+            </span>
+            <a
+              className="plain cover ellipsis grow"
+              href={formatHash({ tab: 'invoices', documentId: r.documentId })}
+              title={r.counterpartyName ?? undefined}
+            >
               {r.counterpartyName ?? r.docNo ?? '請求書'}
             </a>
             <Money v={r.amount} />

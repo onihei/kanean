@@ -1,12 +1,38 @@
-import { attributeWithholding, type ReceivableMove, type WithheldEntry, type WithholdingYear } from '@kanean/core'
-import { addDays, explainWithheld, yen, type EntryLineView, type ExpectedWithholding, type IncomeDetailRow, type UnmarkedWithholding, type Yen } from '@kanean/shared'
+import {
+  attributeWithholding,
+  type ReceivableMove,
+  type WithheldEntry,
+  type WithholdingYear,
+} from '@kanean/core'
+import {
+  addDays,
+  explainWithheld,
+  yen,
+  type EntryLineView,
+  type ExpectedWithholding,
+  type IncomeDetailRow,
+  type UnmarkedWithholding,
+  type Yen,
+} from '@kanean/shared'
 import { and, asc, eq, inArray, isNotNull, isNull, ne, or, sum } from 'drizzle-orm'
-import { counterparties, documents, fiscalYears, journalEntries, journalLines, openingBalances, subAccounts } from '../db/data/schema.js'
+import {
+  counterparties,
+  documents,
+  fiscalYears,
+  journalEntries,
+  journalLines,
+  openingBalances,
+  subAccounts,
+} from '../db/data/schema.js'
 import { findAccountIdByName, requireFiscalYear, requireOpenYearId } from '../db/lookups.js'
 import type { DataDb } from '../db/router.js'
 import { getEntry, updateEntry } from '../journal/entries.js'
 import { RECEIVABLE } from '../journal/openReceivables.js'
-import { findWithheldAccount, requireWithheldAccount, type WithheldAccount } from '../journal/withheldAccount.js'
+import {
+  findWithheldAccount,
+  requireWithheldAccount,
+  type WithheldAccount,
+} from '../journal/withheldAccount.js'
 import { counterpartyAddress } from '../masters/counterparties.js'
 import { accountMetaById } from '../reports/base.js'
 
@@ -25,14 +51,16 @@ export interface WithheldTax {
 }
 
 /** その区分の科目。 */
-const accountsIn = (db: DataDb, section: '売上' | '経費'): number[] => [...accountMetaById(db).values()].flatMap((a) => (a.section === section ? a.accountId : []))
+const accountsIn = (db: DataDb, section: '売上' | '経費'): number[] =>
+  [...accountMetaById(db).values()].flatMap((a) => (a.section === section ? a.accountId : []))
 
 export function withheldTax(db: DataDb, fiscalYearId: number): WithheldTax {
   const fy = requireFiscalYear(db, fiscalYearId)
   const receivableId = findAccountIdByName(db, RECEIVABLE)
   const withheld = findWithheldAccount(db)
   const none = yen(0)
-  if (!withheld || receivableId === null) return { total: none, rows: [], prior: none, later: none, unpaid: none, expected: [] }
+  if (!withheld || receivableId === null)
+    return { total: none, rows: [], prior: none, later: none, unpaid: none, expected: [] }
 
   const next = db
     .select({ id: fiscalYears.id })
@@ -59,14 +87,28 @@ export function withheldTax(db: DataDb, fiscalYearId: number): WithheldTax {
   )
   const waiting = new Map(
     db
-      .select({ id: journalEntries.id, date: journalEntries.entryDate, source: journalEntries.source })
+      .select({
+        id: journalEntries.id,
+        date: journalEntries.entryDate,
+        source: journalEntries.source,
+      })
       .from(journalEntries)
-      .where(inArray(journalEntries.id, result.expected.map((e) => e.entryId)))
+      .where(
+        inArray(
+          journalEntries.id,
+          result.expected.map((e) => e.entryId),
+        ),
+      )
       .all()
       .map((e) => [e.id, e]),
   )
   return {
-    total: yen(Math.max(0, result.rows.reduce((sum, r) => sum + r.withholding, 0))),
+    total: yen(
+      Math.max(
+        0,
+        result.rows.reduce((sum, r) => sum + r.withholding, 0),
+      ),
+    ),
     rows: result.rows.map(({ payer, revenue, withholding }) => ({
       counterpartyId: payer,
       payerName: (payer !== null && payers.get(payer)?.name) || null,
@@ -89,21 +131,42 @@ export function withheldTax(db: DataDb, fiscalYearId: number): WithheldTax {
 }
 
 /** 売掛金の開始残高（補助科目ごと）。 */
-function openingReceivables(db: DataDb, fiscalYearId: number, accountId: number): Map<number | null, number> {
+function openingReceivables(
+  db: DataDb,
+  fiscalYearId: number,
+  accountId: number,
+): Map<number | null, number> {
   const opening = new Map<number | null, number>()
   const rows = db
     .select()
     .from(openingBalances)
-    .where(and(eq(openingBalances.fiscalYearId, fiscalYearId), eq(openingBalances.accountId, accountId)))
+    .where(
+      and(eq(openingBalances.fiscalYearId, fiscalYearId), eq(openingBalances.accountId, accountId)),
+    )
     .all()
-  for (const { subAccountId, side, amount } of rows) opening.set(subAccountId, (opening.get(subAccountId) ?? 0) + (side === 'debit' ? amount : -amount))
+  for (const { subAccountId, side, amount } of rows)
+    opening.set(
+      subAccountId,
+      (opening.get(subAccountId) ?? 0) + (side === 'debit' ? amount : -amount),
+    )
   return opening
 }
 
 /** 1年分の、売掛金の動きと、源泉所得税のある仕訳。 */
-function yearOf(db: DataDb, fiscalYearId: number, receivableId: number, withheld: WithheldAccount): WithholdingYear {
-  const inYear = and(eq(journalEntries.fiscalYearId, fiscalYearId), eq(journalEntries.status, 'confirmed'))
-  const isWithheld = and(eq(journalLines.accountId, withheld.accountId), eq(journalLines.subAccountId, withheld.subAccountId))
+function yearOf(
+  db: DataDb,
+  fiscalYearId: number,
+  receivableId: number,
+  withheld: WithheldAccount,
+): WithholdingYear {
+  const inYear = and(
+    eq(journalEntries.fiscalYearId, fiscalYearId),
+    eq(journalEntries.status, 'confirmed'),
+  )
+  const isWithheld = and(
+    eq(journalLines.accountId, withheld.accountId),
+    eq(journalLines.subAccountId, withheld.subAccountId),
+  )
   const lines = db
     .select({
       entryId: journalLines.entryId,
@@ -132,17 +195,35 @@ function yearOf(db: DataDb, fiscalYearId: number, receivableId: number, withheld
       if (payer !== null && !payers.has(l.entryId)) payers.set(l.entryId, payer)
       continue
     }
-    const entry = entries.get(l.entryId) ?? entries.set(l.entryId, { entryId: l.entryId, payer: null, withheld: 0, sales: 0 }).get(l.entryId)!
+    const entry =
+      entries.get(l.entryId) ??
+      entries
+        .set(l.entryId, { entryId: l.entryId, payer: null, withheld: 0, sales: 0 })
+        .get(l.entryId)!
     entry.withheld += side === 'debit' ? l.amount : -l.amount
     entry.payer ??= payer
   }
   if (entries.size === 0) return { receivables, withheld: [] }
 
-  const cutEntries = db.select({ id: journalLines.entryId }).from(journalLines).innerJoin(journalEntries, eq(journalLines.entryId, journalEntries.id)).where(and(inYear, isWithheld))
-  const sales = db
-    .select({ entryId: journalLines.entryId, side: journalLines.side, amount: journalLines.amount, payer: journalLines.counterpartyId })
+  const cutEntries = db
+    .select({ id: journalLines.entryId })
     .from(journalLines)
-    .where(and(inArray(journalLines.accountId, accountsIn(db, '売上')), inArray(journalLines.entryId, cutEntries)))
+    .innerJoin(journalEntries, eq(journalLines.entryId, journalEntries.id))
+    .where(and(inYear, isWithheld))
+  const sales = db
+    .select({
+      entryId: journalLines.entryId,
+      side: journalLines.side,
+      amount: journalLines.amount,
+      payer: journalLines.counterpartyId,
+    })
+    .from(journalLines)
+    .where(
+      and(
+        inArray(journalLines.accountId, accountsIn(db, '売上')),
+        inArray(journalLines.entryId, cutEntries),
+      ),
+    )
     .all()
   for (const { entryId, side, amount, payer } of sales) {
     const entry = entries.get(entryId)!
@@ -166,14 +247,24 @@ export function markExpectedWithholding(db: DataDb, fiscalYearId: number): numbe
       .expected.filter((e) => !e.invoiced)
       .map(({ entryId, receivable, withholding }) => {
         const { lines, ...entry } = getEntry(db, entryId)
-        const isDue = (l: EntryLineView) => l.accountId === receivableId && l.side === 'debit' && l.amount === receivable
+        const isDue = (l: EntryLineView) =>
+          l.accountId === receivableId && l.side === 'debit' && l.amount === receivable
         const at = lines.findIndex(isDue)
         if (at < 0) throw new Error('売上の仕訳が変わっています。画面を開き直してください')
         const { counterpartyId, departmentId } = lines[at]
-        const marked = { side: 'debit' as const, ...account, amount: withholding, counterpartyId, departmentId }
+        const marked = {
+          side: 'debit' as const,
+          ...account,
+          amount: withholding,
+          counterpartyId,
+          departmentId,
+        }
         return updateEntry(db, entryId, {
           ...entry,
-          lines: [...lines.map((l, i) => (i === at ? { ...l, amount: receivable - withholding } : l)), marked],
+          lines: [
+            ...lines.map((l, i) => (i === at ? { ...l, amount: receivable - withholding } : l)),
+            marked,
+          ],
           note: '入金のときに引かれる源泉徴収を入れた',
         })
       }),
@@ -185,10 +276,22 @@ export function unmarkedWithholding(db: DataDb, fiscalYearId: number): UnmarkedW
   const withheld = findWithheldAccount(db)
   const receivableId = findAccountIdByName(db, RECEIVABLE)
   if (!withheld || receivableId === null) return []
-  const inYear = and(eq(journalEntries.fiscalYearId, fiscalYearId), eq(journalEntries.status, 'confirmed'))
-  const earned = and(inYear, eq(journalLines.side, 'credit'), inArray(journalLines.accountId, [receivableId, ...accountsIn(db, '売上')]))
+  const inYear = and(
+    eq(journalEntries.fiscalYearId, fiscalYearId),
+    eq(journalEntries.status, 'confirmed'),
+  )
+  const earned = and(
+    inYear,
+    eq(journalLines.side, 'credit'),
+    inArray(journalLines.accountId, [receivableId, ...accountsIn(db, '売上')]),
+  )
   const suspects = db
-    .select({ entryId: journalLines.entryId, accountId: journalLines.accountId, subAccountId: journalLines.subAccountId, amount: journalLines.amount })
+    .select({
+      entryId: journalLines.entryId,
+      accountId: journalLines.accountId,
+      subAccountId: journalLines.subAccountId,
+      amount: journalLines.amount,
+    })
     .from(journalLines)
     .innerJoin(journalEntries, eq(journalLines.entryId, journalEntries.id))
     .where(
@@ -197,9 +300,22 @@ export function unmarkedWithholding(db: DataDb, fiscalYearId: number): UnmarkedW
         eq(journalLines.side, 'debit'),
         or(
           inArray(journalLines.accountId, accountsIn(db, '経費')),
-          and(eq(journalLines.accountId, withheld.accountId), or(isNull(journalLines.subAccountId), ne(journalLines.subAccountId, withheld.subAccountId))),
+          and(
+            eq(journalLines.accountId, withheld.accountId),
+            or(
+              isNull(journalLines.subAccountId),
+              ne(journalLines.subAccountId, withheld.subAccountId),
+            ),
+          ),
         ),
-        inArray(journalLines.entryId, db.select({ id: journalLines.entryId }).from(journalLines).innerJoin(journalEntries, eq(journalLines.entryId, journalEntries.id)).where(earned)),
+        inArray(
+          journalLines.entryId,
+          db
+            .select({ id: journalLines.entryId })
+            .from(journalLines)
+            .innerJoin(journalEntries, eq(journalLines.entryId, journalEntries.id))
+            .where(earned),
+        ),
       ),
     )
     .orderBy(asc(journalEntries.entryDate), asc(journalEntries.id))
@@ -221,7 +337,9 @@ export function unmarkedWithholding(db: DataDb, fiscalYearId: number): UnmarkedW
     const gross = grossOf.get(entryId)!
     if (explainWithheld(yen(gross), yen(gross - amount))?.fee !== 0) continue
     const key = `${accountId}/${subAccountId}`
-    const group = found.get(key) ?? found.set(key, { accountId, subAccountId, entryIds: [], amount: yen(0) }).get(key)!
+    const group =
+      found.get(key) ??
+      found.set(key, { accountId, subAccountId, entryIds: [], amount: yen(0) }).get(key)!
     group.entryIds.push(entryId)
     group.amount = yen(group.amount + amount)
   }

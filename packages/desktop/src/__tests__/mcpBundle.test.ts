@@ -2,7 +2,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { BUNDLE_FILENAME, BundleMissingError, bundleStatus, bundledVersion, exportBundle, type BundleEnv } from '../mcpBundle.js'
+import {
+  BUNDLE_FILENAME,
+  BundleMissingError,
+  bundleStatus,
+  bundledVersion,
+  exportBundle,
+  type BundleEnv,
+} from '../mcpBundle.js'
 import { desktopRoutes } from '../desktopRoutes.js'
 import { desktopEnv } from './env.js'
 

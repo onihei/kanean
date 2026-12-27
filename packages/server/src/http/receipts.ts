@@ -70,10 +70,7 @@ export function receiptSkillRoutes(router: DbRouter): Hono<{ Variables: BookVari
     const { image, ...rest } = parsed.data
     const bytes = Buffer.from(image.base64, 'base64')
     if (bytes.length === 0) {
-      return c.json(
-        { error: { code: 'validation_error', message: '画像が空です' } },
-        400,
-      )
+      return c.json({ error: { code: 'validation_error', message: '画像が空です' } }, 400)
     }
     if (bytes.length > MAX_IMAGE_BYTES) {
       return c.json(

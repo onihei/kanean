@@ -8,7 +8,15 @@ import { CrawlerUnavailableError, getCrawler } from './crawler.js'
 import { dumpIfRequested } from './dump.js'
 import { findTarget, resolveRange } from './range.js'
 import { advanceWatermark, prevDay } from './watermark.js'
-import { deleteJob, listJobs, loadJob, purgeJobs, saveJob, toView, type PersistedJob } from './store.js'
+import {
+  deleteJob,
+  listJobs,
+  loadJob,
+  purgeJobs,
+  saveJob,
+  toView,
+  type PersistedJob,
+} from './store.js'
 import type { ImportCounts, JobView } from './types.js'
 import { isTerminal } from './types.js'
 
@@ -187,9 +195,12 @@ async function crawl(
 function describe(counts: ImportCounts): string {
   if (counts.accepted === 0 && counts.duplicated === 0 && counts.failed === 0)
     return '期間内に新しい明細はありませんでした'
-  const unresolvedTail = counts.unresolved > 0 ? `（うち ${counts.unresolved} 件は科目が未確定）` : ''
+  const unresolvedTail =
+    counts.unresolved > 0 ? `（うち ${counts.unresolved} 件は科目が未確定）` : ''
   const failedTail =
-    counts.failed > 0 ? `。${counts.failed} 件は取得できませんでした（再実行で再取得を試みます）` : ''
+    counts.failed > 0
+      ? `。${counts.failed} 件は取得できませんでした（再実行で再取得を試みます）`
+      : ''
   return `${counts.accepted} 件を取り込みました${unresolvedTail}${failedTail}`
 }
 
@@ -207,7 +218,10 @@ function advanceIfContinuous(job: PersistedJob, result: ScrapeResult): void {
   if (!failed.length) return
   const gotAny = (result.orders?.length ?? 0) > 0 || (result.transactions?.length ?? 0) > 0
   if (!gotAny) return
-  const firstFailure = failed.reduce((a, f) => (f.orderDate < a ? f.orderDate : a), failed[0].orderDate)
+  const firstFailure = failed.reduce(
+    (a, f) => (f.orderDate < a ? f.orderDate : a),
+    failed[0].orderDate,
+  )
   const contiguousUntil = prevDay(firstFailure)
   if (contiguousUntil < result.range.since) return
   advanceWatermark(dataDir(), job.bookId, job.source, {

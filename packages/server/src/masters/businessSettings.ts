@@ -1,4 +1,11 @@
-import { isDate, phoneNumber, type BusinessCategory, type BusinessSettingsView, type BusinessSettingsPatch, type RecordMethod } from '@kanean/shared'
+import {
+  isDate,
+  phoneNumber,
+  type BusinessCategory,
+  type BusinessSettingsView,
+  type BusinessSettingsPatch,
+  type RecordMethod,
+} from '@kanean/shared'
 export type { BusinessSettingsView, BusinessSettingsPatch }
 import { eq } from 'drizzle-orm'
 import type { DataDb } from '../db/router.js'
@@ -38,7 +45,21 @@ const DEFAULTS: BusinessSettingsView = {
 }
 
 /** どれかを入れてあれば、事業の情報を入力したとみなす項目。 */
-const FILLED_IN = ['businessName', 'ownerName', 'ownerNameKana', 'phone', 'postalCode', 'address', 'email', 'taxOffice', 'invoiceRegNo', 'bankAccount', 'industry', 'prefecture', 'openedOn'] as const
+const FILLED_IN = [
+  'businessName',
+  'ownerName',
+  'ownerNameKana',
+  'phone',
+  'postalCode',
+  'address',
+  'email',
+  'taxOffice',
+  'invoiceRegNo',
+  'bankAccount',
+  'industry',
+  'prefecture',
+  'openedOn',
+] as const
 
 export function getBusinessSettings(db: DataDb): BusinessSettingsView {
   const row = db.select().from(businessSettings).all()[0]
@@ -71,9 +92,15 @@ export function getBusinessSettings(db: DataDb): BusinessSettingsView {
 }
 
 /** その年度のうち、事業をしていた期間。開業した年は、開業の日から。 */
-export function businessPeriod(db: DataDb, { startDate, endDate }: { startDate: string; endDate: string }): { from: string; to: string } {
+export function businessPeriod(
+  db: DataDb,
+  { startDate, endDate }: { startDate: string; endDate: string },
+): { from: string; to: string } {
   const { openedOn } = getBusinessSettings(db)
-  return { from: openedOn !== null && openedOn > startDate && openedOn <= endDate ? openedOn : startDate, to: endDate }
+  return {
+    from: openedOn !== null && openedOn > startDate && openedOn <= endDate ? openedOn : startDate,
+    to: endDate,
+  }
 }
 
 /** 「第N種」（税区分マスタと同じ表記）→ 事業区分の番号。 */
@@ -109,24 +136,35 @@ const ACCOUNTING_METHODS = new Set(['tax_included', 'tax_excluded'])
 export function setRecordMethod(db: DataDb, depreciationRecordMethod: RecordMethod): void {
   const now = new Date().toISOString()
   const existing = db.select({ id: businessSettings.id }).from(businessSettings).get()
-  if (existing) db.update(businessSettings).set({ depreciationRecordMethod, updatedAt: now }).where(eq(businessSettings.id, existing.id)).run()
-  else db.insert(businessSettings).values({ depreciationRecordMethod, createdAt: now, updatedAt: now }).run()
+  if (existing)
+    db.update(businessSettings)
+      .set({ depreciationRecordMethod, updatedAt: now })
+      .where(eq(businessSettings.id, existing.id))
+      .run()
+  else
+    db.insert(businessSettings)
+      .values({ depreciationRecordMethod, createdAt: now, updatedAt: now })
+      .run()
 }
 
 /** 単一行を upsert（送られたフィールドのみ反映）。区分系は許容値を検証。 */
 export function updateBusinessSettings(db: DataDb, patch: BusinessSettingsPatch): void {
-  if (patch.accountingMethod !== undefined && !ACCOUNTING_METHODS.has(patch.accountingMethod)) throw new Error('accountingMethod が不正（tax_included/tax_excluded）')
+  if (patch.accountingMethod !== undefined && !ACCOUNTING_METHODS.has(patch.accountingMethod))
+    throw new Error('accountingMethod が不正（tax_included/tax_excluded）')
 
   const now = new Date().toISOString()
   // updatedAt は必須（notNull）。Partial だと挿入時に undefined 許容となり型が合わないため必須で固定する。
-  const set: Partial<typeof businessSettings.$inferInsert> & { updatedAt: string } = { updatedAt: now }
+  const set: Partial<typeof businessSettings.$inferInsert> & { updatedAt: string } = {
+    updatedAt: now,
+  }
   for (const k of TEXT_FIELDS) {
     const v = patch[k]
     if (v !== undefined) set[k] = blankToNull(v)
   }
   if (patch.postalCode !== undefined) set.postalCode = normalizePostalCode(patch.postalCode)
   if (patch.phone !== undefined) set.phone = normalizePhone(patch.phone)
-  if (patch.taxOffice !== undefined) set.taxOffice = blankToNull(patch.taxOffice)?.replace(/税務署$/, '') || null
+  if (patch.taxOffice !== undefined)
+    set.taxOffice = blankToNull(patch.taxOffice)?.replace(/税務署$/, '') || null
   if (patch.invoiceRegNo !== undefined) set.invoiceRegNo = normalizeInvoiceRegNo(patch.invoiceRegNo)
   if (patch.openedOn !== undefined) set.openedOn = openingDay(patch.openedOn)
   if (patch.ebookStorage !== undefined) set.ebookStorage = patch.ebookStorage
@@ -137,6 +175,8 @@ export function updateBusinessSettings(db: DataDb, patch: BusinessSettingsPatch)
   if (existing) {
     db.update(businessSettings).set(set).where(eq(businessSettings.id, existing.id)).run()
   } else {
-    db.insert(businessSettings).values({ ...set, createdAt: now }).run()
+    db.insert(businessSettings)
+      .values({ ...set, createdAt: now })
+      .run()
   }
 }

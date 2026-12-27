@@ -15,24 +15,46 @@ export function TaxForecastPanel({ forecast, year }: { forecast: TaxForecast; ye
   const { projected, prepaid, atFiling, elapsedMonths, months } = forecast
   const { incomeTax, consumption } = atFiling
   const taxes = [
-    { name: '所得税', amount: incomeTax.amount, when: incomeTax.amount < 0 ? '申告すると戻る額' : `${deadlineText(incomeTax.due)}まで` },
-    { name: '消費税', amount: forecast.consumptionNote ? null : consumption.amount, when: forecast.consumptionNote ?? (consumption.amount < 0 ? '申告すると戻る額' : `${deadlineText(consumption.due)}まで`) },
+    {
+      name: '所得税',
+      amount: incomeTax.amount,
+      when: incomeTax.amount < 0 ? '申告すると戻る額' : `${deadlineText(incomeTax.due)}まで`,
+    },
+    {
+      name: '消費税',
+      amount: forecast.consumptionNote ? null : consumption.amount,
+      when:
+        forecast.consumptionNote ??
+        (consumption.amount < 0 ? '申告すると戻る額' : `${deadlineText(consumption.due)}まで`),
+    },
     { name: '住民税', amount: projected.residentTax, when: `${year + 1}年6月から4回` },
     { name: '個人事業税', amount: projected.businessTax, when: `${year + 1}年8月と11月` },
   ]
   const total = taxes.reduce((sum, t) => sum + (t.amount ?? 0), 0)
-  const assumed = forecast.assumed.map((a) => ({ depreciation: '減価償却', proration: '家事按分' })[a]).join('と')
+  const assumed = forecast.assumed
+    .map((a) => ({ depreciation: '減価償却', proration: '家事按分' })[a])
+    .join('と')
   /** 見込む期間。開業した年は、開業した月から12月まで。 */
   const span = months === 12 ? '1年分' : `${months}か月分`
   return (
-    <Panel title="税金の見込み" note={elapsedMonths < months ? `${elapsedMonths}か月分の記帳を${span}に延ばした概算` : `${span}の記帳からの概算`}>
+    <Panel
+      title="税金の見込み"
+      note={
+        elapsedMonths < months
+          ? `${elapsedMonths}か月分の記帳を${span}に延ばした概算`
+          : `${span}の記帳からの概算`
+      }
+    >
       <div className="forecast">
         <div className="forecast-total">
-          <span className="sub small">{total < 0 ? 'これから戻る見込み' : 'これから納める見込み'}</span>
+          <span className="sub small">
+            {total < 0 ? 'これから戻る見込み' : 'これから納める見込み'}
+          </span>
           <Money v={Math.abs(total)} unit zero="0" />
           {prepaid > 0 && (
             <span className="muted small">
-              {span}は{yen(projected.totalTax)}。うち{yen(prepaid)}は、源泉徴収などで先に納める分です
+              {span}は{yen(projected.totalTax)}。うち{yen(prepaid)}
+              は、源泉徴収などで先に納める分です
             </span>
           )}
         </div>
@@ -55,7 +77,8 @@ export function TaxForecastPanel({ forecast, year }: { forecast: TaxForecast; ye
             <div>
               <dt>ふるさと納税の目安</dt>
               <dd>
-                {yen(projected.donationLimit)}まで<span className="muted">（自己負担が2,000円で済む見込みの額）</span>
+                {yen(projected.donationLimit)}まで
+                <span className="muted">（自己負担が2,000円で済む見込みの額）</span>
               </dd>
             </div>
           )}
@@ -63,14 +86,16 @@ export function TaxForecastPanel({ forecast, year }: { forecast: TaxForecast; ye
             <div>
               <dt>次の年分の前払い</dt>
               <dd>
-                {yen(forecast.nextYearPrepayment)}ずつ<span className="muted">（{year + 1}年7月と11月の予定納税）</span>
+                {yen(forecast.nextYearPrepayment)}ずつ
+                <span className="muted">（{year + 1}年7月と11月の予定納税）</span>
               </dd>
             </div>
           )}
         </dl>
       )}
       <p className="muted small">
-        {assumed && `${assumed}は、まだ仕訳を入れていないので、いまの登録から計算した額で見込んでいます。`}
+        {assumed &&
+          `${assumed}は、まだ仕訳を入れていないので、いまの登録から計算した額で見込んでいます。`}
         国民健康保険料は入っていません。
         {projected.businessTax > 0 && (
           <>
@@ -90,9 +115,14 @@ export function TaxForecastPanel({ forecast, year }: { forecast: TaxForecast; ye
 function WhatIf({ base, span }: { base: number; span: string }) {
   const [expense, setExpense] = useState<number | null>(null)
   const [deduction, setDeduction] = useState<number | null>(null)
-  const params = useDeferredValue({ extraExpense: Math.max(0, expense ?? 0), extraDeduction: Math.max(0, deduction ?? 0) })
+  const params = useDeferredValue({
+    extraExpense: Math.max(0, expense ?? 0),
+    extraDeduction: Math.max(0, deduction ?? 0),
+  })
   const asked = params.extraExpense > 0 || params.extraDeduction > 0
-  const query = useQuery('whatIf', params, () => (asked ? api.taxForecast(params) : Promise.resolve(null)))
+  const query = useQuery('whatIf', params, () =>
+    asked ? api.taxForecast(params) : Promise.resolve(null),
+  )
   const change = asked ? query.data?.whatIf?.delta : undefined
   return (
     <div className="what-if">
@@ -112,11 +142,20 @@ function WhatIf({ base, span }: { base: number; span: string }) {
         {query.error ? (
           <span className="error-text">{query.error}</span>
         ) : change === undefined ? (
-          <span className="muted">金額を入れると、税金の違いを計算します（小規模企業共済や iDeCo は所得控除へ）</span>
+          <span className="muted">
+            金額を入れると、税金の違いを計算します（小規模企業共済や iDeCo は所得控除へ）
+          </span>
         ) : (
           <>
-            税金は<b className="num">{change === 0 ? '変わりません' : ` ${yen(Math.abs(change))}${change < 0 ? '減ります' : '増えます'}`}</b>
-            <span className="muted">（{span} {yen(base + change)}）</span>
+            税金は
+            <b className="num">
+              {change === 0
+                ? '変わりません'
+                : ` ${yen(Math.abs(change))}${change < 0 ? '減ります' : '増えます'}`}
+            </b>
+            <span className="muted">
+              （{span} {yen(base + change)}）
+            </span>
           </>
         )}
       </output>

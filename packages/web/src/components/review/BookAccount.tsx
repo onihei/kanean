@@ -35,7 +35,10 @@ export function useBookAccount(kind: ServiceKind, names: readonly string[]) {
     label: freeName(names[0] ?? '', taken),
     problems: {
       account: value === '' && 'どれの続きにするか、新しく作るかを選んでください',
-      name: fresh && taken.some((t) => foldText(t) === foldText(name.trim())) && 'この呼び名の口座は、もうあります',
+      name:
+        fresh &&
+        taken.some((t) => foldText(t) === foldText(name.trim())) &&
+        'この呼び名の口座は、もうあります',
     },
     input: { subAccountId: fresh ? null : Number(value), name: name.trim() || null },
   }
@@ -47,7 +50,12 @@ export type BookAccount = ReturnType<typeof useBookAccount>
 export function BookAccountField({ book, error }: { book: BookAccount; error?: string }) {
   if (book.choices.length === 0) return null
   return (
-    <Field label="帳簿のどの口座か" error={error} hint={!book.fresh && book.value !== '' && 'いままでの仕訳と残高に続けて取り込みます'} style={{ width: 300 }}>
+    <Field
+      label="帳簿のどの口座か"
+      error={error}
+      hint={!book.fresh && book.value !== '' && 'いままでの仕訳と残高に続けて取り込みます'}
+      style={{ width: 300 }}
+    >
       <select value={book.value} onChange={(e) => book.pick(e.target.value)}>
         {book.value === '' && (
           <option value="" disabled>

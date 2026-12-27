@@ -1,7 +1,12 @@
 import { isYen } from '@kanean/shared'
 import type { ItemInput, Item } from '@kanean/shared'
 export type { ItemInput }
-import { definedEntries, getByIdOrThrow, setActiveById, trimToNull as t } from '../db/crudHelpers.js'
+import {
+  definedEntries,
+  getByIdOrThrow,
+  setActiveById,
+  trimToNull as t,
+} from '../db/crudHelpers.js'
 import { asc, eq } from 'drizzle-orm'
 import type { DataDb } from '../db/router.js'
 import { items } from '../db/data/schema.js'
@@ -52,7 +57,11 @@ function getItem(db: DataDb, id: number): ItemRow {
 
 export function createItem(db: DataDb, input: ItemInput): number {
   const fields = buildFields(input)
-  return db.insert(items).values({ ...fields, isActive: true }).returning().all()[0].id
+  return db
+    .insert(items)
+    .values({ ...fields, isActive: true })
+    .returning()
+    .all()[0].id
 }
 
 export function updateItem(db: DataDb, id: number, input: ItemInput): void {

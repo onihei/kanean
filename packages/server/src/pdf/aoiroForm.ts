@@ -14,7 +14,14 @@ import { buildBlueStatementReport } from '../taxreturn/blueStatement.js'
 import { loadOverlay, UnsupportedFormYearError } from './assets.js'
 import { METHOD_SHORT, ratioText } from './depreciationText.js'
 import { FormPage, monthDay, type FormRect, type TextOptions } from './formPage.js'
-import { AOIRO_WIDTH, aoiroLayout, cell, type AoiroLayout, type DepreciationCol, type GridDef } from './templates/aoiro.js'
+import {
+  AOIRO_WIDTH,
+  aoiroLayout,
+  cell,
+  type AoiroLayout,
+  type DepreciationCol,
+  type GridDef,
+} from './templates/aoiro.js'
 
 /**
  * 青色申告決算書（一般用・官製様式4ページ）への記入。欄の位置は年分ごとに templates/aoiro.ts が持つ。
@@ -37,12 +44,28 @@ export async function renderAoiroForm(db: DataDb, fiscalYearId: number): Promise
   drawPartners(forms[2], layout.partners.sales, report.salesPartners)
   drawPartners(forms[2], layout.partners.purchase, report.purchasePartners)
   drawDepreciation(forms[2], layout.depreciation, report.depreciation)
-  drawPayees(forms[2], layout.interest, report.interest.rows, ['outstanding', 'paid', 'expense'], (r) => ({ outstanding: r.outstanding ?? 0, paid: r.paid, expense: r.amount }))
-  drawPayees(forms[2], layout.fees, report.professionalFees.rows, ['paid', 'expense', 'withholding'], (r) => ({ paid: r.paid, expense: r.amount, withholding: r.withholding }))
+  drawPayees(
+    forms[2],
+    layout.interest,
+    report.interest.rows,
+    ['outstanding', 'paid', 'expense'],
+    (r) => ({ outstanding: r.outstanding ?? 0, paid: r.paid, expense: r.amount }),
+  )
+  drawPayees(
+    forms[2],
+    layout.fees,
+    report.professionalFees.rows,
+    ['paid', 'expense', 'withholding'],
+    (r) => ({ paid: r.paid, expense: r.amount, withholding: r.withholding }),
+  )
   forms[2].paragraph(layout.specialNotes, report.specialNotes)
   drawBalanceSheet(forms[3], layout.sheet, report, year)
   const { heading } = layout
-  forms[heading.page].text(heading.year, String(year.year - 2018), { align: 'center', size: 13, pad: 2 })
+  forms[heading.page].text(heading.year, String(year.year - 2018), {
+    align: 'center',
+    size: 13,
+    pad: 2,
+  })
   forms[heading.page].text(heading.name, settings.ownerName, { size: 11 })
   return doc.save()
 }
@@ -83,9 +106,22 @@ function drawIncomeStatement(
 
   const size = { size: 11 }
   const boxes = [
-    pl.sales, pl.openStock, pl.purchase, pl.subtotalCost, pl.closeStock, pl.costOfSales, pl.grossProfit,
-    ...pl.expenses, pl.expenseTotal, pl.netBeforeAdjust,
-    pl.reserveBack, pl.senju, pl.reserveIn, pl.incomeBeforeDeduction, pl.blueDeduction, pl.income,
+    pl.sales,
+    pl.openStock,
+    pl.purchase,
+    pl.subtotalCost,
+    pl.closeStock,
+    pl.costOfSales,
+    pl.grossProfit,
+    ...pl.expenses,
+    pl.expenseTotal,
+    pl.netBeforeAdjust,
+    pl.reserveBack,
+    pl.senju,
+    pl.reserveIn,
+    pl.incomeBeforeDeduction,
+    pl.blueDeduction,
+    pl.income,
   ]
   for (const box of boxes) {
     page.amount(f.amounts[box.code], box.amount, size)
@@ -124,21 +160,39 @@ function drawBreakdowns(page: FormPage, f: AoiroLayout, report: BlueStatementRep
     page.text({ x0, x1, y0, y1: middle }, r.address, { size: 9 })
     page.text({ x0, x1, y0: middle, y1 }, name, { size: 10 })
     const paid = cell(f.rent, 'paid', i)
-    page.amount({ ...paid, y0: (paid.y0 + paid.y1) / 2 }, rows.reduce((t, x) => t + x.paid, 0), { pad: YEN_MARK_PAD })
-    page.amount(cell(f.rent, 'expense', i), rows.reduce((t, x) => t + x.amount, 0), { pad: YEN_MARK_PAD })
+    page.amount(
+      { ...paid, y0: (paid.y0 + paid.y1) / 2 },
+      rows.reduce((t, x) => t + x.paid, 0),
+      { pad: YEN_MARK_PAD },
+    )
+    page.amount(
+      cell(f.rent, 'expense', i),
+      rows.reduce((t, x) => t + x.amount, 0),
+      { pad: YEN_MARK_PAD },
+    )
   })
 
   const s = report.summary
   // ⑦欄は上に「（赤字のときは0）」が印字されているので、下に寄せる。
   const before = cell(f.deduction, 'value', 1)
-  page.amount({ ...before, y0: before.y0 + 26 }, Math.max(0, s.incomeBeforeDeduction), { pad: YEN_MARK_PAD })
+  page.amount({ ...before, y0: before.y0 + 26 }, Math.max(0, s.incomeBeforeDeduction), {
+    pad: YEN_MARK_PAD,
+  })
   if (s.deductionLimit > 0) {
-    page.amount(cell(f.deduction, 'value', s.deductionLimit > 100_000 ? 3 : 5), s.deduction, { pad: YEN_MARK_PAD })
+    page.amount(cell(f.deduction, 'value', s.deductionLimit > 100_000 ? 3 : 5), s.deduction, {
+      pad: YEN_MARK_PAD,
+    })
   }
 
   const reserve = report.reserveAllowance
   if (reserve.total > 0) {
-    const values = [reserve.individual, reserve.grossReceivables, reserve.limit, reserve.lumpReserve, reserve.total]
+    const values = [
+      reserve.individual,
+      reserve.grossReceivables,
+      reserve.limit,
+      reserve.lumpReserve,
+      reserve.total,
+    ]
     values.forEach((v, i) => page.amount(cell(f.reserve, 'value', i), v, { pad: YEN_MARK_PAD }))
   }
 }
@@ -147,7 +201,9 @@ function drawBreakdowns(page: FormPage, f: AoiroLayout, report: BlueStatementRep
 function drawPeople(
   page: FormPage,
   /** others は「その他（人分）」の人数欄。氏名の行の次にあり、無い表もある。 */
-  grid: GridDef<'name' | 'pay' | 'total'> & { cols: { others?: AoiroLayout['salary']['cols']['others'] } },
+  grid: GridDef<'name' | 'pay' | 'total'> & {
+    cols: { others?: AoiroLayout['salary']['cols']['others'] }
+  },
   breakdown: PersonBreakdown,
 ): void {
   const slots = 4
@@ -164,13 +220,20 @@ function drawPeople(
   if (grid.cols.others && rest.length > 0) {
     const [x0, x1] = grid.cols.others
     page.text({ ...cell(grid, 'name', slots), x0, x1 }, String(rest.length), center)
-    line(slots, rest.reduce((s, r) => s + r.amount, 0))
+    line(
+      slots,
+      rest.reduce((s, r) => s + r.amount, 0),
+    )
   }
   line(totalRow, breakdown.total)
 }
 
 /** ページ3 売上先・仕入先の明細。行に入らない取引先は「上記以外の計」に入る。 */
-function drawPartners(page: FormPage, grid: AoiroLayout['partners']['sales'], b: PartnerBreakdown): void {
+function drawPartners(
+  page: FormPage,
+  grid: AoiroLayout['partners']['sales'],
+  b: PartnerBreakdown,
+): void {
   const slots = grid.regNo.length
   const top = b.rows.slice(0, slots)
   top.forEach((r, i) => {
@@ -194,9 +257,17 @@ function drawPayees<C extends string, R extends { name: string | null; address: 
   const slots = grid.rows.length - 1
   rows.slice(0, slots).forEach((r, i) => {
     const shown = i === slots - 1 ? rows.slice(i) : [r]
-    const payee = shown.length > 1 ? `${r.name ?? ''} ほか${shown.length - 1}件` : [r.address, r.name].filter(Boolean).join('　')
+    const payee =
+      shown.length > 1
+        ? `${r.name ?? ''} ほか${shown.length - 1}件`
+        : [r.address, r.name].filter(Boolean).join('　')
     page.text(cell<'payee' | C>(grid, 'payee', i), payee, { size: 8 })
-    for (const column of columns) page.amount(cell<'payee' | C>(grid, column, i), shown.reduce((sum, x) => sum + amountsOf(x)[column], 0), { pad: YEN_MARK_PAD })
+    for (const column of columns)
+      page.amount(
+        cell<'payee' | C>(grid, column, i),
+        shown.reduce((sum, x) => sum + amountsOf(x)[column], 0),
+        { pad: YEN_MARK_PAD },
+      )
   })
 }
 
@@ -218,7 +289,12 @@ function drawDepreciation(
       ['expense', (r) => r.businessAmount],
       ['closing', (r) => r.closingBookValue],
     ]
-    for (const [col, pick] of columns) page.amount(cell(grid, col, row), of.reduce((s, r) => s + pick(r), 0), { size: 8 })
+    for (const [col, pick] of columns)
+      page.amount(
+        cell(grid, col, row),
+        of.reduce((s, r) => s + pick(r), 0),
+        { size: 8 },
+      )
   }
   if (!fits) {
     // 入りきらない分は最後の行にまとめる（計が損益⑱と合うようにする。内訳は固定資産台帳を添える）。
@@ -236,7 +312,12 @@ const isExpensed = (r: DepreciationRow): boolean => r.depreciationMethod === 'mi
 /** ホ 本年分の普通償却費。 */
 const ordinary = (r: DepreciationRow): number => (isExpensed(r) ? 0 : r.depreciationAmount)
 
-function drawAsset(page: FormPage, grid: AoiroLayout['depreciation'], r: DepreciationRow, row: number): void {
+function drawAsset(
+  page: FormPage,
+  grid: AoiroLayout['depreciation'],
+  r: DepreciationRow,
+  row: number,
+): void {
   const at = (col: DepreciationCol): FormRect => cell(grid, col, row)
   const upper = (col: DepreciationCol): FormRect => ({ ...at(col), y1: at(col).y0 + grid.upper })
   const lower = (col: DepreciationCol): FormRect => ({ ...at(col), y0: at(col).y0 + grid.upper })
@@ -252,7 +333,11 @@ function drawAsset(page: FormPage, grid: AoiroLayout['depreciation'], r: Depreci
     page.text(upper('month'), String(Number(r.acquiredDate.slice(5, 7))), middle)
   }
   // 繰延資産（開業費・礼金など）は物ではないので、数量を書かない。
-  page.text(lower('quantity'), r.kind === 'deferred' || r.kind === 'prepaid' ? '' : String(r.quantityOrArea), { align: 'right', size: 7 })
+  page.text(
+    lower('quantity'),
+    r.kind === 'deferred' || r.kind === 'prepaid' ? '' : String(r.quantityOrArea),
+    { align: 'right', size: 7 },
+  )
   page.amount(upper('cost'), r.acquisitionCost, size)
   // 下段の括弧は印字済み。償却保証額は括弧の中に入れる。
   if (r.guaranteeAmount != null) page.amount(lower('cost'), r.guaranteeAmount, { size: 7, pad: 42 })

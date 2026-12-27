@@ -6,7 +6,13 @@ describe('ignoreStrayClicks', () => {
   let now = 0
   const press = (el: Element, after: number, detail = 1) => {
     now += after
-    const event = new MouseEvent('click', { bubbles: true, cancelable: true, clientX: 10, clientY: 10, detail })
+    const event = new MouseEvent('click', {
+      bubbles: true,
+      cancelable: true,
+      clientX: 10,
+      clientY: 10,
+      detail,
+    })
     Object.defineProperty(event, 'timeStamp', { value: now })
     el.dispatchEvent(event)
   }

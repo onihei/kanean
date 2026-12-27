@@ -13,6 +13,12 @@ const normalized =
   }
 
 export const normalizePostalCode = normalized(postalCode, '郵便番号は7桁の数字で入れてください')
-export const normalizeInvoiceRegNo = normalized(registrationNumber, '登録番号は「T」と13桁の数字で入れてください')
+export const normalizeInvoiceRegNo = normalized(
+  registrationNumber,
+  '登録番号は「T」と13桁の数字で入れてください',
+)
 /** 申告書の欄が3つに分かれているので、区切りが分かる形で持つ。 */
-export const normalizePhone = normalized(phoneNumber, '電話番号は、市外局番のあとにハイフンを入れてください（例 0422-12-3456）')
+export const normalizePhone = normalized(
+  phoneNumber,
+  '電話番号は、市外局番のあとにハイフンを入れてください（例 0422-12-3456）',
+)

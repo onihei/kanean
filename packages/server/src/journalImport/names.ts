@@ -39,13 +39,28 @@ const OTHER_NAMES: Record<string, readonly string[]> = {
   '保証金・敷金': ['預り保証金', '預り敷金'],
   未確定勘定: ['諸口', '仮勘定', '不明', '不明勘定', '未確定'],
   売上高: ['売上', '売上（収入）金額', '収入金額', '業務委託収入', '報酬', '総売上高'],
-  '売上値引・返品': ['売上値引', '売上返品', '売上値引高', '売上戻り高', '売上値引戻り高', '売上値引・戻り高', '売上戻し高'],
+  '売上値引・返品': [
+    '売上値引',
+    '売上返品',
+    '売上値引高',
+    '売上戻り高',
+    '売上値引戻り高',
+    '売上値引・戻り高',
+    '売上戻し高',
+  ],
   家事消費等: ['家事消費', '自家消費', '家事消費高', '自家消費高'],
   雑収入: ['雑益', '雑収益'],
   期首商品棚卸高: ['期首棚卸高', '期首商品（製品）棚卸高', '期首製品棚卸高'],
   期末商品棚卸高: ['期末棚卸高', '期末商品（製品）棚卸高', '期末製品棚卸高'],
   仕入高: ['仕入', '商品仕入高', '仕入金額', '材料仕入高', '当期商品仕入高'],
-  '仕入値引・返品': ['仕入値引', '仕入返品', '仕入値引高', '仕入戻し高', '仕入値引戻し高', '仕入値引・戻し高'],
+  '仕入値引・返品': [
+    '仕入値引',
+    '仕入返品',
+    '仕入値引高',
+    '仕入戻し高',
+    '仕入値引戻し高',
+    '仕入値引・戻し高',
+  ],
   租税公課: ['公租公課', '税金'],
   荷造運賃: ['荷造発送費', '荷造運賃発送費', '発送費', '運賃', '送料', '発送配達費', '運送費'],
   水道光熱費: ['光熱費', '電気代', 'ガス代', '水道代', '電気料金', '光熱水費'],
@@ -55,10 +70,27 @@ const OTHER_NAMES: Record<string, readonly string[]> = {
   接待交際費: ['交際費', '交際接待費'],
   損害保険料: ['保険料', '支払保険料'],
   修繕費: ['修理費', '修繕維持費', '保守料'],
-  消耗品費: ['消耗品', '事務用品費', '事務用消耗品費', '備品・消耗品費', '備品消耗品費', '消耗工具器具備品費'],
+  消耗品費: [
+    '消耗品',
+    '事務用品費',
+    '事務用消耗品費',
+    '備品・消耗品費',
+    '備品消耗品費',
+    '消耗工具器具備品費',
+  ],
   固定資産除却損: ['除却損'],
   福利厚生費: ['厚生費'],
-  給料賃金: ['給料手当', '給与手当', '給料', '給与', '賃金', '雑給', '賞与', '従業員給与', 'アルバイト代'],
+  給料賃金: [
+    '給料手当',
+    '給与手当',
+    '給料',
+    '給与',
+    '賃金',
+    '雑給',
+    '賞与',
+    '従業員給与',
+    'アルバイト代',
+  ],
   退職給与: ['退職金', '退職給付費用'],
   外注工賃: ['外注費', '外注加工費', '業務委託費', '業務委託料', '外注工費'],
   利子割引料: ['支払利息', '支払利息割引料', '利息', '借入金利子'],
@@ -87,7 +119,11 @@ export const foldAccount = (name: string): string =>
     .replace(/預かり/g, '預り')
     .replace(/等$/, '')
 
-const byOtherName = new Map(Object.entries(OTHER_NAMES).flatMap(([name, others]) => others.map((o) => [foldAccount(o), name] as const)))
+const byOtherName = new Map(
+  Object.entries(OTHER_NAMES).flatMap(([name, others]) =>
+    others.map((o) => [foldAccount(o), name] as const),
+  ),
+)
 
 /** ふだんの呼び名から、この帳簿の科目の名前。 */
 export const usualName = (name: string): string | undefined => byOtherName.get(foldAccount(name))
@@ -96,11 +132,24 @@ export const usualName = (name: string): string | undefined => byOtherName.get(f
  * 名前の形から、どこに入れるものかを見分ける。
  * 銀行やカードの名前がそのまま科目になっている会計ソフトがあるので、その口座は普通預金や未払金の補助科目にする。
  */
-export function shapeOf(name: string): { sub: '普通預金' | 'その他の預金' | '未払金' } | { item: 'expense' | '売上高' } | null {
+export function shapeOf(
+  name: string,
+): { sub: '普通預金' | 'その他の預金' | '未払金' } | { item: 'expense' | '売上高' } | null {
   const text = foldBankText(name)
-  if (/カード|CARD|VISA|MASTER|JCB|AMEX|アメツクス|アメリカンエキスプレス|ダイナース|セゾン|オリコ|エポス/.test(text)) return { sub: '未払金' }
-  if (/銀行|信用金庫|信金|信用組合|信組|労働金庫|労金|農協|農業協同組合|ゆうちょ|ユウチヨ|郵便局|バンク|BANK/.test(text)) return { sub: '普通預金' }
-  if (/SUICA|PASMO|ICOCA|PAYPAY|ペイ$|PAY$|電子マネー|プリペイド|WALLET|ウオレツト/.test(text)) return { sub: 'その他の預金' }
+  if (
+    /カード|CARD|VISA|MASTER|JCB|AMEX|アメツクス|アメリカンエキスプレス|ダイナース|セゾン|オリコ|エポス/.test(
+      text,
+    )
+  )
+    return { sub: '未払金' }
+  if (
+    /銀行|信用金庫|信金|信用組合|信組|労働金庫|労金|農協|農業協同組合|ゆうちょ|ユウチヨ|郵便局|バンク|BANK/.test(
+      text,
+    )
+  )
+    return { sub: '普通預金' }
+  if (/SUICA|PASMO|ICOCA|PAYPAY|ペイ$|PAY$|電子マネー|プリペイド|WALLET|ウオレツト/.test(text))
+    return { sub: 'その他の預金' }
   if (/売上|収入$|収益$/.test(text)) return { item: '売上高' }
   if (/(費|料|代|損|損失|会費|公課|報酬|給与|手当|償却)$/.test(text)) return { item: 'expense' }
   return null
@@ -122,14 +171,17 @@ export function taxCodeOf(name: string): string | undefined {
   if (/^(有価|非課税資産|非資|非輸)/.test(text)) return 'NONTAX_SALE'
   // 「非課税対応仕入」「非対仕入」は、非課税の売上のためにした課税仕入れ。「非課仕入」は非課税の仕入れ。
   const taxable = /非課税対応|非対仕|非-課仕/.test(text)
-  if (!taxable && /^非(課税?)?(仕|売|$)|^非課税/.test(text)) return /仕/.test(text) ? 'NONTAX_PUR' : 'NONTAX_SALE'
+  if (!taxable && /^非(課税?)?(仕|売|$)|^非課税/.test(text))
+    return /仕/.test(text) ? 'NONTAX_PUR' : 'NONTAX_SALE'
   const rate = /(?<!\d)(10|8|1)%/.exec(text.replace(/区分\d+%|控\d+%?/g, ''))?.[1]
   if (!rate) return undefined
   const purchase = /仕入|課仕|対仕|仕返/.test(text)
   if (purchase) return `PUR_${rate}${back ? '_RET' : ''}`
   if (!/売|簡/.test(text)) return undefined
   if (/貸倒|売倒/.test(text)) return `SALE_${rate}_BAD`
-  const kind = /第?([1-6一二三四五六])種/.exec(text)?.[1] ?? /(?:[込内外別]|簡[売返]|売上|売返)([一二三四五六])/.exec(text)?.[1]
+  const kind =
+    /第?([1-6一二三四五六])種/.exec(text)?.[1] ??
+    /(?:[込内外別]|簡[売返]|売上|売返)([一二三四五六])/.exec(text)?.[1]
   const simplified = kind ? `_C${KANJI.includes(kind) ? KANJI.indexOf(kind) + 1 : kind}` : ''
   return `SALE_${rate}${simplified}${back ? '_RET' : ''}`
 }

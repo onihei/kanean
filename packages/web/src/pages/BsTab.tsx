@@ -1,7 +1,15 @@
 import { api, qsOf } from '../api.js'
 import { MonthPicker } from '../components/MonthPicker.js'
 import { NoEntries } from '../components/NoEntries.js'
-import { columnWidth, compareColumns, CompareNote, ReportPage, StatementTable, useCompare, type StatementColumn } from '../components/report.js'
+import {
+  columnWidth,
+  compareColumns,
+  CompareNote,
+  ReportPage,
+  StatementTable,
+  useCompare,
+  type StatementColumn,
+} from '../components/report.js'
 import { yen } from '../lib/format.js'
 import { useReportPeriod } from '../lib/period.js'
 import { useQuery } from '../lib/query.js'
@@ -15,14 +23,27 @@ export function BsTab() {
   const { period, setPeriod } = useReportPeriod()
   const [compare, compareCheck] = useCompare()
   const base = compare ? '/api/reports/comparison/bs' : '/api/reports/bs'
-  const at = period.month ? `${year.year}年${Number(period.month.slice(5))}月末` : `${year.year}年12月31日`
+  const at = period.month
+    ? `${year.year}年${Number(period.month.slice(5))}月末`
+    : `${year.year}年12月31日`
   return (
     <ReportPage
       title="貸借対照表"
       period={at}
-      csv={{ path: `${base}.csv${qsOf({ to: useClosingDate() })}`, filename: `貸借対照表${compare ? '_前年比較' : ''}_${at}.csv` }}
+      csv={{
+        path: `${base}.csv${qsOf({ to: useClosingDate() })}`,
+        filename: `貸借対照表${compare ? '_前年比較' : ''}_${at}.csv`,
+      }}
       views={compareCheck}
-      controls={{ below: <MonthPicker value={period.month} allLabel="期末" onChange={(month) => setPeriod({ ...period, month })} /> }}
+      controls={{
+        below: (
+          <MonthPicker
+            value={period.month}
+            allLabel="期末"
+            onChange={(month) => setPeriod({ ...period, month })}
+          />
+        ),
+      }}
     >
       {compare ? <Compare /> : <Standard />}
     </ReportPage>
@@ -40,7 +61,13 @@ interface Parts {
 /** 左右に並べる。短い側は締めの行の前をあけて、合計を同じ高さにそろえる。 */
 function SideBySide({ columns, assets, liabilities }: Parts) {
   const closed = (lines: StatementLine[]) => lines.toSpliced(-1, 0, { kind: 'filler', label: '' })
-  const same = columns.map((c, i) => ({ ...c, width: columnWidth(c, [...assets, ...liabilities].map((l) => l.values?.[i])) }))
+  const same = columns.map((c, i) => ({
+    ...c,
+    width: columnWidth(
+      c,
+      [...assets, ...liabilities].map((l) => l.values?.[i]),
+    ),
+  }))
   return (
     <div className="bs-sides">
       <StatementTable heading="資産の部" columns={same} lines={closed(assets)} />
@@ -56,8 +83,14 @@ const Stacked = ({ columns, assets, liabilities }: Parts) => (
   </div>
 )
 
-const Nothing = () => <NoEntries icon="bs">資産・負債と元入金の残高を、期首と並べて出します。</NoEntries>
-const isEmpty = ({ assets, liabilities, equity }: Record<'assets' | 'liabilities' | 'equity', readonly { rows: readonly unknown[] }[]>): boolean =>
+const Nothing = () => (
+  <NoEntries icon="bs">資産・負債と元入金の残高を、期首と並べて出します。</NoEntries>
+)
+const isEmpty = ({
+  assets,
+  liabilities,
+  equity,
+}: Record<'assets' | 'liabilities' | 'equity', readonly { rows: readonly unknown[] }[]>): boolean =>
   [...assets, ...liabilities, ...equity].every((s) => s.rows.length === 0)
 
 function Standard() {
@@ -66,7 +99,11 @@ function Standard() {
   const query = useQuery('bs', { to }, () => api.bs(to))
   const columns: StatementColumn[] = [
     { label: '期首', kind: 'money', width: 90 },
-    { label: period.month ? `${Number(period.month.slice(5))}月末` : '期末', kind: 'balance', width: 90 },
+    {
+      label: period.month ? `${Number(period.month.slice(5))}月末` : '期末',
+      kind: 'balance',
+      width: 90,
+    },
     { label: '構成比', kind: 'ratio', width: 74 },
   ]
   return (
@@ -79,7 +116,9 @@ function Standard() {
           <>
             {!bs.balanced && (
               <Callout kind="error">
-                資産と負債・資本の合計が {yen(Math.abs(bs.totalAssets - bs.totalLiabilities - bs.totalEquity))} 合っていません。開始残高を確かめてください。
+                資産と負債・資本の合計が{' '}
+                {yen(Math.abs(bs.totalAssets - bs.totalLiabilities - bs.totalEquity))}{' '}
+                合っていません。開始残高を確かめてください。
               </Callout>
             )}
             <SideBySide columns={columns} {...bsLines(bs)} />
@@ -104,7 +143,10 @@ function Compare() {
         ) : (
           <>
             <CompareNote hasPrior={bs.hasPrior} period={period} />
-            <Stacked columns={compareColumns(`${year.year}年`, `${year.year - 1}年`, 132)} {...compareBsLines(bs)} />
+            <Stacked
+              columns={compareColumns(`${year.year}年`, `${year.year - 1}年`, 132)}
+              {...compareBsLines(bs)}
+            />
           </>
         ))
       }

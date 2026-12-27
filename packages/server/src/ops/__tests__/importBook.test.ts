@@ -123,13 +123,17 @@ describe('importBookData（エクスポートの取り込み）', () => {
     const dst = openEnv(dstDir)
     await importBookData(dst, zipPath)
     // 取り込み済みの帳簿に手を入れてから、同じ zip をもう一度取り込む。
-    dst.bookDb(BOOK_ID).insert(fixedAssets).values({
-      name: 'あとから足した資産',
-      acquisitionCost: 100,
-      depreciationMethod: 'straight_line',
-      createdAt: 'x',
-      updatedAt: 'x',
-    }).run()
+    dst
+      .bookDb(BOOK_ID)
+      .insert(fixedAssets)
+      .values({
+        name: 'あとから足した資産',
+        acquisitionCost: 100,
+        depreciationMethod: 'straight_line',
+        createdAt: 'x',
+        updatedAt: 'x',
+      })
+      .run()
 
     await expect(importBookData(dst, zipPath)).rejects.toThrow(ImportConflictError)
 
@@ -150,14 +154,20 @@ describe('importBookData（エクスポートの取り込み）', () => {
     expect(result.sourceBookId).toBe(BOOK_ID)
     // 同じ名前が2つ並ばないように、いつの控えかを名前に付ける。
     const today = new Date()
-    expect(result.bookName).toBe(`マツダ商店（${today.getFullYear()}年${today.getMonth() + 1}月${today.getDate()}日の控え）`)
-    expect(listBooks(dst).map((b) => b.id).sort()).toEqual([BOOK_ID, result.bookId].sort())
+    expect(result.bookName).toBe(
+      `マツダ商店（${today.getFullYear()}年${today.getMonth() + 1}月${today.getDate()}日の控え）`,
+    )
+    expect(
+      listBooks(dst)
+        .map((b) => b.id)
+        .sort(),
+    ).toEqual([BOOK_ID, result.bookId].sort())
     // 中身は独立した2冊（別ファイル）。
     expect(dst.bookDb(result.bookId).select().from(fixedAssets).all()).toHaveLength(1)
     expect(fs.existsSync(bookDbPath(result.bookId))).toBe(true)
-    expect(fs.readFileSync(path.join(attachmentDir(result.bookId), 'sub', '請求書.txt'), 'utf8')).toBe(
-      'ネストされた証憑',
-    )
+    expect(
+      fs.readFileSync(path.join(attachmentDir(result.bookId), 'sub', '請求書.txt'), 'utf8'),
+    ).toBe('ネストされた証憑')
   })
 
   it('mode=replace は既存を退避してから置換する（createdAt は保つ）', async () => {
@@ -165,13 +175,17 @@ describe('importBookData（エクスポートの取り込み）', () => {
     const dst = openEnv(dstDir)
     await importBookData(dst, zipPath)
     const createdAt = listBooks(dst)[0].createdAt
-    dst.bookDb(BOOK_ID).insert(fixedAssets).values({
-      name: '置換で消える資産',
-      acquisitionCost: 100,
-      depreciationMethod: 'straight_line',
-      createdAt: 'x',
-      updatedAt: 'x',
-    }).run()
+    dst
+      .bookDb(BOOK_ID)
+      .insert(fixedAssets)
+      .values({
+        name: '置換で消える資産',
+        acquisitionCost: 100,
+        depreciationMethod: 'straight_line',
+        createdAt: 'x',
+        updatedAt: 'x',
+      })
+      .run()
 
     const result = await importBookData(dst, zipPath, { mode: 'replace' })
 
@@ -186,7 +200,10 @@ describe('importBookData（エクスポートの取り込み）', () => {
     expect(result.preImportDir).not.toBeNull()
     expect(fs.existsSync(path.join(result.preImportDir!, `${BOOK_ID}.sqlite`))).toBe(true)
     expect(
-      fs.readFileSync(path.join(result.preImportDir!, BOOK_ID, 'attachments', 'sub', '請求書.txt'), 'utf8'),
+      fs.readFileSync(
+        path.join(result.preImportDir!, BOOK_ID, 'attachments', 'sub', '請求書.txt'),
+        'utf8',
+      ),
     ).toBe('ネストされた証憑')
   })
 
@@ -195,13 +212,17 @@ describe('importBookData（エクスポートの取り込み）', () => {
     const dst = openEnv(dstDir)
     await importBookData(dst, zipPath)
     // 巻き戻しで戻ってくることを確かめるための目印。
-    dst.bookDb(BOOK_ID).insert(fixedAssets).values({
-      name: '巻き戻しで戻る資産',
-      acquisitionCost: 777,
-      depreciationMethod: 'straight_line',
-      createdAt: 'x',
-      updatedAt: 'x',
-    }).run()
+    dst
+      .bookDb(BOOK_ID)
+      .insert(fixedAssets)
+      .values({
+        name: '巻き戻しで戻る資産',
+        acquisitionCost: 777,
+        depreciationMethod: 'straight_line',
+        createdAt: 'x',
+        updatedAt: 'x',
+      })
+      .run()
 
     // 退避の後・レジストリ更新の前に落とす（証憑の配置＝配置フェーズの最後の rename）。
     // 巻き戻し自身も同じ宛先へ rename するので、1回だけ失敗させる。
@@ -223,7 +244,12 @@ describe('importBookData（エクスポートの取り込み）', () => {
 
     // 帳簿は「取り込む前」に戻っている: 目印の資産も証憑も健在で、退避先は畳まれている。
     expect(listBooks(dst)).toHaveLength(1)
-    const names = dst.bookDb(BOOK_ID).select().from(fixedAssets).all().map((a) => a.name)
+    const names = dst
+      .bookDb(BOOK_ID)
+      .select()
+      .from(fixedAssets)
+      .all()
+      .map((a) => a.name)
     expect(names).toContain('巻き戻しで戻る資産')
     expect(fs.readFileSync(path.join(attachmentDir(BOOK_ID), 'sub', '請求書.txt'), 'utf8')).toBe(
       'ネストされた証憑',
@@ -270,7 +296,9 @@ describe('importBookData（エクスポートの取り込み）', () => {
     ensureAtLeastOneBook(good)
     const before = listBooks(good)
 
-    const original = await importBookData(new DbRouter(), zipPath, { mode: 'new' }).catch(() => null)
+    const original = await importBookData(new DbRouter(), zipPath, { mode: 'new' }).catch(
+      () => null,
+    )
     expect(original).not.toBeNull() // 前提: 素の zip は取り込める
 
     const tampered = path.join(dstDir, 'tampered.zip')
@@ -304,7 +332,9 @@ describe('importBookData（エクスポートの取り込み）', () => {
     fs.writeFileSync(bogus, createZip([{ name: 'readme.txt', data: Buffer.from('hello') }]))
 
     await expect(importBookData(dst, bogus)).rejects.toThrow(ImportValidationError)
-    await expect(importBookData(dst, bogus)).rejects.toThrow('Kanean の「すべて書き出す」で作った zip ではありません')
+    await expect(importBookData(dst, bogus)).rejects.toThrow(
+      'Kanean の「すべて書き出す」で作った zip ではありません',
+    )
     expect(listBooks(dst)).toHaveLength(1)
   })
 
@@ -393,7 +423,9 @@ describe('importBookData（エクスポートの取り込み）', () => {
     const zipPath = await makeExport()
     const dst = openEnv(dstDir)
     await importBookData(dst, zipPath)
-    const leftovers = fs.readdirSync(path.join(dstDir, 'tmp')).filter((f) => f.startsWith('import-'))
+    const leftovers = fs
+      .readdirSync(path.join(dstDir, 'tmp'))
+      .filter((f) => f.startsWith('import-'))
     expect(leftovers).toEqual([])
   })
 })

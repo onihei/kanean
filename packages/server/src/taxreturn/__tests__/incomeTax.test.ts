@@ -5,7 +5,13 @@ import path from 'node:path'
 import { and, eq } from 'drizzle-orm'
 import { DbRouter, type DataDb } from '../../db/router.js'
 import { seedDataPlane } from '../../db/data/seed.js'
-import { fiscalYears, journalEntries, journalLines, accounts, subAccounts } from '../../db/data/schema.js'
+import {
+  fiscalYears,
+  journalEntries,
+  journalLines,
+  accounts,
+  subAccounts,
+} from '../../db/data/schema.js'
 import { setClosingCheck } from '../../closing/checks.js'
 import { createDocument } from '../../documents/documents.js'
 import { collectPayment, issueInvoice } from '../../documents/invoicing.js'
@@ -42,22 +48,46 @@ function setup(): { db: DataDb; fyId: number } {
   seedDataPlane(db)
   const fy = db
     .insert(fiscalYears)
-    .values({ startDate: '2026-01-01', endDate: '2026-12-31', status: 'open', createdAt: '2026-01-01T00:00:00Z' })
+    .values({
+      startDate: '2026-01-01',
+      endDate: '2026-12-31',
+      status: 'open',
+      createdAt: '2026-01-01T00:00:00Z',
+    })
     .returning()
     .all()[0]
   return { db, fyId: fy.id }
 }
 
-function addEntry(db: DataDb, fyId: number, lines: { side: 'debit' | 'credit'; account: string; sub?: string; amount: number }[]) {
+function addEntry(
+  db: DataDb,
+  fyId: number,
+  lines: { side: 'debit' | 'credit'; account: string; sub?: string; amount: number }[],
+) {
   const e = db
     .insert(journalEntries)
-    .values({ fiscalYearId: fyId, entryDate: '2026-06-01', description: 't', source: 'manual', status: 'confirmed', createdAt: 'x', updatedAt: 'x' })
+    .values({
+      fiscalYearId: fyId,
+      entryDate: '2026-06-01',
+      description: 't',
+      source: 'manual',
+      status: 'confirmed',
+      createdAt: 'x',
+      updatedAt: 'x',
+    })
     .returning()
     .all()[0]
   let n = 1
   for (const l of lines) {
     db.insert(journalLines)
-      .values({ entryId: e.id, lineNo: n++, side: l.side, accountId: accId(db, l.account), subAccountId: l.sub ? subId(db, l.account, l.sub) : null, amount: l.amount })
+      .values({
+        entryId: e.id,
+        lineNo: n++,
+        side: l.side,
+        accountId: accId(db, l.account),
+        subAccountId: l.sub ? subId(db, l.account, l.sub) : null,
+        amount: l.amount,
+      })
       .run()
   }
 }
@@ -152,7 +182,10 @@ describe('確定申告書 第一表・第二表（所得税）組成', () => {
 
   it('基礎控除は年分で変わる（令和7年分は同じ所得で68万円）', () => {
     const { db, fyId } = setup()
-    db.update(fiscalYears).set({ startDate: '2025-01-01', endDate: '2025-12-31' }).where(eq(fiscalYears.id, fyId)).run()
+    db.update(fiscalYears)
+      .set({ startDate: '2025-01-01', endDate: '2025-12-31' })
+      .where(eq(fiscalYears.id, fyId))
+      .run()
     addEntry(db, fyId, [
       { side: 'debit', account: '普通預金', amount: 5_000_000 },
       { side: 'credit', account: '売上高', amount: 5_000_000 },
@@ -172,9 +205,19 @@ describe('確定申告書 第一表・第二表（所得税）組成', () => {
     ])
     upsertTaxReturnInputs(db, fyId, {
       lifeInsurance: 12_000,
-      worksheet: { lifeInsurance: { newGeneral: 100_000, oldGeneral: 0, newPension: 60_000, oldPension: 0, medicalCare: 0, hasChildUnder23: false } },
+      worksheet: {
+        lifeInsurance: {
+          newGeneral: 100_000,
+          oldGeneral: 0,
+          newPension: 60_000,
+          oldPension: 0,
+          medicalCare: 0,
+          hasChildUnder23: false,
+        },
+      },
     })
-    const life = () => buildIncomeTaxReturn(db, fyId).deductions.find((d) => d.key === 'lifeInsurance')!
+    const life = () =>
+      buildIncomeTaxReturn(db, fyId).deductions.find((d) => d.key === 'lifeInsurance')!
     // 新生命 10万円 → 4万円 / 新個人年金 6万円 → 6万÷4＋2万 = 35,000円
     expect(life()).toMatchObject({ amount: 75_000, source: 'worksheet' })
     upsertTaxReturnInputs(db, fyId, { worksheet: { lifeInsurance: null } })
@@ -211,7 +254,12 @@ describe('確定申告書 第一表・第二表（所得税）組成', () => {
     expect(deduction(r, 'socialInsurance')).toEqual([650_400, 'book'])
     expect(r.estimatedPrepaid).toBe(62_000)
     expect(deduction(r, 'lifeInsurance')).toEqual([0, 'manual']) // 証明書の区分が要るので、自動では入れない
-    expect(r.payments.map((p) => p.name)).toEqual(['国民健康保険', '国民年金', '予定納税', '生命保険'])
+    expect(r.payments.map((p) => p.name)).toEqual([
+      '国民健康保険',
+      '国民年金',
+      '予定納税',
+      '生命保険',
+    ])
 
     // 入力した額は、0円でも帳簿より優先する。null で帳簿の額に戻る。
     upsertTaxReturnInputs(db, fyId, { socialInsurance: 0, estimatedPrepaid: 100_000 })
@@ -253,17 +301,30 @@ describe('家族への給与と、家族の控除', () => {
     const { db, fyId } = setup()
     sales(db, fyId, 8_000_000)
     const overlap = () => buildIncomeTaxReturn(db, fyId).familyOverlap
-    upsertTaxReturnInputs(db, fyId, { worksheet: { ...SPOUSE, dependents: { general: 1, specific: 0, elderlyCohabiting: 0, elderlyOther: 0 } } })
+    upsertTaxReturnInputs(db, fyId, {
+      worksheet: {
+        ...SPOUSE,
+        dependents: { general: 1, specific: 0, elderlyCohabiting: 0, elderlyOther: 0 },
+      },
+    })
     expect(overlap()).toBeNull()
     wages(db, fyId)
-    expect(overlap()).toEqual({ deductions: ['配偶者（特別）控除', '扶養控除'], certain: false, confirmed: false })
+    expect(overlap()).toEqual({
+      deductions: ['配偶者（特別）控除', '扶養控除'],
+      certain: false,
+      confirmed: false,
+    })
 
     setClosingCheck(db, fyId, 'family', true)
     expect(overlap()?.confirmed).toBe(true)
     upsertTaxReturnInputs(db, fyId, { medical: 10_000 })
     expect(overlap()?.confirmed).toBe(true)
     upsertTaxReturnInputs(db, fyId, { worksheet: { dependents: null } })
-    expect(overlap()).toEqual({ deductions: ['配偶者（特別）控除'], certain: false, confirmed: false })
+    expect(overlap()).toEqual({
+      deductions: ['配偶者（特別）控除'],
+      certain: false,
+      confirmed: false,
+    })
   })
 
   it('白色申告: 続柄が分かるので、重なる控除だけを知らせる', () => {
@@ -272,26 +333,46 @@ describe('家族への給与と、家族の控除', () => {
     sales(db, fyId, 8_000_000)
     const dependents = { general: 1, specific: 0, elderlyCohabiting: 0, elderlyOther: 0 }
     const overlap = (familyWorkers: { spouse: boolean; others: number }, worksheet: object) => {
-      upsertTaxReturnInputs(db, fyId, { familyWorkers, worksheet: { spouse: null, dependents: null, ...worksheet } })
+      upsertTaxReturnInputs(db, fyId, {
+        familyWorkers,
+        worksheet: { spouse: null, dependents: null, ...worksheet },
+      })
       return buildIncomeTaxReturn(db, fyId).familyOverlap
     }
     expect(overlap({ spouse: true, others: 0 }, { dependents })).toBeNull()
-    expect(overlap({ spouse: true, others: 0 }, SPOUSE)).toEqual({ deductions: ['配偶者（特別）控除'], certain: true, confirmed: false })
-    expect(overlap({ spouse: false, others: 1 }, { ...SPOUSE, dependents })).toEqual({ deductions: ['扶養控除'], certain: false, confirmed: false })
+    expect(overlap({ spouse: true, others: 0 }, SPOUSE)).toEqual({
+      deductions: ['配偶者（特別）控除'],
+      certain: true,
+      confirmed: false,
+    })
+    expect(overlap({ spouse: false, others: 1 }, { ...SPOUSE, dependents })).toEqual({
+      deductions: ['扶養控除'],
+      certain: false,
+      confirmed: false,
+    })
   })
 
   it('白色申告の事業専従者控除は、事業の所得から引く。青色申告の年は使わない', () => {
     const { db, fyId } = setup()
     sales(db, fyId, 2_400_000)
     upsertTaxReturnInputs(db, fyId, { familyWorkers: { spouse: true, others: 1 } })
-    expect(buildBlueReturnSummary(db, fyId)).toMatchObject({ familyDeduction: 0, income: 1_850_000 })
+    expect(buildBlueReturnSummary(db, fyId)).toMatchObject({
+      familyDeduction: 0,
+      income: 1_850_000,
+    })
 
     updateTaxProfile(db, fyId, { filingType: 'white' })
     // 240万円 ÷ 3 ＝ 80万円。配偶者は86万円より低い80万円、そのほかは50万円まで。
-    expect(buildBlueReturnSummary(db, fyId)).toMatchObject({ familyWorkers: { spouse: true, others: 1 }, familyDeduction: 1_300_000, income: 1_100_000 })
+    expect(buildBlueReturnSummary(db, fyId)).toMatchObject({
+      familyWorkers: { spouse: true, others: 1 },
+      familyDeduction: 1_300_000,
+      income: 1_100_000,
+    })
     expect(buildIncomeTaxReturn(db, fyId).businessIncome).toBe(1_100_000)
     expect(buildBlueStatementReport(db, fyId).pl.income.amount).toBe(1_100_000)
-    expect(() => upsertTaxReturnInputs(db, fyId, { familyWorkers: { spouse: true, others: -1 } })).toThrow('人数')
+    expect(() =>
+      upsertTaxReturnInputs(db, fyId, { familyWorkers: { spouse: true, others: -1 } }),
+    ).toThrow('人数')
   })
 })
 
@@ -299,11 +380,17 @@ describe('決算書に書き添えること', () => {
   it('開業した年は、開業の日を決算の期間の初めと、事業税の欄に使う。翌年からは使わない', () => {
     const { db, fyId } = setup()
     updateBusinessSettings(db, { openedOn: '2026-04-20' })
-    expect(buildBlueStatementReport(db, fyId).period).toEqual({ from: '2026-04-20', to: '2026-12-31' })
+    expect(buildBlueStatementReport(db, fyId).period).toEqual({
+      from: '2026-04-20',
+      to: '2026-12-31',
+    })
     expect(buildIncomeTaxReturn(db, fyId).openedOn).toBe('2026-04-20')
 
     updateBusinessSettings(db, { openedOn: '2025-04-20' })
-    expect(buildBlueStatementReport(db, fyId).period).toEqual({ from: '2026-01-01', to: '2026-12-31' })
+    expect(buildBlueStatementReport(db, fyId).period).toEqual({
+      from: '2026-01-01',
+      to: '2026-12-31',
+    })
     expect(buildIncomeTaxReturn(db, fyId).openedOn).toBeNull()
   })
 
@@ -316,7 +403,9 @@ describe('決算書に書き添えること', () => {
     expect(notes()).toBe('5月に事務所を移転\nした')
     upsertTaxReturnInputs(db, fyId, { specialNotes: '  ' })
     expect(notes()).toBeNull()
-    expect(() => upsertTaxReturnInputs(db, fyId, { specialNotes: 'あ'.repeat(501) })).toThrow('500文字まで')
+    expect(() => upsertTaxReturnInputs(db, fyId, { specialNotes: 'あ'.repeat(501) })).toThrow(
+      '500文字まで',
+    )
   })
 })
 
@@ -324,8 +413,20 @@ describe('未納付の源泉徴収税額', () => {
   it('還付になる年は、入金がまだの請求書の源泉徴収税額を分けて返す', () => {
     const { db, fyId } = setup()
     const issue = (docNo: string): number => {
-      const line = { description: '原稿料', quantity: 1, unitPrice: 100_000, taxRate: 10, withholding: true } as const
-      const id = createDocument(db, { docType: 'invoice', docNo, counterpartyId: createCounterparty(db, { name: `架空出版 ${docNo}` }), issueDate: '2026-12-20', lines: [line] })
+      const line = {
+        description: '原稿料',
+        quantity: 1,
+        unitPrice: 100_000,
+        taxRate: 10,
+        withholding: true,
+      } as const
+      const id = createDocument(db, {
+        docType: 'invoice',
+        docNo,
+        counterpartyId: createCounterparty(db, { name: `架空出版 ${docNo}` }),
+        issueDate: '2026-12-20',
+        lines: [line],
+      })
       issueInvoice(db, id)
       return id
     }

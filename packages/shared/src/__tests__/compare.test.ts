@@ -5,7 +5,12 @@ const pct = (current: number, prior: number) => compareCell(current, prior).delt
 
 describe('前期との比較', () => {
   it('増減率は小数1桁に丸め、減ったときは負にする', () => {
-    expect(compareCell(330_000, 200_000)).toEqual({ current: 330_000, prior: 200_000, delta: 130_000, deltaPct: 65 })
+    expect(compareCell(330_000, 200_000)).toEqual({
+      current: 330_000,
+      prior: 200_000,
+      delta: 130_000,
+      deltaPct: 65,
+    })
     expect(pct(314_000, 182_000)).toBe(72.5)
     expect(pct(0, 8_000)).toBe(-100)
     expect(pct(100_000, 100_001)).toBe(0)

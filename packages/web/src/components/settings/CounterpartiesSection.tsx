@@ -25,20 +25,42 @@ export function CounterpartiesSection() {
       }
     >
       <Loaded query={query}>{(list) => <Counterparties list={list} onOpen={setEditing} />}</Loaded>
-      {editing && <CounterpartyDialog counterparty={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} />}
+      {editing && (
+        <CounterpartyDialog
+          counterparty={editing === 'new' ? undefined : editing}
+          onClose={() => setEditing(null)}
+        />
+      )}
     </Section>
   )
 }
 
-function Counterparties({ list, onOpen }: { list: readonly Counterparty[]; onOpen: (c: Counterparty) => void }) {
+function Counterparties({
+  list,
+  onOpen,
+}: {
+  list: readonly Counterparty[]
+  onOpen: (c: Counterparty) => void
+}) {
   const [q, setQ] = useKept('settings/counterparties/q', '')
   const [all, setAll] = useKept('settings/counterparties/all', false)
   if (list.length === 0) return <Empty icon="building" title="取引先はまだありません" />
   const hit = matcher(q)
-  const shown = list.filter((c) => (all || c.isActive) && hit(searchTarget(c.name, c.nameKana, c.contactName, c.invoiceRegNo, c.memo)))
+  const shown = list.filter(
+    (c) =>
+      (all || c.isActive) &&
+      hit(searchTarget(c.name, c.nameKana, c.contactName, c.invoiceRegNo, c.memo)),
+  )
   return (
     <div>
-      <ListBar q={q} onSearch={setQ} placeholder="名前・フリガナ・担当者" all={all} onAll={setAll} unused={list.filter((c) => !c.isActive).length} />
+      <ListBar
+        q={q}
+        onSearch={setQ}
+        placeholder="名前・フリガナ・担当者"
+        all={all}
+        onAll={setAll}
+        unused={list.filter((c) => !c.isActive).length}
+      />
       {shown.length === 0 ? (
         <Empty icon="building" title="当てはまる取引先はありません" />
       ) : (
@@ -62,7 +84,11 @@ function Counterparties({ list, onOpen }: { list: readonly Counterparty[]; onOpe
             </thead>
             <tbody>
               {shown.map((c) => (
-                <tr key={c.id} className={c.isActive ? 'clickable' : 'clickable inactive'} onClick={() => onOpen(c)}>
+                <tr
+                  key={c.id}
+                  className={c.isActive ? 'clickable' : 'clickable inactive'}
+                  onClick={() => onOpen(c)}
+                >
                   <td title={c.name}>
                     <button type="button" className="plain">
                       {c.name}
@@ -79,7 +105,13 @@ function Counterparties({ list, onOpen }: { list: readonly Counterparty[]; onOpe
                       align="right"
                       items={[
                         { label: '直す', icon: 'pen', onSelect: () => onOpen(c) },
-                        { label: c.isActive ? 'この取引先を使わない' : 'この取引先を使う', onSelect: () => void setUsed(c.name, !c.isActive, (used) => api.setCounterpartyActive(c.id, used)) },
+                        {
+                          label: c.isActive ? 'この取引先を使わない' : 'この取引先を使う',
+                          onSelect: () =>
+                            void setUsed(c.name, !c.isActive, (used) =>
+                              api.setCounterpartyActive(c.id, used),
+                            ),
+                        },
                       ]}
                     />
                   </td>

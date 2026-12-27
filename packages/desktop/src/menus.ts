@@ -33,7 +33,10 @@ const SCREENS: readonly (readonly (readonly [OpenableTab, number?])[])[] = [
   [['assets'], ['closing', 9], ['proration'], ['statement'], ['tax'], ['incometax'], ['filing', 0]],
 ]
 
-export function appMenu(actions: MenuActions, { dev }: { dev: boolean }): MenuItemConstructorOptions[] {
+export function appMenu(
+  actions: MenuActions,
+  { dev }: { dev: boolean },
+): MenuItemConstructorOptions[] {
   const screen = ([tab, n]: readonly [OpenableTab, number?]): MenuItemConstructorOptions => ({
     label: SCREEN_LABELS[tab],
     accelerator: n === undefined ? undefined : `CmdOrCtrl+${n}`,
@@ -60,7 +63,11 @@ export function appMenu(actions: MenuActions, { dev }: { dev: boolean }): MenuIt
       label: 'ファイル',
       submenu: [
         { label: '仕訳を入力', accelerator: 'CmdOrCtrl+N', click: () => actions.open('entry') },
-        { label: '請求書を作る', accelerator: 'Shift+CmdOrCtrl+N', click: () => actions.open('invoices/new/invoice') },
+        {
+          label: '請求書を作る',
+          accelerator: 'Shift+CmdOrCtrl+N',
+          click: () => actions.open('invoices/new/invoice'),
+        },
         separator,
         { label: 'プリント…', accelerator: 'CmdOrCtrl+P', click: actions.print },
         separator,
@@ -91,11 +98,19 @@ export function appMenu(actions: MenuActions, { dev }: { dev: boolean }): MenuIt
         ...(dev ? [separator, { label: '開発者ツール', role: 'toggleDevTools' } as const] : []),
       ],
     },
-    { label: '移動', submenu: SCREENS.flatMap((group, i) => [...(i > 0 ? [separator] : []), ...group.map(screen)]) },
+    {
+      label: '移動',
+      submenu: SCREENS.flatMap((group, i) => [...(i > 0 ? [separator] : []), ...group.map(screen)]),
+    },
     {
       label: 'ウインドウ',
       role: 'window',
-      submenu: [{ label: 'しまう', role: 'minimize' }, { label: '拡大／縮小', role: 'zoom' }, separator, { label: 'すべてを手前に移動', role: 'front' }],
+      submenu: [
+        { label: 'しまう', role: 'minimize' },
+        { label: '拡大／縮小', role: 'zoom' },
+        separator,
+        { label: 'すべてを手前に移動', role: 'front' },
+      ],
     },
     {
       label: 'ヘルプ',
@@ -119,7 +134,9 @@ const editItems: readonly MenuItemConstructorOptions[] = [
 ]
 
 /** 右クリックのメニュー。入力欄では編集、選んだ文字の上ではコピー。どちらでもなければ出さない。 */
-export function contextMenu(p: Pick<ContextMenuParams, 'isEditable' | 'selectionText' | 'editFlags'>): MenuItemConstructorOptions[] {
+export function contextMenu(
+  p: Pick<ContextMenuParams, 'isEditable' | 'selectionText' | 'editFlags'>,
+): MenuItemConstructorOptions[] {
   if (p.isEditable) {
     return [
       { label: 'カット', role: 'cut', enabled: p.editFlags.canCut },

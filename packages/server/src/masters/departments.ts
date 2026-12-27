@@ -28,8 +28,16 @@ function getDepartment(db: DataDb, id: number): DepartmentRow {
 function requireName(db: DataDb, name: string, exceptId?: number): string {
   const n = (name ?? '').trim()
   if (!n) throw new Error('部門名は必須です')
-  const same = db.select().from(departments).where(eq(departments.name, n)).all().find((d) => d.id !== exceptId)
-  if (same) throw new Error(`部門「${n}」は既にあります${same.isActive ? '' : '（使わないことにした部門です。また使うように戻せます）'}`)
+  const same = db
+    .select()
+    .from(departments)
+    .where(eq(departments.name, n))
+    .all()
+    .find((d) => d.id !== exceptId)
+  if (same)
+    throw new Error(
+      `部門「${n}」は既にあります${same.isActive ? '' : '（使わないことにした部門です。また使うように戻せます）'}`,
+    )
   return n
 }
 
@@ -39,7 +47,11 @@ export function createDepartment(db: DataDb, name: string): number {
     .select({ next: sql<number>`coalesce(max(${departments.sortOrder}), -1) + 1` })
     .from(departments)
     .all()
-  return db.insert(departments).values({ name: n, isActive: true, sortOrder: next }).returning().all()[0].id
+  return db
+    .insert(departments)
+    .values({ name: n, isActive: true, sortOrder: next })
+    .returning()
+    .all()[0].id
 }
 
 export function updateDepartment(db: DataDb, id: number, name: string): void {

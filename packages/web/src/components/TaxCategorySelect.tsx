@@ -5,8 +5,14 @@ import { accountKey, useMasters, usualTaxCategories, type AccountRef } from '../
 
 const GROUPS: { label: string; match: (t: TaxCategory) => boolean }[] = [
   { label: '仕入・経費', match: (t) => t.direction === 'purchase' && t.adjustment === 'none' },
-  { label: '売上', match: (t) => t.direction === 'sale' && t.adjustment === 'none' && !t.simplifiedCategory },
-  { label: '売上（事業区分を指定）', match: (t) => t.direction === 'sale' && t.adjustment === 'none' && !!t.simplifiedCategory },
+  {
+    label: '売上',
+    match: (t) => t.direction === 'sale' && t.adjustment === 'none' && !t.simplifiedCategory,
+  },
+  {
+    label: '売上（事業区分を指定）',
+    match: (t) => t.direction === 'sale' && t.adjustment === 'none' && !!t.simplifiedCategory,
+  },
   { label: '返品・値引き・貸倒れ', match: (t) => t.adjustment !== 'none' },
 ]
 const MORE = 'more'
@@ -38,8 +44,13 @@ export function TaxCategorySelect({
   // 「ほかの税区分」を押した科目。科目を選び直したら、また短い一覧に戻る。
   const [full, setFull] = useState<string | null>(null)
   const key = account ? accountKey(account) : null
-  const taxCategories = masters.taxCategories.filter((t) => t.rate !== 1 || date >= FOOD_RATE_CUT.from || t.id === value)
-  const usual = account && full !== key ? new Set(usualTaxCategories(masters, account, date).map((t) => t.id)) : null
+  const taxCategories = masters.taxCategories.filter(
+    (t) => t.rate !== 1 || date >= FOOD_RATE_CUT.from || t.id === value,
+  )
+  const usual =
+    account && full !== key
+      ? new Set(usualTaxCategories(masters, account, date).map((t) => t.id))
+      : null
   const option = (t: TaxCategory) => (
     <option key={t.id} value={t.id}>
       {t.label}

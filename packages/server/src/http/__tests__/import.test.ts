@@ -41,13 +41,17 @@ async function exportedZip(): Promise<Buffer> {
     .insert(books)
     .values({ id: BOOK_ID, name: 'マツダ商店', createdAt: 'x', updatedAt: 'x' })
     .run()
-  router.bookDb(BOOK_ID).insert(fixedAssets).values({
-    name: 'マツダ2',
-    acquisitionCost: 2_200_000,
-    depreciationMethod: 'declining_balance',
-    createdAt: 'x',
-    updatedAt: 'x',
-  }).run()
+  router
+    .bookDb(BOOK_ID)
+    .insert(fixedAssets)
+    .values({
+      name: 'マツダ2',
+      acquisitionCost: 2_200_000,
+      depreciationMethod: 'declining_balance',
+      createdAt: 'x',
+      updatedAt: 'x',
+    })
+    .run()
   const zipPath = path.join(srcDir, 'export.zip')
   await exportBookData(router, BOOK_ID, zipPath)
   return fs.readFileSync(zipPath)
@@ -97,7 +101,12 @@ describe('POST /api/books/import（エクスポートの取り込み）', () => 
     expect(res.status).toBe(409)
     const body = (await res.json()) as {
       error: { code: string }
-      conflict: { bookId: string; incomingName: string; existingName: string; exportedAt: string | null }
+      conflict: {
+        bookId: string
+        incomingName: string
+        existingName: string
+        exportedAt: string | null
+      }
     }
     expect(body.error.code).toBe('book_id_conflict')
     expect(body.conflict).toMatchObject({ incomingEntries: 0, existingEntries: 0 })
@@ -129,22 +138,31 @@ describe('POST /api/books/import（エクスポートの取り込み）', () => 
     const zip = await exportedZip()
     const { app, router } = setup()
     await post(app, '/api/books/import', zip)
-    router.bookDb(BOOK_ID).insert(fixedAssets).values({
-      name: '置換で消える資産',
-      acquisitionCost: 1,
-      depreciationMethod: 'straight_line',
-      createdAt: 'x',
-      updatedAt: 'x',
-    }).run()
+    router
+      .bookDb(BOOK_ID)
+      .insert(fixedAssets)
+      .values({
+        name: '置換で消える資産',
+        acquisitionCost: 1,
+        depreciationMethod: 'straight_line',
+        createdAt: 'x',
+        updatedAt: 'x',
+      })
+      .run()
 
     const res = await post(app, '/api/books/import?mode=replace', zip)
 
     expect(res.status).toBe(201)
     expect((await res.json()) as { outcome: string }).toMatchObject({ outcome: 'replaced' })
     expect(listBooks(router)).toHaveLength(1)
-    expect(router.bookDb(BOOK_ID).select().from(fixedAssets).all().map((a) => a.name)).toEqual([
-      'マツダ2',
-    ])
+    expect(
+      router
+        .bookDb(BOOK_ID)
+        .select()
+        .from(fixedAssets)
+        .all()
+        .map((a) => a.name),
+    ).toEqual(['マツダ2'])
   })
 
   it('不正な mode は 400', async () => {

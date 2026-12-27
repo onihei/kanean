@@ -1,6 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import type { AssetAccountCheck, FixedAssetView } from '../../api.js'
-import { ASSET_PRESETS, checkCause, differs, gainAdvice, guessPresets, isPast, methodText, nextManagementNo, shiftReason, statusOf, usedText } from '../assets.js'
+import {
+  ASSET_PRESETS,
+  checkCause,
+  differs,
+  gainAdvice,
+  guessPresets,
+  isPast,
+  methodText,
+  nextManagementNo,
+  shiftReason,
+  statusOf,
+  usedText,
+} from '../assets.js'
 
 const labels = (name: string) => guessPresets(name).map((p) => p.label)
 
@@ -9,7 +21,10 @@ describe('種類の見当', () => {
     expect(labels('MacBook Pro 14インチ')).toEqual(['パソコン'])
     expect(labels('４Ｋモニター 27インチ')).toEqual(['モニター・プリンターなどの周辺機器'])
     expect(labels('SONY α7 IV')).toEqual(['カメラ・レンズ・ドローン'])
-    expect(labels('オフィスチェア')).toEqual(['机・いす・収納（金属製）', '机・いす・収納（木製など）'])
+    expect(labels('オフィスチェア')).toEqual([
+      '机・いす・収納（金属製）',
+      '机・いす・収納（木製など）',
+    ])
     expect(labels('軽トラック')).toEqual(['軽自動車', 'トラック・貨物用のバン'])
     expect(labels('事務所の礼金')).toEqual(['事務所・店舗の礼金・権利金'])
     expect(labels('マツダ2（業務兼用車）')).toEqual(['普通自動車'])
@@ -29,7 +44,10 @@ describe('種類の見当', () => {
 
   it('銀行の明細のカナ書きも読む', () => {
     expect(labels('キヤノンマーケテイング フクゴウキ')).toEqual(['コピー機・複合機・レジ'])
-    expect(labels('ニトリ オフイスチエア')).toEqual(['机・いす・収納（金属製）', '机・いす・収納（木製など）'])
+    expect(labels('ニトリ オフイスチエア')).toEqual([
+      '机・いす・収納（金属製）',
+      '机・いす・収納（木製など）',
+    ])
     expect(labels('ﾃﾞｲｽﾌﾟﾚｲ')).toEqual(['モニター・プリンターなどの周辺機器'])
   })
 
@@ -49,7 +67,8 @@ describe('種類の見当', () => {
 })
 
 describe('次の管理番号', () => {
-  const next = (...numbers: (string | null)[]) => nextManagementNo(numbers.map((managementNo) => ({ managementNo })))
+  const next = (...numbers: (string | null)[]) =>
+    nextManagementNo(numbers.map((managementNo) => ({ managementNo })))
   it('最後の数字を1つ進める。番号を使っていなければ空', () => {
     expect(next('A-001', 'A-004', null)).toBe('A-005')
     expect(next('9')).toBe('10')
@@ -60,19 +79,45 @@ describe('次の管理番号', () => {
 })
 
 const asset = (over: Partial<FixedAssetView> = {}) =>
-  ({ businessStartDate: null, depreciationMethod: 'straight_line', usefulLife: 4, disposal: null, supported: true, current: { year: 2026 }, bookValue: 300_000, ...over }) as FixedAssetView
+  ({
+    businessStartDate: null,
+    depreciationMethod: 'straight_line',
+    usefulLife: 4,
+    disposal: null,
+    supported: true,
+    current: { year: 2026 },
+    bookValue: 300_000,
+    ...over,
+  }) as FixedAssetView
 
 describe('一覧の印', () => {
   it('ふつうに償却している資産には付けない', () => {
     expect(statusOf(asset(), 2026)).toBeNull()
-    expect(statusOf(asset({ depreciationMethod: 'voluntary', current: null, bookValue: 0 as never }), 2026)).toBeNull()
+    expect(
+      statusOf(
+        asset({ depreciationMethod: 'voluntary', current: null, bookValue: 0 as never }),
+        2026,
+      ),
+    ).toBeNull()
   })
 
   it('償却済み・使う前・手放した・計算できない', () => {
     expect(statusOf(asset({ current: null, bookValue: 1 as never }), 2026)?.text).toBe('償却済み')
-    expect(statusOf(asset({ businessStartDate: '2027-01-10', current: null }), 2026)?.text).toBe('まだ使っていない')
-    expect(statusOf(asset({ disposal: { kind: 'sale', date: '2026-06-30', price: null, gain: null } }), 2026)?.text).toBe('6月に売却')
-    expect(statusOf(asset({ disposal: { kind: 'retirement', date: '2025-06-30', price: null, gain: null } }), 2026)?.text).toBe('除却')
+    expect(statusOf(asset({ businessStartDate: '2027-01-10', current: null }), 2026)?.text).toBe(
+      'まだ使っていない',
+    )
+    expect(
+      statusOf(
+        asset({ disposal: { kind: 'sale', date: '2026-06-30', price: null, gain: null } }),
+        2026,
+      )?.text,
+    ).toBe('6月に売却')
+    expect(
+      statusOf(
+        asset({ disposal: { kind: 'retirement', date: '2025-06-30', price: null, gain: null } }),
+        2026,
+      )?.text,
+    ).toBe('除却')
     expect(statusOf(asset({ supported: false, current: null }), 2026)?.kind).toBe('warn')
   })
 
@@ -80,67 +125,122 @@ describe('一覧の印', () => {
     const gone = { kind: 'retirement' as const, date: '2025-06-30', price: null, gain: null }
     expect(isPast(asset({ disposal: gone, current: null }), 2026)).toBe(true)
     expect(isPast(asset({ disposal: gone }), 2026)).toBe(false)
-    expect(isPast(asset({ disposal: { ...gone, date: '2026-01-31' }, current: null }), 2026)).toBe(false)
+    expect(isPast(asset({ disposal: { ...gone, date: '2026-01-31' }, current: null }), 2026)).toBe(
+      false,
+    )
   })
 
   it('償却のしかたは、年数を使うものだけ年数を添える', () => {
     expect(methodText({ depreciationMethod: 'straight_line', usefulLife: 4 })).toBe('定額法 4年')
     expect(methodText({ depreciationMethod: 'lump_sum', usefulLife: 5 })).toBe('一括償却')
-    expect(methodText({ depreciationMethod: 'old_declining_balance', usefulLife: null })).toBe('旧定率法')
+    expect(methodText({ depreciationMethod: 'old_declining_balance', usefulLife: null })).toBe(
+      '旧定率法',
+    )
   })
 })
 
 describe('帳簿との照合', () => {
-  const car = (books: number, register: number, opening: [books: number, register: number, bookValue: number], slack = 0) =>
-    ({ accountId: 1, accountName: '車両運搬具', books, register, slack, opening: { books: opening[0], register: opening[1], bookValue: opening[2], slack } }) as unknown as AssetAccountCheck
-  const accumulated = (books: number, register: number, opening: [number, number]) => ({ ...car(books, register, [...opening, 0]), accountId: 2, accountName: '減価償却累計額' })
+  const car = (
+    books: number,
+    register: number,
+    opening: [books: number, register: number, bookValue: number],
+    slack = 0,
+  ) =>
+    ({
+      accountId: 1,
+      accountName: '車両運搬具',
+      books,
+      register,
+      slack,
+      opening: { books: opening[0], register: opening[1], bookValue: opening[2], slack },
+    }) as unknown as AssetAccountCheck
+  const accumulated = (books: number, register: number, opening: [number, number]) => ({
+    ...car(books, register, [...opening, 0]),
+    accountId: 2,
+    accountName: '減価償却累計額',
+  })
   const context = { waiting: false, first: true, shifts: [], doubled: false }
 
   it('帳簿価額が台帳と違えば、どちらの額も言って、決算書で確かめてもらう', () => {
     const check = car(600, 2000, [600, 2000, 831])
-    expect(checkCause(check, context)).toBe('帳簿価額が、開始残高では600円、台帳では831円です。前の年の決算書の「未償却残高」と違うほうを直してください')
+    expect(checkCause(check, context)).toBe(
+      '帳簿価額が、開始残高では600円、台帳では831円です。前の年の決算書の「未償却残高」と違うほうを直してください',
+    )
     expect(checkCause(check, { ...context, first: false })).toBe('前の年度の終わりから違っています')
-    expect(checkCause(check, { ...context, shifts: [{ accountId: 1, subAccountId: null, delta: 1400 }] })).toBe('')
+    expect(
+      checkCause(check, {
+        ...context,
+        shifts: [{ accountId: 1, subAccountId: null, delta: 1400 }],
+      }),
+    ).toBe('')
   })
 
   it('開始残高が合っていれば、今年の仕訳のことを言う', () => {
-    expect(checkCause(car(0, 2000, [0, 0, 0]), context)).toBe('台帳にある資産の、買った仕訳がありません')
+    expect(checkCause(car(0, 2000, [0, 0, 0]), context)).toBe(
+      '台帳にある資産の、買った仕訳がありません',
+    )
     expect(checkCause(car(2000, 0, [0, 0, 0]), context)).toBe('台帳に無い資産があります')
-    expect(checkCause(car(2000, 0, [0, 0, 0]), { ...context, waiting: true })).toBe('上の「台帳に入っていない購入」の分です')
-    expect(checkCause(accumulated(100, 200, [0, 0]), { ...context, waiting: true })).toBe('償却の仕訳が、台帳と違っています')
+    expect(checkCause(car(2000, 0, [0, 0, 0]), { ...context, waiting: true })).toBe(
+      '上の「台帳に入っていない購入」の分です',
+    )
+    expect(checkCause(accumulated(100, 200, [0, 0]), { ...context, waiting: true })).toBe(
+      '償却の仕訳が、台帳と違っています',
+    )
   })
 
   it('開始残高にあって台帳に無い資産は、決算書から写して追加してもらう', () => {
-    expect(checkCause(car(825_000, 0, [1_155_000, 0, 0]), context)).toMatch(/^開始残高にある1,155,000円の資産が、台帳にありません/)
+    expect(checkCause(car(825_000, 0, [1_155_000, 0, 0]), context)).toMatch(
+      /^開始残高にある1,155,000円の資産が、台帳にありません/,
+    )
   })
 
   it('前の会計ソフトとの端数処理の違いは、違いに数えない', () => {
     expect(differs(car(666_667, 666_666, [901_334, 901_333, 901_333], 2))).toBe(false)
     expect(differs(car(666_669, 666_666, [901_334, 901_333, 901_333], 2))).toBe(true)
     // 開始残高の1円は言わずに、今年の仕訳のことを言う
-    expect(checkCause(car(0, 666_666, [901_334, 901_333, 901_333], 2), context)).not.toMatch(/開始残高/)
+    expect(checkCause(car(0, 666_666, [901_334, 901_333, 901_333], 2), context)).not.toMatch(
+      /開始残高/,
+    )
   })
 
   it('台帳に当てはまらない償却の仕訳があれば、減りすぎた残高はその分とみる', () => {
     const doubled = { ...context, doubled: true }
-    expect(checkCause(car(432_000, 666_666, [901_333, 901_333, 901_333]), doubled)).toBe('上の「減価償却費の仕訳」の分です')
-    expect(checkCause(accumulated(200, 100, [0, 0]), doubled)).toBe('上の「減価償却費の仕訳」の分です')
-    expect(checkCause(accumulated(100, 200, [0, 0]), doubled)).toBe('償却の仕訳が、台帳と違っています')
+    expect(checkCause(car(432_000, 666_666, [901_333, 901_333, 901_333]), doubled)).toBe(
+      '上の「減価償却費の仕訳」の分です',
+    )
+    expect(checkCause(accumulated(200, 100, [0, 0]), doubled)).toBe(
+      '上の「減価償却費の仕訳」の分です',
+    )
+    expect(checkCause(accumulated(100, 200, [0, 0]), doubled)).toBe(
+      '償却の仕訳が、台帳と違っています',
+    )
   })
 
   it('開始残高に足りない理由は、動かし方で決まる', () => {
     const checks = [car(600, 2000, [600, 2000, 600]), accumulated(0, 1400, [0, 1400])]
-    const reason = (...deltas: [accountId: number, delta: number][]) => shiftReason(checks, deltas.map(([accountId, delta]) => ({ accountId, subAccountId: null, delta })))
-    expect(reason([1, 1400], [2, -1400])).toMatch(/^開始残高に、帳簿価額（まだ経費にしていない額）だけが入っています/)
-    expect(reason([1, 2000], [2, -1400])).toMatch(/^台帳にある資産の分が、開始残高に足りません。取得価額と/)
+    const reason = (...deltas: [accountId: number, delta: number][]) =>
+      shiftReason(
+        checks,
+        deltas.map(([accountId, delta]) => ({ accountId, subAccountId: null, delta })),
+      )
+    expect(reason([1, 1400], [2, -1400])).toMatch(
+      /^開始残高に、帳簿価額（まだ経費にしていない額）だけが入っています/,
+    )
+    expect(reason([1, 2000], [2, -1400])).toMatch(
+      /^台帳にある資産の分が、開始残高に足りません。取得価額と/,
+    )
     expect(reason([1, 2000])).toBe('台帳にある資産の分が、開始残高に足りません。')
-    expect(reason([2, -1400])).toBe('これまでに減った額（減価償却累計額）が、開始残高に入っていません。')
+    expect(reason([2, -1400])).toBe(
+      'これまでに減った額（減価償却累計額）が、開始残高に入っていません。',
+    )
   })
 })
 
 describe('説明の文', () => {
   it('中古の年数の決まり方', () => {
-    expect(usedText({ firstUsedMonth: '2017-10', legalLife: 6, usefulLife: 2 })).toBe('2017年10月（平成29年10月）から使われていた中古。新品なら6年 → 2年')
+    expect(usedText({ firstUsedMonth: '2017-10', legalLife: 6, usefulLife: 2 })).toBe(
+      '2017年10月（平成29年10月）から使われていた中古。新品なら6年 → 2年',
+    )
     expect(usedText({ firstUsedMonth: null, legalLife: null, usefulLife: 4 })).toBeNull()
   })
 

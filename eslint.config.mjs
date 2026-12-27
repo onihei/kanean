@@ -14,8 +14,8 @@ export default tseslint.config(
     rules: {
       // ignoreRestSiblings: 残りを取り出すために名前を書いた項目（const { 要らない項目, ...rest } = row）は許す
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', ignoreRestSiblings: true }],
-      // 画面に出す日本語の区切りには、全角の空白を使う
-      'no-irregular-whitespace': ['error', { skipStrings: true, skipTemplates: true, skipJSXText: true }],
+      // 画面に出す日本語の区切りには、全角の空白を使う。JSX の地の文に書くと、整形で行の端に来たときに消えるので、{'…'} の文字列で書く
+      'no-irregular-whitespace': ['error', { skipStrings: true, skipTemplates: true, skipComments: false }],
     },
   },
   {

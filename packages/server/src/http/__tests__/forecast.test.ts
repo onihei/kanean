@@ -6,7 +6,13 @@ import { eq } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { DbRouter, type DataDb } from '../../db/router.js'
 import { seedDataPlane } from '../../db/data/seed.js'
-import { fiscalYears, journalEntries, journalLines, accounts, taxCategories } from '../../db/data/schema.js'
+import {
+  fiscalYears,
+  journalEntries,
+  journalLines,
+  accounts,
+  taxCategories,
+} from '../../db/data/schema.js'
 import { forecastRoutes } from '../forecast.js'
 import type { BookVariables } from '../../books/middleware.js'
 import type { TaxForecast } from '../../taxreturn/forecast.js'
@@ -29,7 +35,14 @@ function setup(withYear = true): { app: Hono<{ Variables: BookVariables }>; db: 
   const db = router.bookDb('u1')
   seedDataPlane(db)
   if (withYear) {
-    db.insert(fiscalYears).values({ startDate: '2026-01-01', endDate: '2026-12-31', status: 'open', createdAt: '2026-01-01T00:00:00Z' }).run()
+    db.insert(fiscalYears)
+      .values({
+        startDate: '2026-01-01',
+        endDate: '2026-12-31',
+        status: 'open',
+        createdAt: '2026-01-01T00:00:00Z',
+      })
+      .run()
   }
   const app = new Hono<{ Variables: BookVariables }>()
   app.use('*', (c, next) => {
@@ -45,13 +58,41 @@ function addSale(db: DataDb, gross: number, tax: number) {
   const fy = db.select().from(fiscalYears).all()[0]
   const e = db
     .insert(journalEntries)
-    .values({ fiscalYearId: fy.id, entryDate: '2026-02-01', description: '売上', source: 'manual', status: 'confirmed', createdAt: 'x', updatedAt: 'x' })
+    .values({
+      fiscalYearId: fy.id,
+      entryDate: '2026-02-01',
+      description: '売上',
+      source: 'manual',
+      status: 'confirmed',
+      createdAt: 'x',
+      updatedAt: 'x',
+    })
     .returning()
     .all()[0]
-  const saleTaxId = db.select().from(taxCategories).where(eq(taxCategories.code, 'SALE_10')).all()[0].id
-  db.insert(journalLines).values({ entryId: e.id, lineNo: 1, side: 'debit', accountId: accId(db, '普通預金'), amount: gross }).run()
+  const saleTaxId = db
+    .select()
+    .from(taxCategories)
+    .where(eq(taxCategories.code, 'SALE_10'))
+    .all()[0].id
   db.insert(journalLines)
-    .values({ entryId: e.id, lineNo: 2, side: 'credit', accountId: accId(db, '売上高'), amount: gross, taxCategoryId: saleTaxId, taxAmount: tax })
+    .values({
+      entryId: e.id,
+      lineNo: 1,
+      side: 'debit',
+      accountId: accId(db, '普通預金'),
+      amount: gross,
+    })
+    .run()
+  db.insert(journalLines)
+    .values({
+      entryId: e.id,
+      lineNo: 2,
+      side: 'credit',
+      accountId: accId(db, '売上高'),
+      amount: gross,
+      taxCategoryId: saleTaxId,
+      taxAmount: tax,
+    })
     .run()
 }
 
@@ -91,7 +132,12 @@ describe('GET /api/tax-forecast', () => {
 
   it('不正なクエリ（非整数・負・小数・指数表記）は 400', async () => {
     const { app } = setup()
-    for (const q of ['extraExpense=abc', 'extraExpense=-1', 'extraExpense=1.5', 'extraDeduction=1e3']) {
+    for (const q of [
+      'extraExpense=abc',
+      'extraExpense=-1',
+      'extraExpense=1.5',
+      'extraDeduction=1e3',
+    ]) {
       const res = await app.request(`/api/tax-forecast?${q}`)
       expect(res.status).toBe(400)
       expect(((await res.json()) as { error: string }).error).toContain('整数')

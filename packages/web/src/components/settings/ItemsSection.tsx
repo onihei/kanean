@@ -34,7 +34,12 @@ export function ItemsSection() {
       }
     >
       <Loaded query={query}>{(list) => <Items list={list} onOpen={setEditing} />}</Loaded>
-      {editing && <ItemDialog item={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} />}
+      {editing && (
+        <ItemDialog
+          item={editing === 'new' ? undefined : editing}
+          onClose={() => setEditing(null)}
+        />
+      )}
     </Section>
   )
 }
@@ -53,7 +58,14 @@ function Items({ list, onOpen }: { list: readonly Item[]; onOpen: (item: Item) =
   const shown = list.filter((i) => (all || i.isActive) && hit(searchTarget(i.name, i.itemCode)))
   return (
     <div>
-      <ListBar q={q} onSearch={setQ} placeholder="内容" all={all} onAll={setAll} unused={list.filter((i) => !i.isActive).length} />
+      <ListBar
+        q={q}
+        onSearch={setQ}
+        placeholder="内容"
+        all={all}
+        onAll={setAll}
+        unused={list.filter((i) => !i.isActive).length}
+      />
       {shown.length === 0 ? (
         <Empty icon="invoice" title="当てはまる品目はありません" />
       ) : (
@@ -79,13 +91,23 @@ function Items({ list, onOpen }: { list: readonly Item[]; onOpen: (item: Item) =
             </thead>
             <tbody>
               {shown.map((i) => (
-                <tr key={i.id} className={i.isActive ? 'clickable' : 'clickable inactive'} onClick={() => onOpen(i)}>
+                <tr
+                  key={i.id}
+                  className={i.isActive ? 'clickable' : 'clickable inactive'}
+                  onClick={() => onOpen(i)}
+                >
                   <td title={i.name}>
                     <button type="button" className="plain">
                       {i.name}
                     </button>
                   </td>
-                  <td className="num">{i.unitPrice == null ? <span className="muted">—</span> : <Money v={i.unitPrice} />}</td>
+                  <td className="num">
+                    {i.unitPrice == null ? (
+                      <span className="muted">—</span>
+                    ) : (
+                      <Money v={i.unitPrice} />
+                    )}
+                  </td>
                   <td>{i.unit}</td>
                   <td>{taxRateLabel(i.taxRate as DocumentTaxRate)}</td>
                   <td>{i.withholding && 'あり'}</td>
@@ -97,7 +119,13 @@ function Items({ list, onOpen }: { list: readonly Item[]; onOpen: (item: Item) =
                       align="right"
                       items={[
                         { label: '直す', icon: 'pen', onSelect: () => onOpen(i) },
-                        { label: i.isActive ? 'この品目を使わない' : 'この品目を使う', onSelect: () => void setUsed(i.name, !i.isActive, (used) => api.setItemActive(i.id, used)) },
+                        {
+                          label: i.isActive ? 'この品目を使わない' : 'この品目を使う',
+                          onSelect: () =>
+                            void setUsed(i.name, !i.isActive, (used) =>
+                              api.setItemActive(i.id, used),
+                            ),
+                        },
                       ]}
                     />
                   </td>
@@ -112,14 +140,23 @@ function Items({ list, onOpen }: { list: readonly Item[]; onOpen: (item: Item) =
 }
 
 function ItemDialog({ item, onClose }: { item?: Item; onClose: () => void }) {
-  const [form, setForm] = useState<ItemInput>(() => ({ name: item?.name ?? '', unitPrice: item?.unitPrice ?? null, unit: item?.unit ?? '', taxRate: item ? item.taxRate : 10, withholding: item?.withholding ?? false }))
+  const [form, setForm] = useState<ItemInput>(() => ({
+    name: item?.name ?? '',
+    unitPrice: item?.unitPrice ?? null,
+    unit: item?.unit ?? '',
+    taxRate: item ? item.taxRate : 10,
+    withholding: item?.withholding ?? false,
+  }))
   const [busy, setBusy] = useState(false)
   const patch = (p: Partial<ItemInput>) => setForm((f) => ({ ...f, ...p }))
   const problems = useProblems({ name: !form.name.trim() && '内容を入れてください' })
   const save = async () => {
     if (problems.stop()) return
     setBusy(true)
-    const ok = await attempt(async () => (item ? api.updateItem(item.id, form) : api.createItem(form)), item ? '品目を直しました' : '品目を追加しました')
+    const ok = await attempt(
+      async () => (item ? api.updateItem(item.id, form) : api.createItem(form)),
+      item ? '品目を直しました' : '品目を追加しました',
+    )
     setBusy(false)
     if (ok) onClose()
   }
@@ -149,18 +186,35 @@ function ItemDialog({ item, onClose }: { item?: Item; onClose: () => void }) {
       >
         <div className="wide">
           <Field label="内容" error={problems.of('name')}>
-            <input data-autofocus value={form.name} placeholder="例 システム保守" onChange={(e) => patch({ name: e.target.value })} />
+            <input
+              data-autofocus
+              value={form.name}
+              placeholder="例 システム保守"
+              onChange={(e) => patch({ name: e.target.value })}
+            />
           </Field>
         </div>
         <Field label="単価（税抜）" hint="決まっていなければ空けておきます">
-          <MoneyInput value={form.unitPrice ?? null} onChange={(unitPrice) => patch({ unitPrice })} />
+          <MoneyInput
+            value={form.unitPrice ?? null}
+            onChange={(unitPrice) => patch({ unitPrice })}
+          />
         </Field>
         <Field label="単位">
-          <input value={form.unit ?? ''} placeholder="時間・個・式" onChange={(e) => patch({ unit: e.target.value })} />
+          <input
+            value={form.unit ?? ''}
+            placeholder="時間・個・式"
+            onChange={(e) => patch({ unit: e.target.value })}
+          />
         </Field>
         <div className="wide">
           <Field label="消費税" hint={form.taxRate === 8 && `飲食料品として使うと、${FOOD_NOTE}`}>
-            <select value={form.taxRate ?? ''} onChange={(e) => patch({ taxRate: e.target.value === '' ? null : Number(e.target.value) })}>
+            <select
+              value={form.taxRate ?? ''}
+              onChange={(e) =>
+                patch({ taxRate: e.target.value === '' ? null : Number(e.target.value) })
+              }
+            >
               {RATES.map((r) => (
                 <option key={r.value} value={r.value}>
                   {r.label}
@@ -170,10 +224,16 @@ function ItemDialog({ item, onClose }: { item?: Item; onClose: () => void }) {
           </Field>
         </div>
         <label className="check option-check wide">
-          <input type="checkbox" checked={form.withholding} onChange={(e) => patch({ withholding: e.target.checked })} />
+          <input
+            type="checkbox"
+            checked={form.withholding}
+            onChange={(e) => patch({ withholding: e.target.checked })}
+          />
           <span>
             源泉徴収の対象にする
-            <span className="small muted">原稿料・デザイン料・講演料など、相手が所得税を差し引いて支払うもの</span>
+            <span className="small muted">
+              原稿料・デザイン料・講演料など、相手が所得税を差し引いて支払うもの
+            </span>
           </span>
         </label>
       </form>

@@ -316,11 +316,22 @@ function stepActions(
       )),
     opening: () =>
       state === 'off' ? (
-        status.checks.includes('noOpening') && undo('印を外す', () => api.setClosingCheck('noOpening', false))
+        status.checks.includes('noOpening') &&
+        undo('印を外す', () => api.setClosingCheck('noOpening', false))
       ) : (
         <>
-          {state === 'todo' && run(`${year}年に始めた`, () => api.setClosingCheck('noOpening', true), undefined, false)}
-          {go(formatHash({ tab: 'settings', settingsSection: 'opening' }), state === 'done' ? '見る' : '開始残高を入れる', true)}
+          {state === 'todo' &&
+            run(
+              `${year}年に始めた`,
+              () => api.setClosingCheck('noOpening', true),
+              undefined,
+              false,
+            )}
+          {go(
+            formatHash({ tab: 'settings', settingsSection: 'opening' }),
+            state === 'done' ? '見る' : '開始残高を入れる',
+            true,
+          )}
         </>
       ),
     compared: () => (

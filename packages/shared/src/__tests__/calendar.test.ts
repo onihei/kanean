@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { addDays, addMonths, dayOfMonth, daysBetween, dueOn, isDate, monthsBetween, termBetween } from '../calendar.js'
+import {
+  addDays,
+  addMonths,
+  dayOfMonth,
+  daysBetween,
+  dueOn,
+  isDate,
+  monthsBetween,
+  termBetween,
+} from '../calendar.js'
 
 describe('日付の計算', () => {
   it('月末は月末のまま動く。ふつうの日は同じ日に動き、月に無い日は月末になる', () => {
@@ -30,5 +39,18 @@ describe('日付の計算', () => {
 
 it('実在する日付だけを日付とみなす', () => {
   expect(['2024-02-29', '2026-12-31'].every(isDate)).toBe(true)
-  expect(['2026-02-29', '2026-02-30', '2026-13-01', '2026-00-10', '2026-1-1', '2026/01/01', '', null, undefined, 20260101].some(isDate)).toBe(false)
+  expect(
+    [
+      '2026-02-29',
+      '2026-02-30',
+      '2026-13-01',
+      '2026-00-10',
+      '2026-1-1',
+      '2026/01/01',
+      '',
+      null,
+      undefined,
+      20260101,
+    ].some(isDate),
+  ).toBe(false)
 })

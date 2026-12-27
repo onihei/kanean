@@ -46,16 +46,29 @@ describe('createApp のルート合成', () => {
   it('CSV 明細取込が帳簿 zip の取り込みに横取りされず、draft まで届く', async () => {
     const { app } = createApp()
     const post = (p: string, body: BodyInit, json = true) =>
-      app.request(p, { method: 'POST', body, headers: json ? { 'Content-Type': 'application/json' } : {} })
+      app.request(p, {
+        method: 'POST',
+        body,
+        headers: json ? { 'Content-Type': 'application/json' } : {},
+      })
     await post('/api/fiscal-years', JSON.stringify({ year: 2026 }))
-    const svc = (await (await post('/api/services', JSON.stringify({ serviceKey: 'bank_ufj' }))).json()) as {
+    const svc = (await (
+      await post('/api/services', JSON.stringify({ serviceKey: 'bank_ufj' }))
+    ).json()) as {
       service: { accountRef: string }
     }
 
     // UFJ は Shift_JIS だが、金額・日付の列は ASCII なので UTF-8 バイト列のままでも行は成立する。
-    const res = await post(`/api/import?sourceType=bank_ufj&accountRef=${svc.service.accountRef}`, UFJ_CSV, false)
+    const res = await post(
+      `/api/import?sourceType=bank_ufj&accountRef=${svc.service.accountRef}`,
+      UFJ_CSV,
+      false,
+    )
     expect(res.status).toBe(200)
-    const body = (await res.json()) as { import: { inserted: number }; journalized: { drafted: number } }
+    const body = (await res.json()) as {
+      import: { inserted: number }
+      journalized: { drafted: number }
+    }
     expect(body.import.inserted).toBe(2)
     expect(body.journalized.drafted).toBe(2)
   })

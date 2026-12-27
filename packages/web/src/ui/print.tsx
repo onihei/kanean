@@ -60,7 +60,9 @@ export const PrintCaption = ({
   <>
     <p className="print-caption">
       <span>
-        {book}　{caption}
+        {book}
+        {'　'}
+        {caption}
       </span>
       <span>{dateText(todayIso())} 出力</span>
     </p>
@@ -73,7 +75,12 @@ const cssText = (s: string): string => `"${s.replace(/[\r\n]+/g, ' ').replace(/[
 
 /** 「印刷」ボタン。⌘P でも、画面にあるこのボタン（`print-button`）が押される。 */
 export const PrintButton = ({ onPrint = printScreen }: { onPrint?: () => Promise<void> }) => (
-  <button type="button" className="btn print-button" data-once onClick={() => void attempt(onPrint)}>
+  <button
+    type="button"
+    className="btn print-button"
+    data-once
+    onClick={() => void attempt(onPrint)}
+  >
     <Icon name="print" />
     印刷
   </button>

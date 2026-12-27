@@ -23,7 +23,12 @@ import { residentBasicDeduction } from './taxYear.js'
  * elapsedMonths=months は恒等。負の実績（期中赤字）もそのまま年換算する（floor は −∞ 方向）。
  */
 export function annualizeIncome(actualIncome: Yen, elapsedMonths: number, months = 12): Yen {
-  if (!Number.isInteger(elapsedMonths) || elapsedMonths < 1 || elapsedMonths > months || months > 12) {
+  if (
+    !Number.isInteger(elapsedMonths) ||
+    elapsedMonths < 1 ||
+    elapsedMonths > months ||
+    months > 12
+  ) {
     throw new RangeError(`elapsedMonths は 1..${months} の整数を要求（got ${elapsedMonths}）`)
   }
   return applyRate(actualIncome, months, elapsedMonths, 'floor')
@@ -66,24 +71,37 @@ export interface ResidentTaxEstimate {
  */
 export function estimateResidentTax(input: ResidentTaxInput): ResidentTaxEstimate {
   const deductions = input.otherDeductions + residentBasicDeduction(input.year, input.totalIncome)
-  const taxable = Math.floor(Math.max(0, input.totalIncome - (input.carriedLosses ?? 0) - deductions) / 1000) * 1000
+  const taxable =
+    Math.floor(Math.max(0, input.totalIncome - (input.carriedLosses ?? 0) - deductions) / 1000) *
+    1000
   if (taxable <= 0) return { taxableIncome: yen(0), incomeLevy: yen(0), total: yen(0) }
   const incomeLevy = applyRate(yen(taxable), RESIDENT_TAX_RATE_PERCENT, 100, 'floor')
   const credit = input.donation ? residentDonationCredit(incomeLevy, input.donation) : 0
-  return { taxableIncome: yen(taxable), incomeLevy, total: yen(incomeLevy - credit + RESIDENT_TAX_PER_CAPITA) }
+  return {
+    taxableIncome: yen(taxable),
+    incomeLevy,
+    total: yen(incomeLevy - credit + RESIDENT_TAX_PER_CAPITA),
+  }
 }
 
 /** 所得税で戻る分を除いた割合（90% − 所得税の限界税率 × 1.021）。整数にするため 100,000 倍で返す。 */
-const donationShare = (taxableIncome: Yen): number => 90_000 - Math.round(incomeTaxBracket(taxableIncome).rate * 100) * 1_021
+const donationShare = (taxableIncome: Yen): number =>
+  90_000 - Math.round(incomeTaxBracket(taxableIncome).rate * 100) * 1_021
 
 /**
  * ふるさと納税で住民税から引かれる額。
  *   基本分 = (寄附額 − 2,000円) × 10%
  *   特例分 = (寄附額 − 2,000円) × (90% − 所得税の限界税率 × 1.021)。所得割の 20% まで
  */
-function residentDonationCredit(incomeLevy: Yen, { amount, incomeTaxTaxable }: { amount: Yen; incomeTaxTaxable: Yen }): Yen {
+function residentDonationCredit(
+  incomeLevy: Yen,
+  { amount, incomeTaxTaxable }: { amount: Yen; incomeTaxTaxable: Yen },
+): Yen {
   const base = Math.max(0, amount - 2_000)
-  const special = Math.min(Math.floor((base * donationShare(incomeTaxTaxable)) / 100_000), Math.floor(incomeLevy / 5))
+  const special = Math.min(
+    Math.floor((base * donationShare(incomeTaxTaxable)) / 100_000),
+    Math.floor(incomeLevy / 5),
+  )
   return yen(Math.min(incomeLevy, Math.floor(base / 10) + special))
 }
 
@@ -124,5 +142,10 @@ export const BUSINESS_TAX_RATE_PERCENT = 5
  */
 export function estimateBusinessTax(businessIncome: Yen, monthsOfBusiness = 12): Yen {
   const deduction = Math.ceil((BUSINESS_TAX_OWNER_DEDUCTION * monthsOfBusiness) / 12_000) * 1_000
-  return applyRate(yen(Math.max(0, businessIncome - deduction)), BUSINESS_TAX_RATE_PERCENT, 100, 'floor')
+  return applyRate(
+    yen(Math.max(0, businessIncome - deduction)),
+    BUSINESS_TAX_RATE_PERCENT,
+    100,
+    'floor',
+  )
 }

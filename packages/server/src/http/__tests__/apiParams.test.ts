@@ -31,7 +31,14 @@ function setup() {
   const router = new DbRouter()
   const db = router.bookDb(USER)
   seedDataPlane(db)
-  db.insert(fiscalYears).values({ startDate: '2026-01-01', endDate: '2026-12-31', status: 'open', createdAt: '2026-01-01T00:00:00Z' }).run()
+  db.insert(fiscalYears)
+    .values({
+      startDate: '2026-01-01',
+      endDate: '2026-12-31',
+      status: 'open',
+      createdAt: '2026-01-01T00:00:00Z',
+    })
+    .run()
   const app = new Hono<{ Variables: BookVariables }>()
   app.use('*', async (c, next) => {
     c.set('bookId', USER)

@@ -1,5 +1,8 @@
 /** 渡された CSV の列の番号。 */
-export const columnsOf = (header: readonly string[] | null, rows: readonly string[][]): number[] => [...Array(Math.max(header?.length ?? 0, ...rows.map((r) => r.length))).keys()]
+export const columnsOf = (
+  header: readonly string[] | null,
+  rows: readonly string[][],
+): number[] => [...Array(Math.max(header?.length ?? 0, ...rows.map((r) => r.length))).keys()]
 
 /** 渡された CSV の先頭の数行と、列ごとの意味を選ぶ欄。 */
 export function ColumnTable<R extends string>({
@@ -30,7 +33,11 @@ export function ColumnTable<R extends string>({
           <tr>
             {columns.map((c) => (
               <th key={c} className={roles[c] ? 'used' : undefined}>
-                <select value={roles[c] ?? ''} aria-label={`「${header?.[c] || `${c + 1}列目`}」の意味`} onChange={(e) => onRole(c, (e.target.value || null) as R | null)}>
+                <select
+                  value={roles[c] ?? ''}
+                  aria-label={`「${header?.[c] || `${c + 1}列目`}」の意味`}
+                  onChange={(e) => onRole(c, (e.target.value || null) as R | null)}
+                >
                   <option value="">使わない</option>
                   {groups.map((g) =>
                     g.label ? (

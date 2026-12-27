@@ -81,7 +81,14 @@ const PRECHECK_OK = {
   precheck: {
     fiscalYearId: 1,
     year: 2026,
-    issues: [{ level: 'warning', code: 'deduction_inputs_missing', message: '所得控除が未入力', screen: 'incometax' }],
+    issues: [
+      {
+        level: 'warning',
+        code: 'deduction_inputs_missing',
+        message: '所得控除が未入力',
+        screen: 'incometax',
+      },
+    ],
     draftCount: 0,
     disclaimer: '「提出可能」を意味しません',
   },
@@ -99,9 +106,30 @@ const SHEET_OK = {
         subject: 'ノートPC',
         guide: '［入力］で開く',
         items: [
-          { kind: 'input', field: '取得価額', cell: null, value: '240000', amount: 240000, note: null },
-          { kind: 'input', field: '前年末未償却残高', cell: null, value: '0', amount: 0, note: null },
-          { kind: 'verify', field: '本年の減価償却費', cell: null, value: '60000', amount: 60000, note: '同じになる' },
+          {
+            kind: 'input',
+            field: '取得価額',
+            cell: null,
+            value: '240000',
+            amount: 240000,
+            note: null,
+          },
+          {
+            kind: 'input',
+            field: '前年末未償却残高',
+            cell: null,
+            value: '0',
+            amount: 0,
+            note: null,
+          },
+          {
+            kind: 'verify',
+            field: '本年の減価償却費',
+            cell: null,
+            value: '60000',
+            amount: 60000,
+            note: '同じになる',
+          },
         ],
       },
       {
@@ -110,10 +138,19 @@ const SHEET_OK = {
         screen: '申告する所得の選択等',
         subject: null,
         guide: null,
-        items: [{ kind: 'ask', field: '本人の生年月日', cell: null, value: '', amount: null, note: null }],
+        items: [
+          { kind: 'ask', field: '本人の生年月日', cell: null, value: '', amount: null, note: null },
+        ],
       },
     ],
-    checksum: { incomeTaxPayable: 822000, incomeTaxRefund: 0, incomeTaxPartial: false, consumptionNational: 390000, consumptionLocal: 110000, consumptionTotal: 500000 },
+    checksum: {
+      incomeTaxPayable: 822000,
+      incomeTaxRefund: 0,
+      incomeTaxPartial: false,
+      consumptionNational: 390000,
+      consumptionLocal: 110000,
+      consumptionTotal: 500000,
+    },
     consumptionApplicable: true,
     disclaimer: 'x',
   },
@@ -122,7 +159,9 @@ const SHEET_OK = {
 describe('kanean_get_filing_precheck', () => {
   it('不備が無ければ入力指示書へ誘導する', async () => {
     const { client } = await connectWithFakeApp({ 'GET /api/filing/precheck': PRECHECK_OK })
-    const body = bodyOf(await client.callTool({ name: 'kanean_get_filing_precheck', arguments: {} }))
+    const body = bodyOf(
+      await client.callTool({ name: 'kanean_get_filing_precheck', arguments: {} }),
+    )
     expect(body.counts).toMatchObject({ blocking: 0, warning: 1 })
     expect(JSON.stringify(body.nextActions)).toContain('kanean_get_filing_sheet')
     expect(String(body.openInApp)).toContain('#filing')
@@ -132,18 +171,24 @@ describe('kanean_get_filing_precheck', () => {
     const withBlocking = {
       precheck: {
         ...PRECHECK_OK.precheck,
-        issues: [{ level: 'blocking', code: 'trial_unbalanced', message: '貸借不一致', screen: 'trial' }],
+        issues: [
+          { level: 'blocking', code: 'trial_unbalanced', message: '貸借不一致', screen: 'trial' },
+        ],
       },
     }
     const { client } = await connectWithFakeApp({ 'GET /api/filing/precheck': withBlocking })
-    const body = bodyOf(await client.callTool({ name: 'kanean_get_filing_precheck', arguments: {} }))
+    const body = bodyOf(
+      await client.callTool({ name: 'kanean_get_filing_precheck', arguments: {} }),
+    )
     expect(body.counts).toMatchObject({ blocking: 1 })
     expect(JSON.stringify(body.nextActions)).toContain('解消')
   })
 
   it('会計年度が無ければ空の結果ではなく前提不足を返す', async () => {
     const { client } = await connectWithFakeApp({ 'GET /api/filing/precheck': { precheck: null } })
-    const body = bodyOf(await client.callTool({ name: 'kanean_get_filing_precheck', arguments: {} }))
+    const body = bodyOf(
+      await client.callTool({ name: 'kanean_get_filing_precheck', arguments: {} }),
+    )
     expect((body.error as { code: string }).code).toBe('no_open_year')
   })
 })
@@ -219,7 +264,10 @@ describe('kanean_record_filing', () => {
     expect(JSON.stringify(body.nextActions)).toContain('65万円')
 
     const post = captured.find((r) => r.method === 'POST' && r.path === '/api/filing/records')
-    expect(JSON.parse(post!.body.toString())).toMatchObject({ taxKind: 'income_tax', receiptNumber: 'R123' })
+    expect(JSON.parse(post!.body.toString())).toMatchObject({
+      taxKind: 'income_tax',
+      receiptNumber: 'R123',
+    })
     const attach = captured.find((r) => r.path === '/api/filing/records/7/attachments')
     expect(attach?.contentType).toBe('application/pdf')
     expect(attach?.body.toString()).toBe('%PDF-1.4 receipt')
@@ -232,7 +280,12 @@ describe('kanean_record_filing', () => {
     const body = bodyOf(
       await client.callTool({
         name: 'kanean_record_filing',
-        arguments: { taxKind: 'income_tax', method: 'paper', submittedOn: '2027-03-10', attachmentPaths: ['/no/such/控え.pdf'] },
+        arguments: {
+          taxKind: 'income_tax',
+          method: 'paper',
+          submittedOn: '2027-03-10',
+          attachmentPaths: ['/no/such/控え.pdf'],
+        },
       }),
     )
     expect((body.error as { code: string }).code).toBe('attachment_unreadable')
@@ -244,7 +297,12 @@ describe('kanean_record_filing', () => {
     const body = bodyOf(
       await client.callTool({
         name: 'kanean_record_filing',
-        arguments: { taxKind: 'consumption', method: 'other', submittedOn: '2027-03-10', attachmentPaths: ['/tmp/a.txt'] },
+        arguments: {
+          taxKind: 'consumption',
+          method: 'other',
+          submittedOn: '2027-03-10',
+          attachmentPaths: ['/tmp/a.txt'],
+        },
       }),
     )
     expect((body.error as { code: string }).code).toBe('unsupported_attachment')

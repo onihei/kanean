@@ -33,7 +33,11 @@ describe('applyCarriedLosses — 赤字の繰越控除', () => {
   })
 
   it('4年より前の赤字は数えない', () => {
-    expect(run(1_000_000, { 2022: 5_000_000 })).toMatchObject({ used: 0, next: {}, lossForm: false })
+    expect(run(1_000_000, { 2022: 5_000_000 })).toMatchObject({
+      used: 0,
+      next: {},
+      lossForm: false,
+    })
   })
 
   it('青色申告の赤字の年は、前からの赤字を残したまま、今年の赤字も繰り越す', () => {
@@ -45,7 +49,10 @@ describe('applyCarriedLosses — 赤字の繰越控除', () => {
 
   it('白色申告の年の赤字は繰り越せないが、青色のときの赤字は引ける', () => {
     expect(run(-800_000, {}, { blue: false }).next).toEqual({})
-    expect(run(1_000_000, { 2025: 700_000 }, { blue: false })).toMatchObject({ used: 700_000, next: {} })
+    expect(run(1_000_000, { 2025: 700_000 }, { blue: false })).toMatchObject({
+      used: 700_000,
+      next: {},
+    })
   })
 
   it('3年続けて使うと、余りが正しく次の年へ渡る', () => {
@@ -64,8 +71,18 @@ describe('赤字を引いた後の税額', () => {
   it('2025年の赤字200万円を、2026年の所得535万円から引く → 174,000円（引かなければ 519,100円）', () => {
     const totalIncome = yen(5_350_000)
     const tax = (used: number) =>
-      computeIncomeTaxReturn({ totalIncome: yen(totalIncome - used), totalDeductions: basicDeduction(2026, totalIncome), withholding: yen(0), estimatedPrepaid: yen(0) }).payable
-    expect(tax(applyCarriedLosses({ year: 2026, totalIncome, losses: { 2025: 2_000_000 }, blue: true }).used)).toBe(174_000)
+      computeIncomeTaxReturn({
+        totalIncome: yen(totalIncome - used),
+        totalDeductions: basicDeduction(2026, totalIncome),
+        withholding: yen(0),
+        estimatedPrepaid: yen(0),
+      }).payable
+    expect(
+      tax(
+        applyCarriedLosses({ year: 2026, totalIncome, losses: { 2025: 2_000_000 }, blue: true })
+          .used,
+      ),
+    ).toBe(174_000)
     expect(tax(0)).toBe(519_100)
   })
 
@@ -76,9 +93,13 @@ describe('赤字を引いた後の税額', () => {
         totalIncome: yen(5_350_000),
         ...(incomeAfterLosses !== undefined && { incomeAfterLosses: yen(incomeAfterLosses) }),
         manual: {},
-        worksheet: { medical: { paid: 150_000, reimbursed: 0, selfMedication: false }, donation: { furusato: 500_000, other: 0 } },
+        worksheet: {
+          medical: { paid: 150_000, reimbursed: 0, selfMedication: false },
+          donation: { furusato: 500_000, other: 0 },
+        },
       })
-    const amount = (rows: ReturnType<typeof deductions>, key: string) => rows.find((d) => d.key === key)?.amount
+    const amount = (rows: ReturnType<typeof deductions>, key: string) =>
+      rows.find((d) => d.key === key)?.amount
     const after = deductions(1_000_000)
     expect(amount(after, 'basic')).toBe(670_000)
     expect(amount(after, 'medical')).toBe(100_000) // 15万円 − 100万円の5%

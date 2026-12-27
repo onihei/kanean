@@ -1,16 +1,32 @@
 import { Hono } from 'hono'
-import type { AssetPreviewInput, AssetPurchase, DisposalInput, FixedAssetInput, OutsideChoice } from '@kanean/shared'
+import type {
+  AssetPreviewInput,
+  AssetPurchase,
+  DisposalInput,
+  FixedAssetInput,
+  OutsideChoice,
+} from '@kanean/shared'
 import type { DbRouter } from '../../db/router.js'
 import type { BookVariables } from '../../books/middleware.js'
 import { requireFiscalYear } from '../../db/lookups.js'
 import { assetRegister, setNotAsset } from '../../fixedAssets/books.js'
 import { disposeFixedAsset, previewDisposal, undoDisposal } from '../../fixedAssets/disposal.js'
 import { cancelDepreciation, postDepreciation } from '../../fixedAssets/posting.js'
-import { createFixedAsset, deleteFixedAsset, fixedAssetSchedule, linkPurchase, previewAsset, setChosenAmount, updateFixedAsset } from '../../fixedAssets/register.js'
+import {
+  createFixedAsset,
+  deleteFixedAsset,
+  fixedAssetSchedule,
+  linkPurchase,
+  previewAsset,
+  setChosenAmount,
+  updateFixedAsset,
+} from '../../fixedAssets/register.js'
 import { DomainError } from '../errors.js'
 import { bookHelpers, intParam, type YearContext } from '../helpers.js'
 
-type JsonContext = YearContext & { req: { json: () => Promise<unknown>; param: (name: string) => string | undefined } }
+type JsonContext = YearContext & {
+  req: { json: () => Promise<unknown>; param: (name: string) => string | undefined }
+}
 
 const bodyOf = async <T>(c: JsonContext): Promise<T> => {
   const body = await c.req.json().catch(() => null)
@@ -34,15 +50,21 @@ export function fixedAssetsRoutes(router: DbRouter): Hono<{ Variables: BookVaria
     return Number(requireFiscalYear(db, fyId).startDate.slice(0, 4))
   }
 
-  app.get('/fixed-assets', (c) => c.json({ register: withYearOrNull(c, (db, fyId) => assetRegister(db, fyId)) }))
-  app.get('/fixed-assets/:id/schedule', (c) => c.json({ schedule: fixedAssetSchedule(dbOf(c), idOf(c), selectedYear(c)) }))
+  app.get('/fixed-assets', (c) =>
+    c.json({ register: withYearOrNull(c, (db, fyId) => assetRegister(db, fyId)) }),
+  )
+  app.get('/fixed-assets/:id/schedule', (c) =>
+    c.json({ schedule: fixedAssetSchedule(dbOf(c), idOf(c), selectedYear(c)) }),
+  )
   // 選べる償却のしかたごとの、今年の経費。台帳は変えない。
   app.post('/fixed-assets/preview', async (c) => {
     const { id, ...input } = await bodyOf<AssetPreviewInput & { id?: number }>(c)
     return c.json({ preview: previewAsset(dbOf(c), input, selectedYear(c), id) })
   })
   app.post('/fixed-assets', async (c) => {
-    const { purchase, bookIntake, ...input } = await bodyOf<FixedAssetInput & { purchase?: AssetPurchase; bookIntake?: boolean }>(c)
+    const { purchase, bookIntake, ...input } = await bodyOf<
+      FixedAssetInput & { purchase?: AssetPurchase; bookIntake?: boolean }
+    >(c)
     return c.json({ id: createFixedAsset(dbOf(c), input, { purchase, bookIntake }) }, 201)
   })
   app.put('/fixed-assets/:id', async (c) => {
@@ -67,8 +89,10 @@ export function fixedAssetsRoutes(router: DbRouter): Hono<{ Variables: BookVaria
 
   // 選んだ年度の償却を仕訳に入れる（入っていれば入れ替える）・取り消す。
   app.post('/fixed-assets/post-depreciation', async (c) => {
-    const { outside } = (await c.req.json().catch(() => null)) as { outside?: OutsideChoice } | null ?? {}
-    if (outside !== undefined && outside !== 'replace' && outside !== 'keep') throw new DomainError('outside は replace か keep で指定してください')
+    const { outside } =
+      ((await c.req.json().catch(() => null)) as { outside?: OutsideChoice } | null) ?? {}
+    if (outside !== undefined && outside !== 'replace' && outside !== 'keep')
+      throw new DomainError('outside は replace か keep で指定してください')
     const { db, fyId } = requireOpenYear(c)
     return c.json({ result: postDepreciation(db, fyId, outside) })
   })
@@ -79,7 +103,9 @@ export function fixedAssetsRoutes(router: DbRouter): Hono<{ Variables: BookVaria
   })
 
   // 除却・売却。年度は、手放した日で決まる。
-  app.post('/fixed-assets/:id/disposal/preview', async (c) => c.json({ preview: previewDisposal(dbOf(c), idOf(c), await bodyOf<DisposalInput>(c)) }))
+  app.post('/fixed-assets/:id/disposal/preview', async (c) =>
+    c.json({ preview: previewDisposal(dbOf(c), idOf(c), await bodyOf<DisposalInput>(c)) }),
+  )
   app.post('/fixed-assets/:id/disposal', async (c) => {
     disposeFixedAsset(dbOf(c), idOf(c), await bodyOf<DisposalInput>(c))
     return c.json({ ok: true })

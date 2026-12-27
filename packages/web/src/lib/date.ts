@@ -2,12 +2,14 @@
 
 const pad = (n: number): string => String(n).padStart(2, '0')
 
-export const todayIso = (now = new Date()): string => `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+export const todayIso = (now = new Date()): string =>
+  `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
 
 /** 実在する日付なら ISO、しなければ null。 */
 export function toIso(year: number, month: number, day: number): string | null {
   const d = new Date(Date.UTC(year, month - 1, day))
-  if (d.getUTCFullYear() !== year || d.getUTCMonth() !== month - 1 || d.getUTCDate() !== day) return null
+  if (d.getUTCFullYear() !== year || d.getUTCMonth() !== month - 1 || d.getUTCDate() !== day)
+    return null
   return `${year}-${pad(month)}-${pad(day)}`
 }
 
@@ -19,7 +21,8 @@ export const slashDate = (iso: string): string => iso.replaceAll('-', '/')
 export const monthDay = (iso: string): string => iso.slice(5).replace('-', '/')
 
 /** 「2026年1月5日」。 */
-export const dateText = (iso: string): string => `${Number(iso.slice(0, 4))}年${Number(iso.slice(5, 7))}月${Number(iso.slice(8))}日`
+export const dateText = (iso: string): string =>
+  `${Number(iso.slice(0, 4))}年${Number(iso.slice(5, 7))}月${Number(iso.slice(8))}日`
 
 const WEEKDAYS = '日月火水木金土'
 export const weekday = (iso: string): string => WEEKDAYS[new Date(`${iso}T00:00:00Z`).getUTCDay()]
@@ -28,14 +31,23 @@ export const weekday = (iso: string): string => WEEKDAYS[new Date(`${iso}T00:00:
 export const deadlineText = (iso: string): string => `${dateText(iso)}（${weekday(iso)}）`
 
 /** 元号の1年目の前の年（令和1年 = 2018 + 1）。 */
-const ERAS: Record<string, number> = { R: 2018, 令和: 2018, H: 1988, 平成: 1988, S: 1925, 昭和: 1925 }
+const ERAS: Record<string, number> = {
+  R: 2018,
+  令和: 2018,
+  H: 1988,
+  平成: 1988,
+  S: 1925,
+  昭和: 1925,
+}
 
 /** 先頭の和暦（R8・令和8年・平成元年）を西暦に直し、数字の並びに分ける。車検証や保証書は和暦で書いてある。 */
 const splitDate = (text: string): string[] =>
   text
     .normalize('NFKC')
     .trim()
-    .replace(/^(令和|平成|昭和|[RHS])\s*(元|\d{1,2})(?!\d)/i, (_, era: string, year: string) => String(ERAS[era.toUpperCase()] + (year === '元' ? 1 : Number(year))))
+    .replace(/^(令和|平成|昭和|[RHS])\s*(元|\d{1,2})(?!\d)/i, (_, era: string, year: string) =>
+      String(ERAS[era.toUpperCase()] + (year === '元' ? 1 : Number(year))),
+    )
     .split(/[/\-.年月日\s]+/)
     .filter(Boolean)
 
@@ -54,7 +66,8 @@ export function parseDateInput(text: string, base: string): string | null {
   const s = parts[0]
   if (s.length <= 2) return toIso(baseYear, baseMonth, n[0])
   if (s.length <= 4) return toIso(baseYear, Number(s.slice(0, -2)), Number(s.slice(-2)))
-  if (s.length === 6) return toIso(2000 + Number(s.slice(0, 2)), Number(s.slice(2, 4)), Number(s.slice(4)))
+  if (s.length === 6)
+    return toIso(2000 + Number(s.slice(0, 2)), Number(s.slice(2, 4)), Number(s.slice(4)))
   if (s.length === 8) return toIso(Number(s.slice(0, 4)), Number(s.slice(4, 6)), Number(s.slice(6)))
   return null
 }
@@ -63,7 +76,10 @@ export function parseDateInput(text: string, base: string): string | null {
 export function parseMonthInput(text: string): string | null {
   const parts = splitDate(text)
   if (parts.some((p) => !/^\d+$/.test(p))) return null
-  const [year, month] = parts.length === 1 && parts[0].length === 6 ? [Number(parts[0].slice(0, 4)), Number(parts[0].slice(4))] : parts.map(Number)
+  const [year, month] =
+    parts.length === 1 && parts[0].length === 6
+      ? [Number(parts[0].slice(0, 4)), Number(parts[0].slice(4))]
+      : parts.map(Number)
   if (parts.length > 2 || month === undefined) return null
   return toIso(year < 100 ? 2000 + year : year, month, 1)?.slice(0, 7) ?? null
 }

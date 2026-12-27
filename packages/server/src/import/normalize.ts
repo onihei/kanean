@@ -28,7 +28,8 @@ export function parseAmount(input: string | undefined | null): number {
   if (text === '') return 0
   const minus = /^[△▲−]|^\(.+\)$/.test(text)
   const digits = text.replace(/^[△▲−(]|\)$/g, '')
-  if (!/^[-+]?\d+(\.\d+)?$/.test(digits)) throw new RangeError(`金額として読み取れません: 「${input}」`)
+  if (!/^[-+]?\d+(\.\d+)?$/.test(digits))
+    throw new RangeError(`金額として読み取れません: 「${input}」`)
   const amount = Math.trunc(minus ? -Number(digits) : Number(digits))
   if (Math.abs(amount) > YEN_MAX) throw new RangeError(`金額の桁が多すぎます: 「${input}」`)
   return amount
@@ -54,7 +55,9 @@ export function parseBalanceLoose(input: string | undefined | null): number | nu
 export function parseDateIso(input: string): string {
   const text = toHankaku(input).trim()
   const m =
-    text.match(/^(\d{4}|\d{2}|(?:R|令和)\.?(?:\d{1,2}|元))[/.\-年](\d{1,2})[/.\-月](\d{1,2})日?(?!\d)/i) ?? text.match(/^(\d{4}|\d{2})(\d{2})(\d{2})$/)
+    text.match(
+      /^(\d{4}|\d{2}|(?:R|令和)\.?(?:\d{1,2}|元))[/.\-年](\d{1,2})[/.\-月](\d{1,2})日?(?!\d)/i,
+    ) ?? text.match(/^(\d{4}|\d{2})(\d{2})(\d{2})$/)
   if (m) {
     const iso = `${fullYear(m[1])}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`
     // 2月30日のような日は、Date が翌月に直してしまうので見分けられる。

@@ -21,7 +21,15 @@ export function appModeRoutes(router: DbRouter): Hono {
   app.put('/app-mode', async (c) => {
     const parsed = modeSchema.safeParse(await c.req.json().catch(() => null))
     if (!parsed.success) {
-      return c.json({ error: { code: 'validation_error', message: `mode は ${APP_MODES.join(' / ')} のいずれか` } }, 400)
+      return c.json(
+        {
+          error: {
+            code: 'validation_error',
+            message: `mode は ${APP_MODES.join(' / ')} のいずれか`,
+          },
+        },
+        400,
+      )
     }
     const next = parsed.data.mode
 

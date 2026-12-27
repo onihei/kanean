@@ -27,11 +27,21 @@ const NO_FAMILY_WORKERS: FamilyWorkers = { spouse: false, others: 0 }
 
 /** 白色申告の事業専従者。青色申告の年は、入力が残っていても使わない。 */
 function familyWorkersOf(db: DataDb, fiscalYearId: number): FamilyWorkers {
-  return db.select({ value: taxReturnInputs.familyWorkers }).from(taxReturnInputs).where(eq(taxReturnInputs.fiscalYearId, fiscalYearId)).get()?.value ?? NO_FAMILY_WORKERS
+  return (
+    db
+      .select({ value: taxReturnInputs.familyWorkers })
+      .from(taxReturnInputs)
+      .where(eq(taxReturnInputs.fiscalYearId, fiscalYearId))
+      .get()?.value ?? NO_FAMILY_WORKERS
+  )
 }
 
 export function buildBlueReturnSummary(db: DataDb, fiscalYearId: number): BlueReturnSummary {
-  const { filingType, blueDeductionETax: eTax, blueQualifiedBooks: qualifiedBooks } = taxProfile(db, fiscalYearId)
+  const {
+    filingType,
+    blueDeductionETax: eTax,
+    blueQualifiedBooks: qualifiedBooks,
+  } = taxProfile(db, fiscalYearId)
 
   const incomeBeforeDeduction = profitAndLoss(db, fiscalYearId).netIncome
   const r = blueSpecialDeduction({
@@ -43,7 +53,8 @@ export function buildBlueReturnSummary(db: DataDb, fiscalYearId: number): BlueRe
     qualifiedBooks,
   })
 
-  const familyWorkers = filingType === 'white' ? familyWorkersOf(db, fiscalYearId) : NO_FAMILY_WORKERS
+  const familyWorkers =
+    filingType === 'white' ? familyWorkersOf(db, fiscalYearId) : NO_FAMILY_WORKERS
   const familyDeduction = familyWorkerDeduction(incomeBeforeDeduction, familyWorkers)
 
   return {

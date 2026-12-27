@@ -12,15 +12,26 @@ import type { RawLike } from './suggest.js'
 /** 確認待ちのうち、まだ利用者が科目を選んでいない、取り込んだままの下書き（明細の id → 下書き）。 */
 export function untouchedDrafts(db: DataDb): Map<number, DraftView> {
   const years = openFiscalYears(db).map((y) => y.id)
-  const drafts = listDrafts(db, years).filter((d) => d.rawId !== null && d.source !== 'transfer' && !d.edited && d.lines.length === 2)
+  const drafts = listDrafts(db, years).filter(
+    (d) => d.rawId !== null && d.source !== 'transfer' && !d.edited && d.lines.length === 2,
+  )
   return new Map(drafts.map((d) => [d.rawId!, d]))
 }
 
-export function setGuess(tx: DataTx, draft: DraftView, { accountId, subAccountId, taxCategoryId, source, reason, confidence }: CounterGuess): void {
+export function setGuess(
+  tx: DataTx,
+  draft: DraftView,
+  { accountId, subAccountId, taxCategoryId, source, reason, confidence }: CounterGuess,
+): void {
   updateLineAccount(tx, draft.lines[1].id, { accountId, subAccountId, taxCategoryId })
   tx.update(journalEntries).set({ source }).where(eq(journalEntries.id, draft.id)).run()
   tx.update(rawTransactions)
-    .set({ suggestedAccountId: accountId, suggestedSubAccountId: subAccountId, suggestedTaxCategoryId: taxCategoryId, proposalJson: proposalJson({ reason, confidence }) })
+    .set({
+      suggestedAccountId: accountId,
+      suggestedSubAccountId: subAccountId,
+      suggestedTaxCategoryId: taxCategoryId,
+      proposalJson: proposalJson({ reason, confidence }),
+    })
     .where(eq(rawTransactions.id, draft.rawId!))
     .run()
 }
@@ -52,7 +63,9 @@ export function assignPayments(db: DataDb, subAccountId: number): number {
     if (!guessers.has(key)) guessers.set(key, counterGuesser(db, sourceType, raw.accountRef))
     const guess = guessers.get(key)!({ ...raw, direction: raw.direction as RawLike['direction'] })
     const draft = drafts.get(id)!
-    return guess?.subAccountId === subAccountId && draft.lines[1].subAccountId !== subAccountId ? [{ draft, guess }] : []
+    return guess?.subAccountId === subAccountId && draft.lines[1].subAccountId !== subAccountId
+      ? [{ draft, guess }]
+      : []
   })
   db.transaction((tx) => found.forEach(({ draft, guess }) => setGuess(tx, draft, guess)))
   return found.length

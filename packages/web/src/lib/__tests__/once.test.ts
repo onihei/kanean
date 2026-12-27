@@ -4,7 +4,9 @@ import { once } from '../once.js'
 /** 答えを好きなときに返せる送信。 */
 function slow(body: string) {
   let answer = () => {}
-  const send = vi.fn(() => new Promise<Response>((resolve) => (answer = () => resolve(new Response(body)))))
+  const send = vi.fn(
+    () => new Promise<Response>((resolve) => (answer = () => resolve(new Response(body)))),
+  )
   return { send, answer: () => answer() }
 }
 

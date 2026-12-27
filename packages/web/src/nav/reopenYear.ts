@@ -6,7 +6,8 @@ import { navigate, parseHash } from './route.js'
 /** 締めを取り消して、同じ画面のまま直せるようにする。後の年度を締めていれば取り消せない（新しい年度から順に取り消す）ので null。 */
 export function useReopenYear(): (() => Promise<void>) | null {
   const { year, years, reloadYears } = useWorkspace()
-  if (year.status !== 'closed' || years.some((y) => y.year > year.year && y.status === 'closed')) return null
+  if (year.status !== 'closed' || years.some((y) => y.year > year.year && y.status === 'closed'))
+    return null
   return async () => {
     const { ok } = await ask({
       title: `${year.year}年度の締めを取り消しますか？`,
@@ -14,7 +15,10 @@ export function useReopenYear(): (() => Promise<void>) | null {
       okLabel: '締めを取り消す',
       danger: true,
     })
-    if (ok && (await attempt(() => api.reopenFiscalYear(year.id), `${year.year}年度の締めを取り消しました`))) {
+    if (
+      ok &&
+      (await attempt(() => api.reopenFiscalYear(year.id), `${year.year}年度の締めを取り消しました`))
+    ) {
       await reloadYears()
       navigate({ ...parseHash(window.location.hash), year: year.year })
     }

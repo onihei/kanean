@@ -8,7 +8,10 @@ function setup() {
   const sent: { value: string; done: () => void; fail: (message: string) => void }[] = []
   const statuses: SaveStatus[] = []
   const saver = autosaver<string>(
-    (value) => new Promise((resolve, reject) => sent.push({ value, done: resolve, fail: (m) => reject(new Error(m)) })),
+    (value) =>
+      new Promise((resolve, reject) =>
+        sent.push({ value, done: resolve, fail: (m) => reject(new Error(m)) }),
+      ),
     (s) => statuses.push(s),
   )
   return { saver, sent, statuses, values: () => sent.map((s) => s.value) }

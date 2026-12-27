@@ -26,11 +26,7 @@ export type {
 
 export type { EntryLineView, EntryView, ListEntriesFilter } from './journal/entries.js'
 
-export type {
-  TaxForecast,
-  TaxForecastScenario,
-  TaxForecastWhatIf,
-} from './taxreturn/forecast.js'
+export type { TaxForecast, TaxForecastScenario, TaxForecastWhatIf } from './taxreturn/forecast.js'
 
 export type {
   LinkedBankAccount,
@@ -40,7 +36,13 @@ export type {
 } from './import/ecServices.js'
 
 // 申告の提出支援（filing spec）。precheck・入力指示書・完了記録の応答型。
-export type { FilingPrecheck, FilingIssue, FilingInstructionSheet, FilingRecord, FilingSheetGroup } from '@kanean/shared'
+export type {
+  FilingPrecheck,
+  FilingIssue,
+  FilingInstructionSheet,
+  FilingRecord,
+  FilingSheetGroup,
+} from '@kanean/shared'
 
 export type { BookInfo } from './books/resolve.js'
 

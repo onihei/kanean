@@ -20,8 +20,22 @@ describe('straightLineRate (§3 償却率表)', () => {
   })
   it('公示表の値と一致する（端数のある年数・長い耐用年数）', () => {
     // 国税庁「減価償却資産の償却率等表」より抜き書き。
-    const published = { 2: 0.5, 3: 0.334, 9: 0.112, 13: 0.077, 15: 0.067, 17: 0.059, 22: 0.046, 24: 0.042, 34: 0.03, 38: 0.027, 47: 0.022, 50: 0.02 }
-    for (const [life, rate] of Object.entries(published)) expect(straightLineRate(Number(life)), `${life}年`).toBe(rate)
+    const published = {
+      2: 0.5,
+      3: 0.334,
+      9: 0.112,
+      13: 0.077,
+      15: 0.067,
+      17: 0.059,
+      22: 0.046,
+      24: 0.042,
+      34: 0.03,
+      38: 0.027,
+      47: 0.022,
+      50: 0.02,
+    }
+    for (const [life, rate] of Object.entries(published))
+      expect(straightLineRate(Number(life)), `${life}年`).toBe(rate)
   })
   it('公示表に無い耐用年数は RangeError', () => {
     for (const life of [0, 1, 51, 2.5]) expect(() => straightLineRate(life)).toThrow(RangeError)
@@ -93,8 +107,16 @@ describe('straightLineYear — 初年度の月割（§2.2）', () => {
 describe('decliningBalanceRate (§4 200%定率法 償却率表・国税庁別表第十)', () => {
   it('耐用年数別に 償却率/改定償却率/保証率 を返す', () => {
     // 国税庁タックスアンサー No.2106 の公示値（10年）。
-    expect(decliningBalanceRate(10)).toEqual({ rate: 0.2, revisedRate: 0.25, guaranteeRate: 0.06552 })
-    expect(decliningBalanceRate(6)).toEqual({ rate: 0.333, revisedRate: 0.334, guaranteeRate: 0.09911 })
+    expect(decliningBalanceRate(10)).toEqual({
+      rate: 0.2,
+      revisedRate: 0.25,
+      guaranteeRate: 0.06552,
+    })
+    expect(decliningBalanceRate(6)).toEqual({
+      rate: 0.333,
+      revisedRate: 0.334,
+      guaranteeRate: 0.09911,
+    })
     // 償却率は 2/耐用年数 を小数3桁に丸めた値（内部整合）。
     expect(decliningBalanceRate(4).rate).toBe(0.5)
     expect(decliningBalanceRate(8).rate).toBe(0.25)
@@ -180,7 +202,13 @@ describe('usedAssetUsefulLife — 中古資産の簡便法（耐用年数省令�
 describe('償却率の整数分数化（float 乗算の1円ズレ回帰）', () => {
   // 公示の率は二進で表せないものが多く、float のまま掛けて切り上げると、割り切れる額でも1円多くなる。
   const full = (cost: number, rate: number, monthsInService = 12) =>
-    straightLineYear({ acquisitionCost: yen(cost), rate, openingBookValue: yen(cost), businessUseRatio: 100, monthsInService }).depreciationAmount
+    straightLineYear({
+      acquisitionCost: yen(cost),
+      rate,
+      openingBookValue: yen(cost),
+      businessUseRatio: 100,
+      monthsInService,
+    }).depreciationAmount
 
   it('定額法: 3,000×0.334 = 1,002 ちょうど（float なら 1,003）', () => {
     expect(Math.ceil(3_000 * 0.334)).toBe(1_003)
@@ -242,10 +270,21 @@ describe('depreciationFormColumns — 決算書「減価償却費の計算」の
   it('償却期間は日付から数える（最終年に償却費が少なくても12か月）', () => {
     // マツダ2 の最終年: 償却費は残高までしか出ないが、使った期間は12か月。
     const r = depreciationFormColumns({
-      method: 'straight_line', acquisitionCost: yen(1_508_300), openingBookValue: yen(439_920),
-      rates: { rate: 0.5 }, serviceStart: '2024-08-01', disposedDate: null, year: 2026,
+      method: 'straight_line',
+      acquisitionCost: yen(1_508_300),
+      openingBookValue: yen(439_920),
+      rates: { rate: 0.5 },
+      serviceStart: '2024-08-01',
+      disposedDate: null,
+      year: 2026,
     })
-    expect(r).toEqual({ basis: 1_508_300, rateText: '0.500', months: 12, guaranteeAmount: null, stage: null })
+    expect(r).toEqual({
+      basis: 1_508_300,
+      rateText: '0.500',
+      months: 12,
+      guaranteeAmount: null,
+      stage: null,
+    })
     expect(depreciationMonthsInYear('2026-02-14', null, 2026)).toBe(11)
     expect(depreciationMonthsInYear('2024-02-14', '2026-06-20', 2026)).toBe(6)
     expect(depreciationMonthsInYear('2026-03-31', '2026-06-01', 2026)).toBe(4)
@@ -254,16 +293,45 @@ describe('depreciationFormColumns — 決算書「減価償却費の計算」の
   it('定率法は償却保証額を書き、改定償却に入った年から改定取得価額と改定償却率に替わる（No.5410 の例）', () => {
     const rates = decliningBalanceRate(10)
     const at = (year: number, opening: number) =>
-      depreciationFormColumns({ ...base, method: 'declining_balance', openingBookValue: yen(opening), rates, year })
-    expect(at(2020, 1_000_000)).toEqual({ basis: 1_000_000, rateText: '0.200', months: 12, guaranteeAmount: 65_520, stage: null })
+      depreciationFormColumns({
+        ...base,
+        method: 'declining_balance',
+        openingBookValue: yen(opening),
+        rates,
+        year,
+      })
+    expect(at(2020, 1_000_000)).toEqual({
+      basis: 1_000_000,
+      rateText: '0.200',
+      months: 12,
+      guaranteeAmount: 65_520,
+      stage: null,
+    })
     expect(at(2025, 327_680)).toMatchObject({ basis: 327_680, rateText: '0.200', stage: null })
-    expect(at(2026, 262_144)).toMatchObject({ basis: 262_144, rateText: '0.250', stage: '改定償却' })
-    expect(at(2028, 131_072)).toMatchObject({ basis: 262_144, rateText: '0.250', stage: '改定償却' })
+    expect(at(2026, 262_144)).toMatchObject({
+      basis: 262_144,
+      rateText: '0.250',
+      stage: '改定償却',
+    })
+    expect(at(2028, 131_072)).toMatchObject({
+      basis: 262_144,
+      rateText: '0.250',
+      stage: '改定償却',
+    })
   })
 
   it('旧定額法は取得価額の90%が基礎。95%まで償却した翌年からは5%を均等に償却する', () => {
     const at = (openingBookValue: number) =>
-      depreciationFormColumns({ ...base, method: 'old_straight_line', acquisitionCost: yen(10_000_000), openingBookValue: yen(openingBookValue), rates: { rate: 0.046 }, serviceStart: '2005-04-01', disposedDate: null, year: 2026 })
+      depreciationFormColumns({
+        ...base,
+        method: 'old_straight_line',
+        acquisitionCost: yen(10_000_000),
+        openingBookValue: yen(openingBookValue),
+        rates: { rate: 0.046 },
+        serviceStart: '2005-04-01',
+        disposedDate: null,
+        year: 2026,
+      })
     expect(at(995_500)).toMatchObject({ basis: 9_000_000, rateText: '0.046', stage: null })
     expect(at(500_000)).toMatchObject({ basis: 500_000, rateText: '', stage: '均等償却' })
   })
@@ -271,21 +339,58 @@ describe('depreciationFormColumns — 決算書「減価償却費の計算」の
   it('円未満の端数は切り上げる（確定申告書等作成コーナーと同じ）', () => {
     // 国税庁の手引きにある帳票の例。505,612×0.04448 = 22,489.6…、97,486×0.250 = 24,371.5（保証額より多いので通常の償却）。
     const rates = { rate: 0.25, revisedRate: 0.334, guaranteeRate: 0.04448 }
-    expect(depreciationFormColumns({ ...base, method: 'declining_balance', acquisitionCost: yen(505_612), openingBookValue: yen(505_612), rates, year: 2020 }).guaranteeAmount).toBe(22_490)
-    const late = decliningBalanceYear({ acquisitionCost: yen(505_612), ...rates, openingBookValue: yen(97_486), businessUseRatio: 100 })
+    expect(
+      depreciationFormColumns({
+        ...base,
+        method: 'declining_balance',
+        acquisitionCost: yen(505_612),
+        openingBookValue: yen(505_612),
+        rates,
+        year: 2020,
+      }).guaranteeAmount,
+    ).toBe(22_490)
+    const late = decliningBalanceYear({
+      acquisitionCost: yen(505_612),
+      ...rates,
+      openingBookValue: yen(97_486),
+      businessUseRatio: 100,
+    })
     expect(late).toMatchObject({ depreciationAmount: 24_372, revisedBase: null })
-    expect(straightLineYear({ acquisitionCost: yen(21_022), rate: 0.25, openingBookValue: yen(21_022), businessUseRatio: 100 }).depreciationAmount).toBe(5_256)
+    expect(
+      straightLineYear({
+        acquisitionCost: yen(21_022),
+        rate: 0.25,
+        openingBookValue: yen(21_022),
+        businessUseRatio: 100,
+      }).depreciationAmount,
+    ).toBe(5_256)
     // 95%相当額 3,333,333×95% = 3,166,666.35 → 3,166,667。残りの5%は 166,666。
     expect(oldResidual(yen(3_333_333))).toBe(166_666)
   })
 
   it('一括償却は 1/3・少額特例は率も期間も書かない', () => {
-    const at = (method: string) => depreciationFormColumns({ ...base, method, openingBookValue: yen(0), rates: null, year: 2020 })
+    const at = (method: string) =>
+      depreciationFormColumns({
+        ...base,
+        method,
+        openingBookValue: yen(0),
+        rates: null,
+        year: 2020,
+      })
     expect(at('lump_sum')).toMatchObject({ basis: 1_000_000, rateText: '1/3', months: null })
     expect(at('minor_special')).toMatchObject({ basis: 1_000_000, rateText: '', months: null })
   })
 
   it('均等償却（礼金・権利金など）は率を書かず、償却した月数を書く', () => {
-    expect(depreciationFormColumns({ ...base, method: 'equal', serviceStart: '2020-04-01', openingBookValue: yen(1_000_000), rates: null, year: 2020 })).toMatchObject({ basis: 1_000_000, rateText: '', months: 9, stage: null })
+    expect(
+      depreciationFormColumns({
+        ...base,
+        method: 'equal',
+        serviceStart: '2020-04-01',
+        openingBookValue: yen(1_000_000),
+        rates: null,
+        year: 2020,
+      }),
+    ).toMatchObject({ basis: 1_000_000, rateText: '', months: 9, stage: null })
   })
 })

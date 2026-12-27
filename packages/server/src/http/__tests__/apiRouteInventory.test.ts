@@ -215,7 +215,9 @@ const ROUTES = [
 describe('api ルート台帳', () => {
   it('method+path の集合が台帳と一致する', () => {
     const app = apiRoutes(new DbRouter())
-    const actual = [...new Set(app.routes.filter((r) => r.method !== 'ALL').map((r) => `${r.method} ${r.path}`))].sort()
+    const actual = [
+      ...new Set(app.routes.filter((r) => r.method !== 'ALL').map((r) => `${r.method} ${r.path}`)),
+    ].sort()
     expect(actual).toEqual([...ROUTES])
   })
 })

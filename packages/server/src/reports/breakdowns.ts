@@ -1,5 +1,31 @@
-import type { DepreciationRow, DepreciationBreakdown, InterestBreakdown, InterestRow, MonthlySalesPurchaseRow, MonthlySalesPurchase, PartnerBreakdown, PartnerRow, PersonBreakdown, ProfessionalFeeRow, ProfessionalFees, RentBreakdown, RentRow, ReserveAllowanceCalc } from '@kanean/shared'
-export type { DepreciationRow, DepreciationBreakdown, InterestBreakdown, MonthlySalesPurchaseRow, MonthlySalesPurchase, PartnerBreakdown, PersonBreakdown, ProfessionalFees, RentBreakdown, ReserveAllowanceCalc }
+import type {
+  DepreciationRow,
+  DepreciationBreakdown,
+  InterestBreakdown,
+  InterestRow,
+  MonthlySalesPurchaseRow,
+  MonthlySalesPurchase,
+  PartnerBreakdown,
+  PartnerRow,
+  PersonBreakdown,
+  ProfessionalFeeRow,
+  ProfessionalFees,
+  RentBreakdown,
+  RentRow,
+  ReserveAllowanceCalc,
+} from '@kanean/shared'
+export type {
+  DepreciationRow,
+  DepreciationBreakdown,
+  InterestBreakdown,
+  MonthlySalesPurchaseRow,
+  MonthlySalesPurchase,
+  PartnerBreakdown,
+  PersonBreakdown,
+  ProfessionalFees,
+  RentBreakdown,
+  ReserveAllowanceCalc,
+}
 import { and, eq, inArray, like } from 'drizzle-orm'
 import { type Yen, yen, applyRate, isReducedRate } from '@kanean/shared'
 import { allot, depreciationFormColumns, resolveRates } from '@kanean/core'
@@ -127,7 +153,11 @@ export function depreciationBreakdown(db: DataDb, fiscalYearId: number): Depreci
         method: r.depreciationMethod,
         acquisitionCost: yen(r.acquisitionCost),
         openingBookValue: yen(r.openingBookValue),
-        rates: resolveRates({ method: r.depreciationMethod, usefulLife: r.usefulLife, rate: r.depreciationRate }),
+        rates: resolveRates({
+          method: r.depreciationMethod,
+          usefulLife: r.usefulLife,
+          rate: r.depreciationRate,
+        }),
         serviceStart,
         disposedDate: r.depreciationMethod === 'lump_sum' ? null : r.retiredDate,
         year,
@@ -151,7 +181,9 @@ export function depreciationBreakdown(db: DataDb, fiscalYearId: number): Depreci
         guaranteeAmount: columns.guaranteeAmount,
         stage: columns.stage,
         used: r.firstUsedMonth !== null,
-        disposal: r.retiredDate?.startsWith(`${year}-`) ? { date: r.retiredDate, kind: r.status === 'sold' ? 'sale' : 'retirement' } : null,
+        disposal: r.retiredDate?.startsWith(`${year}-`)
+          ? { date: r.retiredDate, kind: r.status === 'sold' ? 'sale' : 'retirement' }
+          : null,
         note: depreciationNote(r, columns.stage, year),
         depreciationAmount: yen(r.depreciationAmount),
         businessUseRatio: r.businessUseRatio,
@@ -165,7 +197,12 @@ export function depreciationBreakdown(db: DataDb, fiscalYearId: number): Depreci
 
 /** 減価償却費の計算の「摘要」（国税庁「決算の手引き」の例に従う）。 */
 function depreciationNote(
-  asset: { depreciationMethod: string; firstUsedMonth: string | null; retiredDate: string | null; status: string },
+  asset: {
+    depreciationMethod: string
+    firstUsedMonth: string | null
+    retiredDate: string | null
+    status: string
+  },
   stage: string | null,
   year: number,
 ): string {
@@ -184,9 +221,17 @@ function depreciationNote(
 // --- 経費の内訳（様式2・3ページ目） ---------------------------------------------
 
 type Line = ReturnType<typeof confirmedLines>[number]
-const debitOf = (l: Pick<Line, 'side' | 'amount'>): number => (l.side === 'debit' ? l.amount : -l.amount)
+const debitOf = (l: Pick<Line, 'side' | 'amount'>): number =>
+  l.side === 'debit' ? l.amount : -l.amount
 
-const counterpartiesById = (db: DataDb) => new Map(db.select().from(counterparties).all().map((c) => [c.id, c]))
+const counterpartiesById = (db: DataDb) =>
+  new Map(
+    db
+      .select()
+      .from(counterparties)
+      .all()
+      .map((c) => [c.id, c]),
+  )
 
 /** 支払先ごとの額。paid は家事按分の前、business は後（必要経費算入額）。 */
 interface Paid {
@@ -201,8 +246,17 @@ interface Paid {
  * 支払先の無いマイナス行になるので、家事分を、支払いごとの割合に合わせて支払先へ割り戻す。
  * 手で入れた按分や、前の会計ソフトから移した按分も同じ。
  */
-function paidBy<K>(db: DataDb, fiscalYearId: number, lines: readonly Line[], keyOf: (l: Line) => K): Map<K, Paid> {
-  const { moved } = drawnLines(db, fiscalYearId, lines.filter((l) => l.source !== 'proration'))
+function paidBy<K>(
+  db: DataDb,
+  fiscalYearId: number,
+  lines: readonly Line[],
+  keyOf: (l: Line) => K,
+): Map<K, Paid> {
+  const { moved } = drawnLines(
+    db,
+    fiscalYearId,
+    lines.filter((l) => l.source !== 'proration'),
+  )
   const payments = lines.filter((l) => l.source !== 'proration' && !moved.has(l))
   const totals = new Map<K, Paid>()
   const rowOf = (key: K): Paid => {
@@ -217,12 +271,20 @@ function paidBy<K>(db: DataDb, fiscalYearId: number, lines: readonly Line[], key
   }
 
   // 按分の仕訳は、部門や税区分ごとの行に分かれているので、設定と科目ごとにまとめてから割り戻す。
-  const prorated = new Map<string, { settingId: number | null; accountId: number; subAccountId: number | null; amount: number }>()
+  const prorated = new Map<
+    string,
+    { settingId: number | null; accountId: number; subAccountId: number | null; amount: number }
+  >()
   for (const l of lines) {
     if (l.source !== 'proration' && !moved.has(l)) continue
     const settingId = l.source === 'proration' ? Number(l.sourceRef) : null
     const key = `${settingId}/${l.accountId}/${settingId === null ? l.subAccountId : ''}`
-    const group = prorated.get(key) ?? { settingId, accountId: l.accountId, subAccountId: settingId === null ? l.subAccountId : null, amount: 0 }
+    const group = prorated.get(key) ?? {
+      settingId,
+      accountId: l.accountId,
+      subAccountId: settingId === null ? l.subAccountId : null,
+      amount: 0,
+    }
     group.amount -= debitOf(l)
     prorated.set(key, group)
   }
@@ -231,7 +293,9 @@ function paidBy<K>(db: DataDb, fiscalYearId: number, lines: readonly Line[], key
   const weightsOf = householdWeights(db, fiscalYearId)
   const allotTo = (amount: number, accountId: number, weightOf: (l: Line) => number): boolean => {
     const weights = new Map<K, number>()
-    for (const l of payments) if (l.accountId === accountId) weights.set(keyOf(l), (weights.get(keyOf(l)) ?? 0) + weightOf(l))
+    for (const l of payments)
+      if (l.accountId === accountId)
+        weights.set(keyOf(l), (weights.get(keyOf(l)) ?? 0) + weightOf(l))
     const parts = allot(yen(amount), [...weights.values()])
     parts?.forEach((part, i) => (rowOf([...weights.keys()][i]).business -= part))
     return parts !== null
@@ -239,7 +303,12 @@ function paidBy<K>(db: DataDb, fiscalYearId: number, lines: readonly Line[], key
   for (const { settingId, accountId, subAccountId, amount } of prorated.values()) {
     if (settingId !== null && allotTo(amount, accountId, weightsOf(settingId))) continue
     // ここで決めた割合から作った仕訳でないか、仕訳を入れたあとで割合を消していれば、支払額の割合で分ける。
-    if (!allotTo(amount, accountId, (l) => (subAccountId === null || subAccountId === l.subAccountId ? debitOf(l) : 0))) allotTo(amount, accountId, debitOf)
+    if (
+      !allotTo(amount, accountId, (l) =>
+        subAccountId === null || subAccountId === l.subAccountId ? debitOf(l) : 0,
+      )
+    )
+      allotTo(amount, accountId, debitOf)
   }
   return totals
 }
@@ -249,15 +318,33 @@ const PAY_KIND = /手当|賞与|残業|給与|給料/
 
 /** 給料の明細を人ごとに合計する。人の名前は、明細の取引先、補助科目、同じ仕訳の取引先の順に探す。 */
 function wagesByPerson(db: DataDb, fiscalYearId: number, lineCode: string): PersonBreakdown {
-  const subNames = new Map(db.select({ id: subAccounts.id, name: subAccounts.name }).from(subAccounts).all().map((s) => [s.id, s.name]))
+  const subNames = new Map(
+    db
+      .select({ id: subAccounts.id, name: subAccounts.name })
+      .from(subAccounts)
+      .all()
+      .map((s) => [s.id, s.name]),
+  )
   const masters = counterpartiesById(db)
   const partnerOf = partnerResolver(db, fiscalYearId)
   const partnerName = (id: number | null) => (id === null ? undefined : masters.get(id)?.name)
   const nameOf = (l: Line): string | null => {
     const sub = l.subAccountId === null ? undefined : subNames.get(l.subAccountId)
-    return partnerName(l.counterpartyId) ?? (sub && !PAY_KIND.test(sub) ? sub : undefined) ?? partnerName(partnerOf(l)) ?? null
+    return (
+      partnerName(l.counterpartyId) ??
+      (sub && !PAY_KIND.test(sub) ? sub : undefined) ??
+      partnerName(partnerOf(l)) ??
+      null
+    )
   }
-  const rows = [...paidBy(db, fiscalYearId, confirmedLines(db, fiscalYearId, accountIdsByLineCode(db, lineCode)), nameOf)]
+  const rows = [
+    ...paidBy(
+      db,
+      fiscalYearId,
+      confirmedLines(db, fiscalYearId, accountIdsByLineCode(db, lineCode)),
+      nameOf,
+    ),
+  ]
     .map(([name, { business }]) => ({ name, amount: yen(business) }))
     .filter((r) => r.amount !== 0)
     .sort((a, b) => Number(a.name === null) - Number(b.name === null) || b.amount - a.amount)
@@ -265,19 +352,34 @@ function wagesByPerson(db: DataDb, fiscalYearId: number, lineCode: string): Pers
 }
 
 /** 給料賃金の内訳（§1.4）。合計 == 損益 ⑳。 */
-export const salaryBreakdown = (db: DataDb, fiscalYearId: number): PersonBreakdown => wagesByPerson(db, fiscalYearId, 'AOIRO.PL.EXP_SALARY')
+export const salaryBreakdown = (db: DataDb, fiscalYearId: number): PersonBreakdown =>
+  wagesByPerson(db, fiscalYearId, 'AOIRO.PL.EXP_SALARY')
 
 /** 専従者給与の内訳（§1.6）。合計 == 損益 専従者。 */
-export const senjuBreakdown = (db: DataDb, fiscalYearId: number): PersonBreakdown => wagesByPerson(db, fiscalYearId, 'AOIRO.PL.SENJU')
+export const senjuBreakdown = (db: DataDb, fiscalYearId: number): PersonBreakdown =>
+  wagesByPerson(db, fiscalYearId, 'AOIRO.PL.SENJU')
 
 /** 地代家賃の内訳（§1.5・支払先＝取引先別）。必要経費算入額の合計 == 損益 ㉓。 */
 export function rentBreakdown(db: DataDb, fiscalYearId: number): RentBreakdown {
   const masters = counterpartiesById(db)
   const partnerOf = partnerResolver(db, fiscalYearId)
-  const rows = [...paidBy(db, fiscalYearId, confirmedLines(db, fiscalYearId, accountIdsByLineCode(db, 'AOIRO.PL.EXP_RENT')), partnerOf)]
+  const rows = [
+    ...paidBy(
+      db,
+      fiscalYearId,
+      confirmedLines(db, fiscalYearId, accountIdsByLineCode(db, 'AOIRO.PL.EXP_RENT')),
+      partnerOf,
+    ),
+  ]
     .map(([id, { paid, business }]): RentRow => {
       const c = id === null ? undefined : masters.get(id)
-      return { counterpartyId: id, name: c?.name ?? null, address: counterpartyAddress(c), paid: yen(paid), amount: yen(business) }
+      return {
+        counterpartyId: id,
+        name: c?.name ?? null,
+        address: counterpartyAddress(c),
+        paid: yen(paid),
+        amount: yen(business),
+      }
     })
     .filter((r) => r.paid !== 0 || r.amount !== 0)
     .sort((x, y) => y.paid - x.paid)
@@ -285,7 +387,8 @@ export function rentBreakdown(db: DataDb, fiscalYearId: number): RentBreakdown {
 }
 
 /** 利子の内訳に書かない借入先（様式の「金融機関を除く」）。 */
-const BANK = /銀行|信用金庫|信金|信用組合|信組|農業協同組合|農協|漁業協同組合|労働金庫|労金|公庫|商工中金|商工組合中央金庫|信託/
+const BANK =
+  /銀行|信用金庫|信金|信用組合|信組|農業協同組合|農協|漁業協同組合|労働金庫|労金|公庫|商工中金|商工組合中央金庫|信託/
 
 /** 利子割引料の内訳（金融機関を除く。支払先＝取引先別）。rows と rest の合計 == 損益 ㉒。 */
 export function interestBreakdown(db: DataDb, fiscalYearId: number): InterestBreakdown {
@@ -297,11 +400,26 @@ export function interestBreakdown(db: DataDb, fiscalYearId: number): InterestBre
     return id !== null && !BANK.test(masters.get(id)?.name ?? '') ? id : null
   }
   const byLender = paidBy(db, fiscalYearId, lines, lenderOf)
-  const loans = outstandingLoans(db, fiscalYearId, new Map(lines.map((l) => [l.entryId, partnerOf(l)])), partnerOf)
+  const loans = outstandingLoans(
+    db,
+    fiscalYearId,
+    new Map(lines.map((l) => [l.entryId, partnerOf(l)])),
+    partnerOf,
+  )
   const rows = [...byLender]
     .flatMap(([id, { paid, business }]): InterestRow[] => {
       const c = id === null ? undefined : masters.get(id)
-      return c && paid !== 0 ? [{ name: c.name, address: counterpartyAddress(c), outstanding: loans.get(c.id) ?? null, paid: yen(paid), amount: yen(business) }] : []
+      return c && paid !== 0
+        ? [
+            {
+              name: c.name,
+              address: counterpartyAddress(c),
+              outstanding: loans.get(c.id) ?? null,
+              paid: yen(paid),
+              amount: yen(business),
+            },
+          ]
+        : []
     })
     .sort((x, y) => y.paid - x.paid)
   const rest = yen(byLender.get(null)?.business ?? 0)
@@ -313,18 +431,46 @@ export function interestBreakdown(db: DataDb, fiscalYearId: number): InterestBre
  * 同じ仕訳で払った利子の相手（interestTo: 仕訳 id → 取引先 id）で決める。ほかの借入先と同じ科目・補助科目に
  * 入っていて分けられないときは、入れない。
  */
-function outstandingLoans(db: DataDb, fiscalYearId: number, interestTo: ReadonlyMap<number, number | null>, partnerOf: (l: Line) => number | null): Map<number, Yen> {
-  const ids = db.select({ id: accounts.id }).from(accounts).where(like(accounts.name, '%借入金')).all().map((a) => a.id)
+function outstandingLoans(
+  db: DataDb,
+  fiscalYearId: number,
+  interestTo: ReadonlyMap<number, number | null>,
+  partnerOf: (l: Line) => number | null,
+): Map<number, Yen> {
+  const ids = db
+    .select({ id: accounts.id })
+    .from(accounts)
+    .where(like(accounts.name, '%借入金'))
+    .all()
+    .map((a) => a.id)
   const lines = confirmedLines(db, fiscalYearId, ids)
-  const opening = ids.length === 0 ? [] : db.select().from(openingBalances).where(and(eq(openingBalances.fiscalYearId, fiscalYearId), inArray(openingBalances.accountId, ids))).all()
-  const loanOf = (l: { accountId: number; subAccountId: number | null }): string => `${l.accountId}/${l.subAccountId ?? ''}`
+  const opening =
+    ids.length === 0
+      ? []
+      : db
+          .select()
+          .from(openingBalances)
+          .where(
+            and(
+              eq(openingBalances.fiscalYearId, fiscalYearId),
+              inArray(openingBalances.accountId, ids),
+            ),
+          )
+          .all()
+  const loanOf = (l: { accountId: number; subAccountId: number | null }): string =>
+    `${l.accountId}/${l.subAccountId ?? ''}`
   const balances = new Map<string, number>()
-  for (const l of [...opening, ...lines]) balances.set(loanOf(l), (balances.get(loanOf(l)) ?? 0) + (l.side === 'credit' ? l.amount : -l.amount))
+  for (const l of [...opening, ...lines])
+    balances.set(
+      loanOf(l),
+      (balances.get(loanOf(l)) ?? 0) + (l.side === 'credit' ? l.amount : -l.amount),
+    )
 
   const lendersOf = new Map<string, Set<number>>()
   for (const l of lines) {
     const lender = partnerOf(l) ?? interestTo.get(l.entryId) ?? null
-    if (lender !== null) lendersOf.set(loanOf(l), (lendersOf.get(loanOf(l)) ?? new Set<number>()).add(lender))
+    if (lender !== null)
+      lendersOf.set(loanOf(l), (lendersOf.get(loanOf(l)) ?? new Set<number>()).add(lender))
   }
   const outstanding = new Map<number, Yen>()
   const shared = new Set<number>()
@@ -339,7 +485,8 @@ function outstandingLoans(db: DataDb, fiscalYearId: number, interestTo: Readonly
 }
 
 /** 報酬・料金の内訳に書く士業（会費は除く）。 */
-const PROFESSIONAL = /(税理士|弁護士|会計士|司法書士|行政書士|社会保険労務士|社労士|弁理士|土地家屋調査士)(?!会)|(会計|税務|税理|法律|特許)事務所/
+const PROFESSIONAL =
+  /(税理士|弁護士|会計士|司法書士|行政書士|社会保険労務士|社労士|弁理士|土地家屋調査士)(?!会)|(会計|税務|税理|法律|特許)事務所/
 /** 士業への報酬を入れる経費。会議費や旅費の「税理士と打合せ」は拾わない。 */
 const FEE_ACCOUNT = /手数料|報酬|顧問|外注|委託|雑費/
 const WITHHELD_ACCOUNT = '%預り金%'
@@ -347,21 +494,38 @@ const WITHHELD_ACCOUNT = '%預り金%'
 /** 税理士・弁護士等の報酬・料金の内訳（支払先＝取引先別）。取引先の名前・摘要・科目の名前にある言葉で見分ける。 */
 export function professionalFees(db: DataDb, fiscalYearId: number): ProfessionalFees {
   const metas = accountMetaById(db)
-  const feeAccounts = [...metas.values()].filter((m) => m.section === '経費' && FEE_ACCOUNT.test(m.accountName))
-  const lines = confirmedLines(db, fiscalYearId, feeAccounts.map((m) => m.accountId))
+  const feeAccounts = [...metas.values()].filter(
+    (m) => m.section === '経費' && FEE_ACCOUNT.test(m.accountName),
+  )
+  const lines = confirmedLines(
+    db,
+    fiscalYearId,
+    feeAccounts.map((m) => m.accountId),
+  )
   const masters = counterpartiesById(db)
   const partnerOf = partnerResolver(db, fiscalYearId)
   const UNKNOWN = 'unknown'
   /** 士業でなければ null。 */
   const payeeOf = (l: Line): number | typeof UNKNOWN | null => {
     const id = partnerOf(l)
-    const words = [id === null ? null : masters.get(id)?.name, l.description, metas.get(l.accountId)?.accountName]
+    const words = [
+      id === null ? null : masters.get(id)?.name,
+      l.description,
+      metas.get(l.accountId)?.accountName,
+    ]
     return words.some((w) => w && PROFESSIONAL.test(w)) ? (id ?? UNKNOWN) : null
   }
 
   // 源泉徴収した所得税は、報酬の仕訳で預り金に入れている。
-  const payeeByEntry = new Map(lines.flatMap((l) => (payeeOf(l) === null ? [] : [[l.entryId, payeeOf(l)] as const])))
-  const withheldIds = db.select({ id: accounts.id }).from(accounts).where(like(accounts.name, WITHHELD_ACCOUNT)).all().map((a) => a.id)
+  const payeeByEntry = new Map(
+    lines.flatMap((l) => (payeeOf(l) === null ? [] : [[l.entryId, payeeOf(l)] as const])),
+  )
+  const withheldIds = db
+    .select({ id: accounts.id })
+    .from(accounts)
+    .where(like(accounts.name, WITHHELD_ACCOUNT))
+    .all()
+    .map((a) => a.id)
   const withheld = new Map<ReturnType<typeof payeeOf>, number>()
   for (const l of confirmedLines(db, fiscalYearId, withheldIds)) {
     const payee = payeeByEntry.get(l.entryId)
@@ -372,11 +536,26 @@ export function professionalFees(db: DataDb, fiscalYearId: number): Professional
     .flatMap(([payee, { paid, business }]): ProfessionalFeeRow[] => {
       if (payee === null || paid === 0) return []
       const c = payee === UNKNOWN ? undefined : masters.get(payee)
-      return [{ name: c?.name ?? null, address: counterpartyAddress(c), paid: yen(paid), amount: yen(business), withholding: yen(Math.max(0, withheld.get(payee) ?? 0)) }]
+      return [
+        {
+          name: c?.name ?? null,
+          address: counterpartyAddress(c),
+          paid: yen(paid),
+          amount: yen(business),
+          withholding: yen(Math.max(0, withheld.get(payee) ?? 0)),
+        },
+      ]
     })
     .sort((x, y) => y.paid - x.paid)
-  const byItem = paidBy(db, fiscalYearId, lines, (l) => (payeeOf(l) === null ? null : metas.get(l.accountId)!.itemName))
-  return { rows, lines: [...byItem].flatMap(([label, { business }]) => (label === null || business === 0 ? [] : [{ label, amount: yen(business) }])) }
+  const byItem = paidBy(db, fiscalYearId, lines, (l) =>
+    payeeOf(l) === null ? null : metas.get(l.accountId)!.itemName,
+  )
+  return {
+    rows,
+    lines: [...byItem].flatMap(([label, { business }]) =>
+      label === null || business === 0 ? [] : [{ label, amount: yen(business) }],
+    ),
+  }
 }
 
 // --- 月別の売上(収入)金額及び仕入金額（§1.7） --------------------------------
@@ -442,7 +621,10 @@ export function partnerBreakdown(
   fiscalYearId: number,
   kind: 'sales' | 'purchase',
 ): PartnerBreakdown {
-  const accountIds = accountIdsByLineCode(db, kind === 'sales' ? 'AOIRO.PL.SALES' : 'AOIRO.PL.PURCHASE')
+  const accountIds = accountIdsByLineCode(
+    db,
+    kind === 'sales' ? 'AOIRO.PL.SALES' : 'AOIRO.PL.PURCHASE',
+  )
   const lines = confirmedLines(db, fiscalYearId, accountIds)
 
   const partnerOf = partnerResolver(db, fiscalYearId)
@@ -469,7 +651,11 @@ export function partnerBreakdown(
       }
     })
     .sort((a, b) => b.amount - a.amount || a.counterpartyId - b.counterpartyId)
-  return { rows, unassigned: yen(unassigned), total: yen(rows.reduce((t, r) => t + r.amount, unassigned)) }
+  return {
+    rows,
+    unassigned: yen(unassigned),
+    total: yen(rows.reduce((t, r) => t + r.amount, unassigned)),
+  }
 }
 
 // --- 貸倒引当金繰入額の計算（§1.8・一括評価のみ） ----------------------------

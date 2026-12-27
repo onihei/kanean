@@ -13,7 +13,12 @@ describe('parseBankUfj（csv-format §1）', () => {
     const { rows, errors } = parseBankUfj(csv)
     expect(errors).toHaveLength(0)
     expect(rows).toHaveLength(2)
-    expect(rows[0]).toMatchObject({ txnDate: '2026-05-11', amount: 193945, direction: 'out', description: 'クレジット' })
+    expect(rows[0]).toMatchObject({
+      txnDate: '2026-05-11',
+      amount: 193945,
+      direction: 'out',
+      description: 'クレジット',
+    })
     expect(rows[0].balance).toBe(37717278) // 差引残高を突合用に保持
     expect(rows[1]).toMatchObject({ txnDate: '2026-05-12', amount: 330000, direction: 'in' })
     expect(rows[1].description).toContain('振込')
@@ -79,7 +84,12 @@ describe('parseBankShinsei（csv-format §3・UTF-8 BOM）', () => {
   it('出金→out / 入金→in', () => {
     const { rows } = parseBankShinsei('﻿' + csv) // 先頭BOM付きでも可
     expect(rows).toHaveLength(2)
-    expect(rows[0]).toMatchObject({ txnDate: '2026-05-01', amount: 35, direction: 'out', description: '地方税' })
+    expect(rows[0]).toMatchObject({
+      txnDate: '2026-05-01',
+      amount: 35,
+      direction: 'out',
+      description: '地方税',
+    })
     expect(rows[1]).toMatchObject({ amount: 718, direction: 'in', description: '税引前利息' })
   })
 })
@@ -154,17 +164,24 @@ describe('parseCardMufgVisa（csv-format §2・混在行）', () => {
 })
 
 describe('違う銀行・カードのファイル', () => {
-  const ufj = '日付,摘要,摘要内容,支払い金額,預かり金額,差引残高\n2026/5/19,振込,ミナト,,"50,000","149,000"\n'
-  const shinsei = '取引日,摘要,出金金額,入金金額,残高,メモ\n2026/05/20,振込 ミナト,,"50,000","149,000",\n'
+  const ufj =
+    '日付,摘要,摘要内容,支払い金額,預かり金額,差引残高\n2026/5/19,振込,ミナト,,"50,000","149,000"\n'
+  const shinsei =
+    '取引日,摘要,出金金額,入金金額,残高,メモ\n2026/05/20,振込 ミナト,,"50,000","149,000",\n'
 
   it('列を読み違えずに、見出しを示して断る', () => {
-    expect(() => parseBankUfj(shinsei)).toThrow('（日付・摘要・摘要内容・支払い金額・預かり金額・差引残高）が、この CSV にはありません')
+    expect(() => parseBankUfj(shinsei)).toThrow(
+      '（日付・摘要・摘要内容・支払い金額・預かり金額・差引残高）が、この CSV にはありません',
+    )
     expect(() => parseBankShinsei(ufj)).toThrow('この CSV にはありません')
-    expect(() => parseCardMufgVisa(ufj)).toThrow('（確定情報・ご利用店名・ご利用日・ご利用金額）が、この CSV にはありません')
+    expect(() => parseCardMufgVisa(ufj)).toThrow(
+      '（確定情報・ご利用店名・ご利用日・ご利用金額）が、この CSV にはありません',
+    )
   })
 
   it('同じ銀行の CSV なら、列が増えたり入れ替わったりしても読む', () => {
-    const moved = '日付,摘要,摘要内容,預かり金額,支払い金額,取扱店,差引残高\n2026/5/19,振込,ミナト,"50,000",,渋谷,"149,000"\n2026/5/20,水道,,,"3,000",渋谷,"146,000"\n'
+    const moved =
+      '日付,摘要,摘要内容,預かり金額,支払い金額,取扱店,差引残高\n2026/5/19,振込,ミナト,"50,000",,渋谷,"149,000"\n2026/5/20,水道,,,"3,000",渋谷,"146,000"\n'
     expect(parseBankUfj(moved).rows).toMatchObject([
       { direction: 'in', amount: 50_000, balance: 149_000, description: '振込 ミナト' },
       { direction: 'out', amount: 3000, balance: 146_000 },
@@ -174,7 +191,11 @@ describe('違う銀行・カードのファイル', () => {
 
 describe('マイナスの金額', () => {
   it('銀行の訂正・組戻しは、向きを逆にして読む', () => {
-    const csv = ['日付,摘要,摘要内容,支払い金額,預かり金額,差引残高', '2026/5/2,訂正,手数料,"-500",,"1,000,000"', '2026/5/4,振込組戻,ミナト,,"-30,000","970,000"'].join('\n')
+    const csv = [
+      '日付,摘要,摘要内容,支払い金額,預かり金額,差引残高',
+      '2026/5/2,訂正,手数料,"-500",,"1,000,000"',
+      '2026/5/4,振込組戻,ミナト,,"-30,000","970,000"',
+    ].join('\n')
     expect(parseBankUfj(csv).rows).toMatchObject([
       { direction: 'in', amount: 500 },
       { direction: 'out', amount: 30_000 },
@@ -182,13 +203,22 @@ describe('マイナスの金額', () => {
   })
 
   it('カードの返品は入金として読む', () => {
-    const csv = ['確定情報,お支払日,ご利用店名,ご利用日,支払回数,何回目,ご利用金額,現地通貨額', '確定,2026/6/10,ヨドバシカメラ 返品,2026/5/8,1,,"-33,000",'].join('\n')
-    expect(parseCardMufgVisa(csv).rows).toMatchObject([{ direction: 'in', amount: 33_000, description: 'ヨドバシカメラ 返品' }])
+    const csv = [
+      '確定情報,お支払日,ご利用店名,ご利用日,支払回数,何回目,ご利用金額,現地通貨額',
+      '確定,2026/6/10,ヨドバシカメラ 返品,2026/5/8,1,,"-33,000",',
+    ].join('\n')
+    expect(parseCardMufgVisa(csv).rows).toMatchObject([
+      { direction: 'in', amount: 33_000, description: 'ヨドバシカメラ 返品' },
+    ])
   })
 })
 
 it('桁の多すぎる金額の行は取り込まず、理由を返す', () => {
-  const { rows, errors } = parseBankUfj('日付,摘要,摘要内容,支払い金額,預かり金額,差引残高\n2026/5/2,振込,,,9007199254740991,\n2026/5/3,振込,,,"999,999,999,999",\n')
+  const { rows, errors } = parseBankUfj(
+    '日付,摘要,摘要内容,支払い金額,預かり金額,差引残高\n2026/5/2,振込,,,9007199254740991,\n2026/5/3,振込,,,"999,999,999,999",\n',
+  )
   expect(rows).toHaveLength(1)
-  expect(errors).toMatchObject([{ rowNo: 2, message: '金額の桁が多すぎます: 「9007199254740991」' }])
+  expect(errors).toMatchObject([
+    { rowNo: 2, message: '金額の桁が多すぎます: 「9007199254740991」' },
+  ])
 })

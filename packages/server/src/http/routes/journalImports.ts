@@ -1,9 +1,19 @@
-import type { JournalImportPlan, JournalImportPreview, JournalImportResult, JournalImportView } from '@kanean/shared'
+import type {
+  JournalImportPlan,
+  JournalImportPreview,
+  JournalImportResult,
+  JournalImportView,
+} from '@kanean/shared'
 import { Hono, type Context } from 'hono'
 import { z } from 'zod'
 import type { BookVariables } from '../../books/middleware.js'
 import type { DbRouter } from '../../db/router.js'
-import { importJournal, listJournalImports, previewJournal, undoJournalImport } from '../../journalImport/service.js'
+import {
+  importJournal,
+  listJournalImports,
+  previewJournal,
+  undoJournalImport,
+} from '../../journalImport/service.js'
 import { DomainError } from '../errors.js'
 import { bookHelpers, intParam } from '../helpers.js'
 
@@ -14,7 +24,9 @@ const target = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('new'), statementItemId: id.nullable() }),
 ])
 const planShape = z.object({
-  layout: z.object({ header: z.array(z.string()).nullable(), roles: z.array(z.string().nullable()) }).nullish(),
+  layout: z
+    .object({ header: z.array(z.string()).nullable(), roles: z.array(z.string().nullable()) })
+    .nullish(),
   accounts: z.record(z.string(), target).optional(),
   subs: z.record(z.string(), z.record(z.string(), id.nullable())).optional(),
   taxes: z.record(z.string(), id.nullable()).optional(),
@@ -38,7 +50,9 @@ export function journalImportsRoutes(router: DbRouter): Hono<{ Variables: BookVa
   const app = new Hono<{ Variables: BookVariables }>()
   const { dbOf } = bookHelpers(router)
 
-  app.get('/journal-imports', (c) => c.json({ imports: listJournalImports(dbOf(c)) } satisfies { imports: JournalImportView[] }))
+  app.get('/journal-imports', (c) =>
+    c.json({ imports: listJournalImports(dbOf(c)) } satisfies { imports: JournalImportView[] }),
+  )
   app.post('/journal-imports/preview', async (c) => {
     const { buf, plan } = await readForm(c)
     return c.json(previewJournal(dbOf(c), buf, plan) satisfies JournalImportPreview)

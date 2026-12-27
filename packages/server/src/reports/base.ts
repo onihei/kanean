@@ -1,5 +1,12 @@
 import { and, eq, gte, inArray, lte, or, sql } from 'drizzle-orm'
-import { type AccountBalanceRow, isDate, type Period, type ReportType, type Yen, yen } from '@kanean/shared'
+import {
+  type AccountBalanceRow,
+  isDate,
+  type Period,
+  type ReportType,
+  type Yen,
+  yen,
+} from '@kanean/shared'
 
 export type { AccountBalanceRow, Period, ReportType }
 import { accountBalance, type Side } from '@kanean/core'
@@ -34,7 +41,8 @@ export function assertValidPeriod(period?: Period): void {
   const from = period?.from ?? null
   const to = period?.to ?? null
   for (const [label, date] of Object.entries({ from, to })) {
-    if (date !== null && !isDate(date)) throw new Error(`${label} ${date} は存在しない日付です（YYYY-MM-DD で指定してください）`)
+    if (date !== null && !isDate(date))
+      throw new Error(`${label} ${date} は存在しない日付です（YYYY-MM-DD で指定してください）`)
   }
   if (from && to && from > to) throw new Error('from は to 以前の日付で指定してください')
 }
@@ -68,7 +76,8 @@ function placement(section: string, normalBalance: Side): { section: string; con
 }
 
 /** 区分の合計に加わる向きにそろえた額。集計の符号はここだけで決める。 */
-export const signed = (row: { contra: boolean }, amount: number): Yen => yen(row.contra ? -amount : amount)
+export const signed = (row: { contra: boolean }, amount: number): Yen =>
+  yen(row.contra ? -amount : amount)
 
 /** 勘定科目メタ（report_type / section / 名称 / 並び順）を id 索引で取得。集計・帳票で共有。 */
 export function accountMetaById(db: DataDb): Map<number, AccountMeta> {
@@ -91,7 +100,15 @@ export function accountMetaById(db: DataDb): Map<number, AccountMeta> {
   return new Map(
     meta.map((m) => {
       const normalBalance = m.normalBalance as Side
-      return [m.accountId, { ...m, normalBalance, reportType: m.reportType as ReportType, ...placement(m.section, normalBalance) }]
+      return [
+        m.accountId,
+        {
+          ...m,
+          normalBalance,
+          reportType: m.reportType as ReportType,
+          ...placement(m.section, normalBalance),
+        },
+      ]
     }),
   )
 }
@@ -108,11 +125,22 @@ export interface SideTotals {
  * - from なし: 期首繰越（開始残高）を含む＝期首〜（to まで）の累計。
  * - from あり: 開始残高を含めない＝当該期間の発生高（月次/期間試算表）。
  */
-export function totalsBySub(db: DataDb, fiscalYearId: number, period?: EntryRange): Map<number, Map<number | null, SideTotals>> {
+export function totalsBySub(
+  db: DataDb,
+  fiscalYearId: number,
+  period?: EntryRange,
+): Map<number, Map<number | null, SideTotals>> {
   const from = period?.from ?? null
   const to = period?.to ?? null
   const totals = new Map<number, Map<number | null, SideTotals>>()
-  const add = (rows: readonly { accountId: number; subAccountId: number | null; side: string; amount: number }[]) => {
+  const add = (
+    rows: readonly {
+      accountId: number
+      subAccountId: number | null
+      side: string
+      amount: number
+    }[],
+  ) => {
     for (const { accountId, subAccountId, side, amount } of rows) {
       const subs = totals.get(accountId) ?? new Map<number | null, SideTotals>()
       const sum = subs.get(subAccountId) ?? { debit: 0, credit: 0 }
@@ -120,18 +148,31 @@ export function totalsBySub(db: DataDb, fiscalYearId: number, period?: EntryRang
       totals.set(accountId, subs.set(subAccountId, sum))
     }
   }
-  if (!from && !period?.only) add(db.select().from(openingBalances).where(eq(openingBalances.fiscalYearId, fiscalYearId)).all())
-  const dates = and(from ? gte(journalEntries.entryDate, from) : undefined, to ? lte(journalEntries.entryDate, to) : undefined)
+  if (!from && !period?.only)
+    add(
+      db.select().from(openingBalances).where(eq(openingBalances.fiscalYearId, fiscalYearId)).all(),
+    )
+  const dates = and(
+    from ? gte(journalEntries.entryDate, from) : undefined,
+    to ? lte(journalEntries.entryDate, to) : undefined,
+  )
   add(
     db
-      .select({ accountId: journalLines.accountId, subAccountId: journalLines.subAccountId, side: journalLines.side, amount: sql<number>`sum(${journalLines.amount})` })
+      .select({
+        accountId: journalLines.accountId,
+        subAccountId: journalLines.subAccountId,
+        side: journalLines.side,
+        amount: sql<number>`sum(${journalLines.amount})`,
+      })
       .from(journalLines)
       .innerJoin(journalEntries, eq(journalLines.entryId, journalEntries.id))
       .where(
         and(
           eq(journalEntries.fiscalYearId, fiscalYearId),
           eq(journalEntries.status, 'confirmed'),
-          dates && period?.including ? or(dates, inArray(journalEntries.source, [...period.including])) : dates,
+          dates && period?.including
+            ? or(dates, inArray(journalEntries.source, [...period.including]))
+            : dates,
           period?.only && inArray(journalEntries.source, [...period.only]),
         ),
       )
@@ -142,10 +183,18 @@ export function totalsBySub(db: DataDb, fiscalYearId: number, period?: EntryRang
 }
 
 /** 補助科目に分けた合計を、科目の合計に畳む。 */
-export const sumSides = (totals: Iterable<SideTotals>): SideTotals => [...totals].reduce((sum, t) => ({ debit: sum.debit + t.debit, credit: sum.credit + t.credit }), { debit: 0, credit: 0 })
+export const sumSides = (totals: Iterable<SideTotals>): SideTotals =>
+  [...totals].reduce((sum, t) => ({ debit: sum.debit + t.debit, credit: sum.credit + t.credit }), {
+    debit: 0,
+    credit: 0,
+  })
 
 /** {@link totalsBySub} を科目ごとに畳み、科目メタと結合する。 */
-export function accountAggregates(db: DataDb, fiscalYearId: number, period?: EntryRange): AccountBalanceRow[] {
+export function accountAggregates(
+  db: DataDb,
+  fiscalYearId: number,
+  period?: EntryRange,
+): AccountBalanceRow[] {
   const totals = totalsBySub(db, fiscalYearId, period)
   if (totals.size === 0) return []
   const metaById = accountMetaById(db)
@@ -154,7 +203,14 @@ export function accountAggregates(db: DataDb, fiscalYearId: number, period?: Ent
       const m = metaById.get(accountId)
       if (!m) return []
       const { debit, credit } = sumSides(subs.values())
-      return [{ ...accountColumns(m), totalDebit: yen(debit), totalCredit: yen(credit), balance: accountBalance(m.normalBalance, yen(debit), yen(credit)) }]
+      return [
+        {
+          ...accountColumns(m),
+          totalDebit: yen(debit),
+          totalCredit: yen(credit),
+          balance: accountBalance(m.normalBalance, yen(debit), yen(credit)),
+        },
+      ]
     })
     .sort(byAccount)
 }
@@ -174,4 +230,7 @@ export const accountColumns = (m: AccountMeta) => ({
 })
 
 /** 科目の並び順。 */
-export const byAccount = (x: { sortOrder: number; accountId: number }, y: { sortOrder: number; accountId: number }): number => x.sortOrder - y.sortOrder || x.accountId - y.accountId
+export const byAccount = (
+  x: { sortOrder: number; accountId: number },
+  y: { sortOrder: number; accountId: number },
+): number => x.sortOrder - y.sortOrder || x.accountId - y.accountId

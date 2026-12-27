@@ -12,13 +12,20 @@ export type TaxRate = 10 | 8 | 1
 /** 書類の明細の税率。0 は輸出免税（海外の相手への売上）、null は消費税の対象外。 */
 export type DocumentTaxRate = TaxRate | 0 | null
 
-const RATE_LABELS: Readonly<Record<TaxRate | 0, string>> = { 10: '10%', 8: '8%（軽減）', 1: '1%（飲食料品）', 0: '輸出免税' }
-export const taxRateLabel = (rate: DocumentTaxRate): string => (rate === null ? '対象外' : RATE_LABELS[rate])
+const RATE_LABELS: Readonly<Record<TaxRate | 0, string>> = {
+  10: '10%',
+  8: '8%（軽減）',
+  1: '1%（飲食料品）',
+  0: '輸出免税',
+}
+export const taxRateLabel = (rate: DocumentTaxRate): string =>
+  rate === null ? '対象外' : RATE_LABELS[rate]
 
 /** 飲食料品の税率が 1% になる期間（両端を含む）。 */
 export const FOOD_RATE_CUT = { from: '2027-04-01', to: '2029-03-31' } as const
 
-export const inFoodRateCut = (date: string): boolean => date >= FOOD_RATE_CUT.from && date <= FOOD_RATE_CUT.to
+export const inFoodRateCut = (date: string): boolean =>
+  date >= FOOD_RATE_CUT.from && date <= FOOD_RATE_CUT.to
 
 /** その日に引き渡した飲食料品の税率。 */
 export const foodTaxRate = (date: string): 8 | 1 => (inFoodRateCut(date) ? 1 : 8)
@@ -41,8 +48,27 @@ interface RatedCategory {
  * 科目の既定・自動仕訳ルール・過去の仕訳から決めた税区分に使う。人が選んだ税区分は読み替えない
  * （経過措置で 8% のままの契約などがある）。返品や値引きは、売り買いしたときの税率で計算するので変えない。
  */
-export function categoryOnDate<T extends RatedCategory>(all: readonly T[], category: T, date: string, accountName: string): T {
+export function categoryOnDate<T extends RatedCategory>(
+  all: readonly T[],
+  category: T,
+  date: string,
+  accountName: string,
+): T {
   const rate = foodTaxRate(date)
-  if (!isReducedRate(category.rate) || category.rate === rate || category.adjustment !== 'none' || accountName === NEWSPAPER_ACCOUNT) return category
-  return all.find((t) => t.rate === rate && t.direction === category.direction && t.adjustment === 'none' && t.simplifiedCategory === null) ?? category
+  if (
+    !isReducedRate(category.rate) ||
+    category.rate === rate ||
+    category.adjustment !== 'none' ||
+    accountName === NEWSPAPER_ACCOUNT
+  )
+    return category
+  return (
+    all.find(
+      (t) =>
+        t.rate === rate &&
+        t.direction === category.direction &&
+        t.adjustment === 'none' &&
+        t.simplifiedCategory === null,
+    ) ?? category
+  )
 }

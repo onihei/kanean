@@ -24,13 +24,27 @@ export function useTempData(): void {
 /** 発行者を設定した帳簿（2026年度が開いている）。 */
 export function openBook(router = new DbRouter()): { db: DataDb; fiscalYearId: number } {
   const db = router.bookDb(BOOK)
-  const fy = db.insert(fiscalYears).values({ startDate: '2026-01-01', endDate: '2026-12-31', status: 'open', createdAt: 'x' }).returning().get()
-  updateBusinessSettings(db, { businessName: '青葉システムデザイン', invoiceRegNo: 'T1234567890123', bankAccount: 'みなと銀行 普通 1234567' })
+  const fy = db
+    .insert(fiscalYears)
+    .values({ startDate: '2026-01-01', endDate: '2026-12-31', status: 'open', createdAt: 'x' })
+    .returning()
+    .get()
+  updateBusinessSettings(db, {
+    businessName: '青葉システムデザイン',
+    invoiceRegNo: 'T1234567890123',
+    bankAccount: 'みなと銀行 普通 1234567',
+  })
   updateTaxProfile(db, fy.id, { taxMethod: 'simplified', taxBusinessCategory: 5 })
   return { db, fiscalYearId: fy.id }
 }
 
-export const line = (amount: number, over: Partial<DocumentLineInput> = {}): DocumentLineInput => ({ description: 'システム保守', quantity: 1, unitPrice: amount, taxRate: 10, ...over })
+export const line = (amount: number, over: Partial<DocumentLineInput> = {}): DocumentLineInput => ({
+  description: 'システム保守',
+  quantity: 1,
+  unitPrice: amount,
+  taxRate: 10,
+  ...over,
+})
 
 export const invoice = (over: Partial<DocumentInput> = {}): DocumentInput => ({
   docType: 'invoice',

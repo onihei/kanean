@@ -19,7 +19,10 @@ const LIMIT_MS = 60_000
  *
  * どれも変わった帳簿だけを控えるので、重ねて呼んでも害は無い。
  */
-export function scheduleBackups(app: Pick<App, 'on' | 'exit' | 'relaunch'>, backup: () => Promise<void>): void {
+export function scheduleBackups(
+  app: Pick<App, 'on' | 'exit' | 'relaunch'>,
+  backup: () => Promise<void>,
+): void {
   const run = () => backup().catch((e: unknown) => console.error('[desktop] 控えられません', e))
   setTimeout(run, FIRST_MS)
   setInterval(run, EVERY_MS)
@@ -47,7 +50,15 @@ export function folderDialog(purpose: FolderPurpose, home = os.homedir()): OpenD
   return {
     ...(fs.existsSync(cloud) && { defaultPath: cloud }),
     ...(purpose === 'keep'
-      ? { message: '控えを置くフォルダを選んでください（中に「Kanean の控え」を作ります）', buttonLabel: 'ここに置く', properties: ['openDirectory', 'createDirectory'] }
-      : { message: '「Kanean の控え」のフォルダを選んでください', buttonLabel: 'この中を探す', properties: ['openDirectory'] }),
+      ? {
+          message: '控えを置くフォルダを選んでください（中に「Kanean の控え」を作ります）',
+          buttonLabel: 'ここに置く',
+          properties: ['openDirectory', 'createDirectory'],
+        }
+      : {
+          message: '「Kanean の控え」のフォルダを選んでください',
+          buttonLabel: 'この中を探す',
+          properties: ['openDirectory'],
+        }),
   }
 }

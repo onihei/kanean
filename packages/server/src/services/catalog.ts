@@ -19,10 +19,37 @@ export type { ServiceKind, ServiceCatalogEntry }
 /** 当初対応する5サービス。 */
 export const SERVICE_CATALOG: readonly ServiceCatalogEntry[] = [
   { key: 'bank_ufj', label: '三菱UFJ銀行', kind: 'bank', parentAccountName: '普通預金', csv: true },
-  { key: 'bank_shinsei', label: 'SBI新生銀行', kind: 'bank', parentAccountName: '普通預金', csv: true },
-  { key: 'card_mufg_visa', label: '三菱UFJ-VISA', kind: 'card', parentAccountName: '未払金', csv: true, payeeNames: ['ミツビシUFJニコス', '三菱UFJニコス', 'UFJニコス', 'ニコスカード'] },
-  { key: 'amazon', label: 'Amazon', kind: 'ec', parentAccountName: '未払金', csv: false, payeeNames: ['AMAZON.CO.JP', 'AMAZON MARKETPLACE', 'AMZN MKTP', 'アマゾン'] },
-  { key: 'rakuten', label: '楽天市場', kind: 'ec', parentAccountName: '未払金', csv: false, payeeNames: ['楽天市場', 'ラクテンイチバ', 'RAKUTEN ICHIBA'] },
+  {
+    key: 'bank_shinsei',
+    label: 'SBI新生銀行',
+    kind: 'bank',
+    parentAccountName: '普通預金',
+    csv: true,
+  },
+  {
+    key: 'card_mufg_visa',
+    label: '三菱UFJ-VISA',
+    kind: 'card',
+    parentAccountName: '未払金',
+    csv: true,
+    payeeNames: ['ミツビシUFJニコス', '三菱UFJニコス', 'UFJニコス', 'ニコスカード'],
+  },
+  {
+    key: 'amazon',
+    label: 'Amazon',
+    kind: 'ec',
+    parentAccountName: '未払金',
+    csv: false,
+    payeeNames: ['AMAZON.CO.JP', 'AMAZON MARKETPLACE', 'AMZN MKTP', 'アマゾン'],
+  },
+  {
+    key: 'rakuten',
+    label: '楽天市場',
+    kind: 'ec',
+    parentAccountName: '未払金',
+    csv: false,
+    payeeNames: ['楽天市場', 'ラクテンイチバ', 'RAKUTEN ICHIBA'],
+  },
 ] as const
 
 /** カタログ参照（key 一致）。未知キーは undefined。 */
@@ -31,11 +58,16 @@ export function getCatalogEntry(key: string): ServiceCatalogEntry | undefined {
 }
 
 /** 取込口座の種類。カタログに無いもの（CSV の読み方を登録した口座）は、記帳先の科目が資産か負債かで見分ける。 */
-export const serviceKind = (sourceType: string | null | undefined, normalBalance: string): ServiceKind =>
+export const serviceKind = (
+  sourceType: string | null | undefined,
+  normalBalance: string,
+): ServiceKind =>
   catalogBySourceType(sourceType)?.kind ?? (normalBalance === 'debit' ? 'bank' : 'card')
 
 /** import_source_type からカタログ参照（連携サービス一覧の enrich 用）。 */
-export function catalogBySourceType(sourceType: string | null | undefined): ServiceCatalogEntry | undefined {
+export function catalogBySourceType(
+  sourceType: string | null | undefined,
+): ServiceCatalogEntry | undefined {
   if (!sourceType) return undefined
   return SERVICE_CATALOG.find((s) => s.key === sourceType)
 }

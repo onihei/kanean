@@ -77,7 +77,8 @@ let nextActId = 1
 const CONFIRMED = '確定済み'
 
 /** 知らせに出す、片づけた明細の名前。額と科目は、一覧の行に残る。 */
-const nameOf = ({ description: text }: DraftView): string => (!text ? '1件' : `「${text.length > 18 ? `${text.slice(0, 17)}…` : text}」`)
+const nameOf = ({ description: text }: DraftView): string =>
+  !text ? '1件' : `「${text.length > 18 ? `${text.slice(0, 17)}…` : text}」`
 
 /**
  * 確認待ちの下書きと、その片づけ方。
@@ -108,19 +109,34 @@ export function useReview(): Review {
     setEdits((current) => {
       const settled = [...current].filter(([id, edit]) => {
         const counter = byId.get(id)?.lines[1]
-        return !counter || ((edit.account ?? accountKey(counter)) === accountKey(counter) && (edit.taxCategoryId === undefined || edit.taxCategoryId === counter.taxCategoryId))
+        return (
+          !counter ||
+          ((edit.account ?? accountKey(counter)) === accountKey(counter) &&
+            (edit.taxCategoryId === undefined || edit.taxCategoryId === counter.taxCategoryId))
+        )
       })
-      return settled.length > 0 ? without(current, settled.map(([id]) => id)) : current
+      return settled.length > 0
+        ? without(
+            current,
+            settled.map(([id]) => id),
+          )
+        : current
     })
     // 戻した行が届き直したら印を外し、外した行が確認待ちから消えたら忘れる。
-    const waiting = (a: Act) => a.drafts.some((d) => data.some((x) => x.id === d.id || (d.rawId !== null && x.rawId === d.rawId)))
+    const waiting = (a: Act) =>
+      a.drafts.some((d) =>
+        data.some((x) => x.id === d.id || (d.rawId !== null && x.rawId === d.rawId)),
+      )
     setActs((current) => {
       const left = current.filter((a) => (a.undone ? !waiting(a) : !a.hidden || waiting(a)))
       return left.length === current.length ? current : left
     })
   }, [data])
 
-  const done = useMemo(() => new Map(acts.flatMap((a) => a.drafts.map((d) => [d.id, a] as const))), [acts])
+  const done = useMemo(
+    () => new Map(acts.flatMap((a) => a.drafts.map((d) => [d.id, a] as const))),
+    [acts],
+  )
   const drafts = useMemo(() => {
     const names = new Map(masters.accounts.map((a) => [a.id, a.name]))
     const subs = new Map(masters.subAccounts.map((s) => [s.id, s.name]))
@@ -132,15 +148,31 @@ export function useReview(): Review {
         const lines = edit && inlineLines(d)
         if (!edit || !lines) return shown
         const ref = edit.account ? parseAccountKey(edit.account) : lines.counter
-        const taxCategoryId = edit.taxCategoryId !== undefined ? edit.taxCategoryId : edit.account ? defaultTaxCategory(masters, ref, d.entryDate) : lines.counter.taxCategoryId
-        const counter = { ...lines.counter, ...ref, taxCategoryId, accountName: names.get(ref.accountId) ?? '', subAccountName: ref.subAccountId === null ? null : (subs.get(ref.subAccountId) ?? null) }
+        const taxCategoryId =
+          edit.taxCategoryId !== undefined
+            ? edit.taxCategoryId
+            : edit.account
+              ? defaultTaxCategory(masters, ref, d.entryDate)
+              : lines.counter.taxCategoryId
+        const counter = {
+          ...lines.counter,
+          ...ref,
+          taxCategoryId,
+          accountName: names.get(ref.accountId) ?? '',
+          subAccountName: ref.subAccountId === null ? null : (subs.get(ref.subAccountId) ?? null),
+        }
         return { ...shown, edited: true, lines: [lines.own, counter] }
       })
     return [...waiting, ...acts.flatMap((a) => (a.hidden ? [] : a.drafts))]
   }, [data, done, acts, dismissed, edits, masters])
 
   /** 片づけた印を付けてから書き込む。1件も書き込めなければ印を外し、投げる。 */
-  const perform = async (targets: readonly DraftView[], label: string, text: string, work: () => Promise<Written>) => {
+  const perform = async (
+    targets: readonly DraftView[],
+    label: string,
+    text: string,
+    work: () => Promise<Written>,
+  ) => {
     const act: Act = { id: nextActId++, drafts: targets, label, undo: null }
     const ids = targets.map((d) => d.id)
     setErrors((e) => without(e, ids))
@@ -148,12 +180,20 @@ export function useReview(): Review {
     try {
       await Promise.all(ids.map((id) => saving.current.get(id)))
       const { undo, paired, failures = new Map<number, string>() } = await work()
-      const written: Act = { ...act, undo, paired, drafts: targets.filter((d) => !failures.has(d.id)) }
+      const written: Act = {
+        ...act,
+        undo,
+        paired,
+        drafts: targets.filter((d) => !failures.has(d.id)),
+      }
       setErrors((e) => new Map([...e, ...failures]))
       if (written.drafts.length === 0) throw new Error('確定できませんでした')
       history.current.push(written)
       setActs((a) => a.map((x) => (x.id === act.id ? written : x)))
-      const said = failures.size === 0 ? text : `${written.drafts.length}件を確定しました。${failures.size}件は確定できなかったので残しています`
+      const said =
+        failures.size === 0
+          ? text
+          : `${written.drafts.length}件を確定しました。${failures.size}件は確定できなかったので残しています`
       toast(said, { key: 'review', label: '元に戻す', onSelect: () => void undoLast() })
     } catch (e) {
       setActs((a) => a.filter((x) => x.id !== act.id))
@@ -163,7 +203,10 @@ export function useReview(): Review {
     }
   }
   /** {@link perform} して、書き込めなかった理由は行に出す。 */
-  const finish = (...args: Parameters<typeof perform>): Promise<void> => perform(...args).catch((e: unknown) => setErrors((m) => new Map([...m, [args[0][0].id, messageOf(e)]])))
+  const finish = (...args: Parameters<typeof perform>): Promise<void> =>
+    perform(...args).catch((e: unknown) =>
+      setErrors((m) => new Map([...m, [args[0][0].id, messageOf(e)]])),
+    )
 
   const undo = async (act: Act, rows: readonly DraftView[]) => {
     if (!act.undo) return
@@ -173,17 +216,31 @@ export function useReview(): Review {
       toastError(e)
       return
     }
-    const minus = (all: readonly Act[]): Act[] => all.map((a) => (a.id === act.id ? { ...a, drafts: a.drafts.filter((d) => !rows.includes(d)) } : a)).filter((a) => a.drafts.length > 0)
+    const minus = (all: readonly Act[]): Act[] =>
+      all
+        .map((a) =>
+          a.id === act.id ? { ...a, drafts: a.drafts.filter((d) => !rows.includes(d)) } : a,
+        )
+        .filter((a) => a.drafts.length > 0)
     history.current = minus(history.current)
     setActs((a) => [...minus(a), { ...act, id: nextActId++, drafts: rows, undone: true }])
     notifyChanged()
-    toast(rows.length > 1 ? `${rows.length}件を確認待ちに戻しました` : `${nameOf(rows[0])}を確認待ちに戻しました`, {
-      key: 'review',
-      ...(history.current.length > 0 && { label: 'もう1つ前も戻す', onSelect: () => void undoLast() }),
-    })
+    toast(
+      rows.length > 1
+        ? `${rows.length}件を確認待ちに戻しました`
+        : `${nameOf(rows[0])}を確認待ちに戻しました`,
+      {
+        key: 'review',
+        ...(history.current.length > 0 && {
+          label: 'もう1つ前も戻す',
+          onSelect: () => void undoLast(),
+        }),
+      },
+    )
   }
   /** 続けて押されても、1つずつ順に戻す。 */
-  const inTurn = (work: () => Promise<void> | undefined): Promise<void> => (undoing.current = undoing.current.then(work))
+  const inTurn = (work: () => Promise<void> | undefined): Promise<void> =>
+    (undoing.current = undoing.current.then(work))
   const undoLast = () =>
     inTurn(() => {
       const last = history.current.at(-1)
@@ -198,13 +255,20 @@ export function useReview(): Review {
   const save = (draft: DraftView, edit: Edit) => {
     const lines = inlineLines(draft)
     if (!lines) return
-    setEdits((m) => new Map([...m, [draft.id, { ...(edit.account ? {} : m.get(draft.id)), ...edit }]]))
+    setEdits(
+      (m) => new Map([...m, [draft.id, { ...(edit.account ? {} : m.get(draft.id)), ...edit }]]),
+    )
     setTouched((t) => new Set([...t, draft.id]))
     setErrors((e) => without(e, [draft.id]))
     const before = saving.current.get(draft.id) ?? Promise.resolve()
     const work = before
       .catch(() => {})
-      .then(() => api.setLine(lines.counter.id, edit.account ? parseAccountKey(edit.account) : { taxCategoryId: edit.taxCategoryId }))
+      .then(() =>
+        api.setLine(
+          lines.counter.id,
+          edit.account ? parseAccountKey(edit.account) : { taxCategoryId: edit.taxCategoryId },
+        ),
+      )
     saving.current.set(draft.id, work)
     work
       .catch((e: unknown) => {
@@ -220,22 +284,36 @@ export function useReview(): Review {
   const setAccount = (targets: readonly DraftView[], account: string) => {
     for (const d of targets) save(d, { account })
     if (targets.length !== 1) return
-    const rest = similarDrafts(targets[0], drafts.filter((d) => !done.has(d.id))).filter((d) => accountKey(d.lines[1]) !== account)
+    const rest = similarDrafts(
+      targets[0],
+      drafts.filter((d) => !done.has(d.id)),
+    ).filter((d) => accountKey(d.lines[1]) !== account)
     if (rest.length === 0) return
     const name = masters.accounts.find((a) => a.id === parseAccountKey(account).accountId)?.name
-    toast(`同じ摘要があと${rest.length}件あります`, { key: 'similar', label: `${name}にする`, onSelect: () => rest.forEach((d) => save(d, { account })) })
+    toast(`同じ摘要があと${rest.length}件あります`, {
+      key: 'similar',
+      label: `${name}にする`,
+      onSelect: () => rest.forEach((d) => save(d, { account })),
+    })
   }
 
   const exclude = (targets: readonly DraftView[]) => {
     const raws = targets.flatMap((d) => (d.rawId === null ? [] : [d.rawId]))
-    return finish(targets, '載せない', targets.length === 1 ? `帳簿に載せない明細にしました（${targets[0].description ?? ''}）` : `${targets.length}件を帳簿に載せない明細にしました`, async () => {
-      for (const id of raws) await api.ignoreRaw(id)
-      return {
-        undo: async (rows) => {
-          for (const { rawId } of rows) if (rawId !== null) await api.restoreRaw(rawId)
-        },
-      }
-    })
+    return finish(
+      targets,
+      '載せない',
+      targets.length === 1
+        ? `帳簿に載せない明細にしました（${targets[0].description ?? ''}）`
+        : `${targets.length}件を帳簿に載せない明細にしました`,
+      async () => {
+        for (const id of raws) await api.ignoreRaw(id)
+        return {
+          undo: async (rows) => {
+            for (const { rawId } of rows) if (rawId !== null) await api.restoreRaw(rawId)
+          },
+        }
+      },
+    )
   }
 
   const asImported = (id: number) => api.unconfirmEntry(id, null, { asImported: true })
@@ -260,17 +338,22 @@ export function useReview(): Review {
       })
     }
     if (s?.kind === 'transfer') {
-      return finish(drafts.filter((x) => x.rawId === s.outRawId || x.rawId === s.inRawId), CONFIRMED, '口座間の振替として確定しました', async () => {
-        const entryId = await api.linkTransfer(s.outRawId, s.inRawId)
-        await api.confirm(entryId)
-        return {
-          paired: true,
-          undo: async () => {
-            await api.unconfirmEntry(entryId)
-            await api.unlinkTransfer(s.outRawId)
-          },
-        }
-      })
+      return finish(
+        drafts.filter((x) => x.rawId === s.outRawId || x.rawId === s.inRawId),
+        CONFIRMED,
+        '口座間の振替として確定しました',
+        async () => {
+          const entryId = await api.linkTransfer(s.outRawId, s.inRawId)
+          await api.confirm(entryId)
+          return {
+            paired: true,
+            undo: async () => {
+              await api.unconfirmEntry(entryId)
+              await api.unlinkTransfer(s.outRawId)
+            },
+          }
+        },
+      )
     }
     return finish([d], CONFIRMED, `${nameOf(d)}を確定しました`, async () => {
       await api.confirm(d.id)
@@ -280,7 +363,10 @@ export function useReview(): Review {
 
   const recordWithheld = (d: DraftView, input: WithholdingSaleInput) => {
     // 候補の無い入金から入れたときも、片づけた行には売上として入れたことを出す。
-    const shown: DraftView = { ...d, suggestion: { kind: 'split', reason: 'withheld', lines: [], ready: true, confidence: 'high' } }
+    const shown: DraftView = {
+      ...d,
+      suggestion: { kind: 'split', reason: 'withheld', lines: [], ready: true, confidence: 'high' },
+    }
     return perform([shown], CONFIRMED, `${nameOf(shown)}を確定しました`, async () => {
       const { entryId, saleEntryId } = await api.postWithholdingSale({ ...input, draftId: d.id })
       return {
@@ -296,14 +382,19 @@ export function useReview(): Review {
     perform(targets, CONFIRMED, `${targets.length}件を確定しました`, async () => {
       const results = await api.confirmBatch(targets.map((d) => d.id))
       return {
-        failures: new Map(results.filter((r) => !r.ok).map((r) => [r.id, r.error ?? '確定できませんでした'])),
+        failures: new Map(
+          results.filter((r) => !r.ok).map((r) => [r.id, r.error ?? '確定できませんでした']),
+        ),
         undo: async (rows) => {
           for (const { id } of rows) await api.unconfirmEntry(id)
         },
       }
     }).catch(toastError)
 
-  const sweep = () => setActs((a) => (a.some((x) => x.undo && !x.hidden) ? a.map((x) => (x.undo ? { ...x, hidden: true } : x)) : a))
+  const sweep = () =>
+    setActs((a) =>
+      a.some((x) => x.undo && !x.hidden) ? a.map((x) => (x.undo ? { ...x, hidden: true } : x)) : a,
+    )
 
   return {
     query,
@@ -323,7 +414,12 @@ export function useReview(): Review {
     dismiss: (d) => {
       setTouched((t) => new Set([...t, d.id]))
       setDismissed(new Set([...dismissed, d.id]))
-      toast('候補を使わず、科目を選びます', { key: 'dismiss', label: '候補に戻す', onSelect: () => setDismissed(new Set([...latestDismissed.current].filter((id) => id !== d.id))) })
+      toast('候補を使わず、科目を選びます', {
+        key: 'dismiss',
+        label: '候補に戻す',
+        onSelect: () =>
+          setDismissed(new Set([...latestDismissed.current].filter((id) => id !== d.id))),
+      })
     },
     sweep,
     release: () => {

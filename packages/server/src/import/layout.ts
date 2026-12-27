@@ -17,24 +17,49 @@ import { withDedupHashes, type ParsedRowDraft, type ParseError, type ParseResult
 /** 読み方が正しくない、またはファイルに合わない。 */
 export class LayoutError extends Error {}
 
-const ROLES: readonly ColumnRole[] = ['date', 'year', 'month', 'day', 'text', 'out', 'in', 'signed', 'amount', 'direction', 'balance']
+const ROLES: readonly ColumnRole[] = [
+  'date',
+  'year',
+  'month',
+  'day',
+  'text',
+  'out',
+  'in',
+  'signed',
+  'amount',
+  'direction',
+  'balance',
+]
 const MAX = 256
-const isTexts = (v: unknown): v is string[] => Array.isArray(v) && v.length <= MAX && v.every((t) => typeof t === 'string')
+const isTexts = (v: unknown): v is string[] =>
+  Array.isArray(v) && v.length <= MAX && v.every((t) => typeof t === 'string')
 
 /** 取引を読むのに足りない項目。 */
-export function lackingRoles({ roles, outValues }: Pick<CsvLayout, 'roles' | 'outValues'>): string[] {
+export function lackingRoles({
+  roles,
+  outValues,
+}: Pick<CsvLayout, 'roles' | 'outValues'>): string[] {
   const has = (...all: ColumnRole[]) => all.every((r) => roles.includes(r))
   return [
     ...(has('date') || has('year', 'month', 'day') ? [] : ['取引日']),
-    ...(has('out') || has('in') || has('signed') || (has('amount', 'direction') && outValues.length > 0) ? [] : ['金額']),
+    ...(has('out') ||
+    has('in') ||
+    has('signed') ||
+    (has('amount', 'direction') && outValues.length > 0)
+      ? []
+      : ['金額']),
   ]
 }
 
 /** 外から渡された読み方の形を確かめる。 */
 export function layoutFrom(raw: unknown): CsvLayout {
   const { header = null, roles, outValues = [] } = (raw ?? {}) as Partial<CsvLayout>
-  const known = Array.isArray(roles) && roles.length <= MAX && roles.every((r) => r === null || ROLES.includes(r))
-  if (!known || !(header === null || isTexts(header)) || !isTexts(outValues)) throw new LayoutError('CSV の読み方の指定が正しくありません')
+  const known =
+    Array.isArray(roles) &&
+    roles.length <= MAX &&
+    roles.every((r) => r === null || ROLES.includes(r))
+  if (!known || !(header === null || isTexts(header)) || !isTexts(outValues))
+    throw new LayoutError('CSV の読み方の指定が正しくありません')
   return { header, roles, outValues }
 }
 
@@ -47,13 +72,21 @@ export function checkLayout(raw: unknown): CsvLayout {
 }
 
 /** 見出しの文字を見比べられる形にする。 */
-export const foldHeader = (text: string): string => text.normalize('NFKC').replace(/\s/g, '').toLowerCase()
+export const foldHeader = (text: string): string =>
+  text.normalize('NFKC').replace(/\s/g, '').toLowerCase()
 
 /** 行の終わりのカンマでできた、名前の無い列を落とす。 */
-export const trimEnd = (header: readonly string[]): string[] => header.slice(0, header.reduce((n, h, i) => (h.trim() === '' ? n : i + 1), 0))
+export const trimEnd = (header: readonly string[]): string[] =>
+  header.slice(
+    0,
+    header.reduce((n, h, i) => (h.trim() === '' ? n : i + 1), 0),
+  )
 
 /** 見出しの行を探し、読み始める行と、その並びでの役割を返す。 */
-export function locate({ header, roles }: CsvLayout, rows: readonly (readonly string[])[]): { start: number; roles: CsvLayout['roles'] } {
+export function locate(
+  { header, roles }: CsvLayout,
+  rows: readonly (readonly string[])[],
+): { start: number; roles: CsvLayout['roles'] } {
   if (!header) return { start: 0, roles }
   const names = header.map(foldHeader)
   const used = roles.flatMap((role, i) => (role ? [i] : []))
@@ -74,7 +107,9 @@ export function locate({ header, roles }: CsvLayout, rows: readonly (readonly st
 
 /** 見出しが見つからない。違う銀行・カードのファイルを渡されたときに起きる。 */
 export const noHeader = (names: readonly string[]): LayoutError =>
-  new LayoutError(`この口座の明細にあるはずの見出し（${names.join('・')}）が、この CSV にはありません。別の銀行・カードのファイルでないか確かめてください`)
+  new LayoutError(
+    `この口座の明細にあるはずの見出し（${names.join('・')}）が、この CSV にはありません。別の銀行・カードのファイルでないか確かめてください`,
+  )
 
 /** セルの文字。「-」だけのセルは空とみなす。 */
 export const cellOf = (cols: readonly string[], i: number): string => {
@@ -94,26 +129,36 @@ export function rowReader({ roles, outValues }: Pick<CsvLayout, 'roles' | 'outVa
   const received = [...at('in'), ...at('signed')]
   const plain = at('amount')
   const outs = new Set(outValues.map((v) => toHankaku(v).trim()))
-  const sum = (cols: readonly string[], columns: readonly number[]) => columns.reduce((total, i) => total + parseAmount(cellOf(cols, i)), 0)
+  const sum = (cols: readonly string[], columns: readonly number[]) =>
+    columns.reduce((total, i) => total + parseAmount(cellOf(cols, i)), 0)
 
-  const dateText = (cols: readonly string[]) => (date === undefined ? parts.map((i) => cellOf(cols, i)).join('/') : cellOf(cols, date))
+  const dateText = (cols: readonly string[]) =>
+    date === undefined ? parts.map((i) => cellOf(cols, i)).join('/') : cellOf(cols, date)
   return {
     hasDate: (cols: readonly string[]) => /\d/.test(dateText(cols)),
     date: (cols: readonly string[]) => parseDateIso(dateText(cols)),
     /** 口座のお金の増減。入金はプラス、出金はマイナス。金額の欄がどれも空なら 0。 */
     amount: (cols: readonly string[]) => {
-      if (plain.length > 0) return Math.abs(sum(cols, plain)) * (outs.has(cellOf(cols, direction)) ? -1 : 1)
+      if (plain.length > 0)
+        return Math.abs(sum(cols, plain)) * (outs.has(cellOf(cols, direction)) ? -1 : 1)
       return sum(cols, received) - sum(cols, paid)
     },
-    text: (cols: readonly string[]) => texts.map((i) => cellOf(cols, i)).filter(Boolean).join(' '),
-    balance: (cols: readonly string[]) => (balance === undefined ? null : parseBalanceLoose(cols[balance])),
+    text: (cols: readonly string[]) =>
+      texts
+        .map((i) => cellOf(cols, i))
+        .filter(Boolean)
+        .join(' '),
+    balance: (cols: readonly string[]) =>
+      balance === undefined ? null : parseBalanceLoose(cols[balance]),
   }
 }
 
 const TOTAL = /^(合計|小計|総計|計$)|(合計|小計|総計)$/
 
 /** 値、または読み取れなかった理由。 */
-function attempt<T>(read: () => T): { value: T; error?: undefined } | { value?: undefined; error: string } {
+function attempt<T>(
+  read: () => T,
+): { value: T; error?: undefined } | { value?: undefined; error: string } {
   try {
     return { value: read() }
   } catch (e) {
@@ -133,7 +178,12 @@ export function readRows(layout: CsvLayout, rows: readonly (readonly string[])[]
     if (amount.value === 0) continue
     const date = attempt(() => read.date(cols))
     const description = read.text(cols)
-    if (date.value === undefined && (amount.value === undefined || (!read.hasDate(cols) && (description === '' || TOTAL.test(description))))) continue
+    if (
+      date.value === undefined &&
+      (amount.value === undefined ||
+        (!read.hasDate(cols) && (description === '' || TOTAL.test(description))))
+    )
+      continue
     if (date.value === undefined || amount.value === undefined) {
       errors.push({ rowNo: i + 1, raw: cols.join(','), message: (date.error ?? amount.error)! })
       continue

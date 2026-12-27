@@ -20,7 +20,10 @@ describe('検索・移動', () => {
       { label: '所得税', matched: '控除' },
       { label: '決算書', matched: '青色申告特別控除' },
     ])
-    expect(findOptions(SCREEN_TARGETS, 'ふるさと納税')[0]).toMatchObject({ label: '所得税', matched: 'ふるさと納税' })
+    expect(findOptions(SCREEN_TARGETS, 'ふるさと納税')[0]).toMatchObject({
+      label: '所得税',
+      matched: 'ふるさと納税',
+    })
     expect(first('締め')).toBe('決算整理')
     expect(first('減価償却')).toBe('固定資産')
     expect(first('青色申告決算書')).toBe('決算書')

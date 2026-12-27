@@ -40,9 +40,17 @@ export function rolloverPrecheck(db: DataDb, fiscalYearId: number): RolloverPrec
     db
       .select({ c: sql<number>`count(*)` })
       .from(rawTransactions)
-      .where(and(eq(rawTransactions.status, status), gte(rawTransactions.txnDate, fy.startDate), lte(rawTransactions.txnDate, fy.endDate)))
+      .where(
+        and(
+          eq(rawTransactions.status, status),
+          gte(rawTransactions.txnDate, fy.startDate),
+          lte(rawTransactions.txnDate, fy.endDate),
+        ),
+      )
       .all()[0].c
-  return { unprocessedRaw: { pending: countByStatus('pending'), ignored: countByStatus('ignored') } }
+  return {
+    unprocessedRaw: { pending: countByStatus('pending'), ignored: countByStatus('ignored') },
+  }
 }
 
 /**
@@ -55,7 +63,9 @@ export function openNextFiscalYear(db: DataDb, now = new Date()): FiscalYearRow 
   const latest = years.at(-1)
   if (!latest) throw new Error('会計年度がまだありません（最初の会計年度を作成してください）')
   if (years.filter((y) => y.status === 'open').length > 1) {
-    throw new Error(`${yearLabel(years.find((y) => y.status === 'open')!)}を締めてから、次の年度を始めてください`)
+    throw new Error(
+      `${yearLabel(years.find((y) => y.status === 'open')!)}を締めてから、次の年度を始めてください`,
+    )
   }
   const { rows } = carryForwardBalances(db, latest.id)
   return db.transaction((tx) => {
@@ -66,11 +76,21 @@ export function openNextFiscalYear(db: DataDb, now = new Date()): FiscalYearRow 
 }
 
 /** 年度の次の年度の行を作る。申告のしかたと家事按分の割合は、前の年度のものを写す。開始残高は入れない。 */
-export function appendFiscalYear(tx: DataDb | DataTx, prior: FiscalYearRow, now = new Date()): FiscalYearRow {
+export function appendFiscalYear(
+  tx: DataDb | DataTx,
+  prior: FiscalYearRow,
+  now = new Date(),
+): FiscalYearRow {
   const { start, end } = nextYearDates(prior.endDate)
   const [next] = tx
     .insert(fiscalYears)
-    .values({ ...nextYearProfile(prior), startDate: start, endDate: end, status: 'open', createdAt: now.toISOString() })
+    .values({
+      ...nextYearProfile(prior),
+      startDate: start,
+      endDate: end,
+      status: 'open',
+      createdAt: now.toISOString(),
+    })
     .returning()
     .all()
   copyProrationSettings(tx, prior.id, next.id)
@@ -91,11 +111,19 @@ export function executeRollover(db: DataDb, currentFyId: number): RolloverResult
 
   // 最重要ガード: 当期の貸借不一致を翌期に持ち越さない。
   const bs = balanceSheet(db, currentFyId)
-  if (!bs.balanced) throw new Error('当期の貸借が一致していないため繰越できません（開始残高・仕訳を確認してください）')
+  if (!bs.balanced)
+    throw new Error(
+      '当期の貸借が一致していないため繰越できません（開始残高・仕訳を確認してください）',
+    )
 
   const { nextMotoire, rows } = carryForwardBalances(db, currentFyId)
   return db.transaction((tx) => {
-    const next = tx.select().from(fiscalYears).where(eq(fiscalYears.startDate, nextYearDates(fy.endDate).start)).all()[0] ?? appendFiscalYear(tx, fy)
+    const next =
+      tx
+        .select()
+        .from(fiscalYears)
+        .where(eq(fiscalYears.startDate, nextYearDates(fy.endDate).start))
+        .all()[0] ?? appendFiscalYear(tx, fy)
     replaceOpeningBalances(tx, next.id, rows)
     tx.update(fiscalYears).set({ status: 'closed' }).where(eq(fiscalYears.id, currentFyId)).run()
     return { nextFiscalYearId: next.id, nextMotoire: yen(nextMotoire), generated: rows.length }

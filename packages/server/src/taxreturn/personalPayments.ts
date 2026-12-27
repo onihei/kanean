@@ -12,11 +12,23 @@ export function personalPayments(db: DataDb, fiscalYearId: number): PersonalPaym
   const ownerDraw = findAccountIdByName(db, '事業主貸')
   if (ownerDraw == null) return []
   const lines = db
-    .select({ date: journalEntries.entryDate, description: journalEntries.description, sub: subAccounts.name, side: journalLines.side, amount: journalLines.amount })
+    .select({
+      date: journalEntries.entryDate,
+      description: journalEntries.description,
+      sub: subAccounts.name,
+      side: journalLines.side,
+      amount: journalLines.amount,
+    })
     .from(journalLines)
     .innerJoin(journalEntries, eq(journalLines.entryId, journalEntries.id))
     .leftJoin(subAccounts, eq(journalLines.subAccountId, subAccounts.id))
-    .where(and(eq(journalEntries.fiscalYearId, fiscalYearId), eq(journalEntries.status, 'confirmed'), eq(journalLines.accountId, ownerDraw)))
+    .where(
+      and(
+        eq(journalEntries.fiscalYearId, fiscalYearId),
+        eq(journalEntries.status, 'confirmed'),
+        eq(journalLines.accountId, ownerDraw),
+      ),
+    )
     .all()
 
   const found = new Map<string, PersonalPayment>()

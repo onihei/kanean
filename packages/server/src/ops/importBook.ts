@@ -67,7 +67,8 @@ export class ImportValidationError extends Error {
 }
 
 const NOT_OURS = 'Kanean の「すべて書き出す」で作った zip ではありません'
-const broken = (what: string, cause?: unknown): ImportValidationError => new ImportValidationError(`zip が壊れているので、取り込めません（${what}）`, cause)
+const broken = (what: string, cause?: unknown): ImportValidationError =>
+  new ImportValidationError(`zip が壊れているので、取り込めません（${what}）`, cause)
 
 /**
  * 取り込もうとした bookId が既に登録済み。**黙って置換も採番もしない**ための中断で、
@@ -81,7 +82,12 @@ export class ImportConflictError extends Error {
 }
 
 /** manifest.json を読んで形を検証する。想定外の形は全てここで弾く。 */
-function readManifest(zip: ZipReader): Pick<BookSource, 'bookId' | 'bookName' | 'takenAt' | 'entryCount' | 'sha256'> & { dbPath: string } {
+function readManifest(zip: ZipReader): Pick<
+  BookSource,
+  'bookId' | 'bookName' | 'takenAt' | 'entryCount' | 'sha256'
+> & {
+  dbPath: string
+} {
   const entry = zip.entry('manifest.json')
   if (!entry) throw new ImportValidationError(NOT_OURS)
   let parsed: unknown
@@ -90,22 +96,38 @@ function readManifest(zip: ZipReader): Pick<BookSource, 'bookId' | 'bookName' | 
   } catch (e) {
     throw broken('目録を読めません', e)
   }
-  const m = parsed as { format?: unknown; formatVersion?: unknown; bookId?: unknown; bookName?: unknown; exportedAt?: unknown; entryCount?: unknown; database?: { path?: unknown; sha256?: unknown } } | null
-  if (!m || typeof m !== 'object' || m.format !== 'kanean-export') throw new ImportValidationError(NOT_OURS)
+  const m = parsed as {
+    format?: unknown
+    formatVersion?: unknown
+    bookId?: unknown
+    bookName?: unknown
+    exportedAt?: unknown
+    entryCount?: unknown
+    database?: { path?: unknown; sha256?: unknown }
+  } | null
+  if (!m || typeof m !== 'object' || m.format !== 'kanean-export')
+    throw new ImportValidationError(NOT_OURS)
   // 未知の新しい版は読まない（知らないフィールドを黙って捨てて取り込んだことにしない）。
   if (m.formatVersion !== 1) {
-    throw new ImportValidationError('もっと新しい版の Kanean で書き出した zip です。アプリを新しくしてから取り込んでください', `formatVersion=${String(m.formatVersion)}`)
+    throw new ImportValidationError(
+      'もっと新しい版の Kanean で書き出した zip です。アプリを新しくしてから取り込んでください',
+      `formatVersion=${String(m.formatVersion)}`,
+    )
   }
   const unreadable = (cause: string) => broken('目録の中身が正しくありません', cause)
   if (typeof m.bookId !== 'string' || !ULID_RE.test(m.bookId)) throw unreadable('bookId')
   const db = m.database
   if (!db || typeof db !== 'object') throw unreadable('database')
-  if (typeof db.sha256 !== 'string' || !SHA256_RE.test(db.sha256)) throw unreadable('database.sha256')
+  if (typeof db.sha256 !== 'string' || !SHA256_RE.test(db.sha256))
+    throw unreadable('database.sha256')
   if (db.path !== `books/${m.bookId}.sqlite`) throw unreadable('database.path')
   return {
     bookId: m.bookId,
     bookName: typeof m.bookName === 'string' ? m.bookName.trim() || null : null,
-    takenAt: typeof m.exportedAt === 'string' && !Number.isNaN(Date.parse(m.exportedAt)) ? m.exportedAt : null,
+    takenAt:
+      typeof m.exportedAt === 'string' && !Number.isNaN(Date.parse(m.exportedAt))
+        ? m.exportedAt
+        : null,
     entryCount: Number.isInteger(m.entryCount) ? (m.entryCount as number) : null,
     sha256: db.sha256,
     dbPath: db.path,
@@ -175,7 +197,9 @@ function resolveTarget(
   // レジストリに無くても data plane のファイルだけが残っている状態（過去の手動コピー・
   // アーカイブ運用の残骸）はありうる。黙って踏まない。
   if (outcome !== 'replaced' && fs.existsSync(bookDbPath(targetBookId))) {
-    throw new ImportValidationError(`同じ帳簿のファイル（${path.basename(bookDbPath(targetBookId))}）が、データのフォルダに残っています。別の場所へ移してから取り込んでください`)
+    throw new ImportValidationError(
+      `同じ帳簿のファイル（${path.basename(bookDbPath(targetBookId))}）が、データのフォルダに残っています。別の場所へ移してから取り込んでください`,
+    )
   }
   return { targetBookId, outcome }
 }
@@ -285,9 +309,13 @@ function rollbackPlacement(
     }
     if (movedAside) {
       // 退避まで進んで配置・登録で落ちた場合、元のファイルを戻して「取り込む前」に復帰させる。
-      moveDbWithWal(path.join(preImportDir, `${targetBookId}.sqlite`), path.dirname(bookDbPath(targetBookId)))
+      moveDbWithWal(
+        path.join(preImportDir, `${targetBookId}.sqlite`),
+        path.dirname(bookDbPath(targetBookId)),
+      )
       const savedAttachments = path.join(preImportDir, targetBookId, 'attachments')
-      if (fs.existsSync(savedAttachments)) fs.renameSync(savedAttachments, attachmentDir(targetBookId))
+      if (fs.existsSync(savedAttachments))
+        fs.renameSync(savedAttachments, attachmentDir(targetBookId))
       fs.rmSync(preImportDir, { recursive: true, force: true })
     }
   } catch (e) {
@@ -315,15 +343,29 @@ export async function importBookData(
   opts: { mode?: ImportMode; now?: Date } = {},
 ): Promise<ImportBookResult> {
   try {
-    return await placeBook(router, zipSource(openZip(zipPath)), opts.mode ?? 'auto', opts.now ?? new Date())
+    return await placeBook(
+      router,
+      zipSource(openZip(zipPath)),
+      opts.mode ?? 'auto',
+      opts.now ?? new Date(),
+    )
   } catch (e) {
-    if (e instanceof ZipFormatError) throw new ImportValidationError('zip として読めません。壊れているか、zip ではないファイルです', e)
+    if (e instanceof ZipFormatError)
+      throw new ImportValidationError(
+        'zip として読めません。壊れているか、zip ではないファイルです',
+        e,
+      )
     throw e
   }
 }
 
 /** 取り込み元の中身を検証してから、帳簿として置く。 */
-export async function placeBook(router: DbRouter, source: BookSource, mode: ImportMode, now: Date): Promise<ImportBookResult> {
+export async function placeBook(
+  router: DbRouter,
+  source: BookSource,
+  mode: ImportMode,
+  now: Date,
+): Promise<ImportBookResult> {
   const { targetBookId, outcome } = resolveTarget(router, source, mode)
 
   const stageDir = path.join(tmpDir(), `import-${randomUUID()}`)

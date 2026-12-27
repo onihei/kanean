@@ -1,6 +1,19 @@
 import { and, desc, eq, isNotNull, sql } from 'drizzle-orm'
-import { yen, type AttachmentMeta, type FiledDifference, type FilingMethod, type FilingRecord, type FilingTaxKind, type Yen } from '@kanean/shared'
-import { addAttachmentTo, listAttachmentsFor, removeAttachment, type AttachmentFileInput } from '../attachments/service.js'
+import {
+  yen,
+  type AttachmentMeta,
+  type FiledDifference,
+  type FilingMethod,
+  type FilingRecord,
+  type FilingTaxKind,
+  type Yen,
+} from '@kanean/shared'
+import {
+  addAttachmentTo,
+  listAttachmentsFor,
+  removeAttachment,
+  type AttachmentFileInput,
+} from '../attachments/service.js'
 import type { DataDb } from '../db/router.js'
 import { attachments, filingRecords, fiscalYears } from '../db/data/schema.js'
 import { requireFiscalYear } from '../db/lookups.js'
@@ -28,15 +41,27 @@ function toRecord(db: DataDb, row: FilingRecordRow): FilingRecord {
 
 /** いまの帳簿で計算した税額（戻るときは負）。計算できない設定（免税・一般課税）なら null。 */
 function currentTax(db: DataDb, fiscalYearId: number, tax: FilingTaxKind): Yen | null {
-  return tax === 'income_tax' ? buildIncomeTaxReturn(db, fiscalYearId).balance : (buildConsumptionTaxReturn(db, fiscalYearId).calc?.payable ?? null)
+  return tax === 'income_tax'
+    ? buildIncomeTaxReturn(db, fiscalYearId).balance
+    : (buildConsumptionTaxReturn(db, fiscalYearId).calc?.payable ?? null)
 }
 
 /** 最後に提出したときの税額と、いまの帳簿の税額の違い。同じなら（比べられなければ）null。 */
-export function filedDifference(db: DataDb, fiscalYearId: number, tax: FilingTaxKind): FiledDifference | null {
+export function filedDifference(
+  db: DataDb,
+  fiscalYearId: number,
+  tax: FilingTaxKind,
+): FiledDifference | null {
   const last = db
     .select({ amount: filingRecords.amount })
     .from(filingRecords)
-    .where(and(eq(filingRecords.fiscalYearId, fiscalYearId), eq(filingRecords.taxKind, tax), isNotNull(filingRecords.amount)))
+    .where(
+      and(
+        eq(filingRecords.fiscalYearId, fiscalYearId),
+        eq(filingRecords.taxKind, tax),
+        isNotNull(filingRecords.amount),
+      ),
+    )
     .orderBy(desc(filingRecords.submittedOn), desc(filingRecords.id))
     .limit(1)
     .all()[0]
@@ -53,9 +78,16 @@ export interface CreateFilingRecordInput {
   memo?: string | null
 }
 
-export function createFilingRecord(db: DataDb, fiscalYearId: number, input: CreateFilingRecordInput): FilingRecord {
+export function createFilingRecord(
+  db: DataDb,
+  fiscalYearId: number,
+  input: CreateFilingRecordInput,
+): FilingRecord {
   const { startDate, endDate } = requireFiscalYear(db, fiscalYearId)
-  if (input.submittedOn <= endDate) throw new Error(`${startDate.slice(0, 4)}年分の申告書を出せるのは、年が明けてからです。提出した日を確かめてください`)
+  if (input.submittedOn <= endDate)
+    throw new Error(
+      `${startDate.slice(0, 4)}年分の申告書を出せるのは、年が明けてからです。提出した日を確かめてください`,
+    )
   const row = db
     .insert(filingRecords)
     .values({
@@ -99,8 +131,17 @@ export function deleteFilingRecord(db: DataDb, bookId: string, id: number): void
 }
 
 /** 完了記録に控え（受信通知・申告書控え PDF 等）を添付する。制約は attachments と同一。 */
-export function addFilingAttachment(db: DataDb, bookId: string, recordId: number, input: AttachmentFileInput): AttachmentMeta {
-  const row = db.select({ id: filingRecords.id }).from(filingRecords).where(eq(filingRecords.id, recordId)).all()[0]
+export function addFilingAttachment(
+  db: DataDb,
+  bookId: string,
+  recordId: number,
+  input: AttachmentFileInput,
+): AttachmentMeta {
+  const row = db
+    .select({ id: filingRecords.id })
+    .from(filingRecords)
+    .where(eq(filingRecords.id, recordId))
+    .all()[0]
   if (!row) throw new Error(`完了記録 ${recordId} が見つかりません`)
   return addAttachmentTo(db, bookId, { type: 'filing_record', id: recordId }, input)
 }

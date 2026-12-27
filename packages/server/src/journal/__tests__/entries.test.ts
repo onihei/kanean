@@ -16,8 +16,15 @@ import {
   auditLogs,
 } from '../../db/data/schema.js'
 import { createManualEntry } from '../manualEntry.js'
-import { listEntries,
-  listEntriesPage, getEntry, updateEntry, unconfirmEntry, deleteEntry, recallEntries } from '../entries.js'
+import {
+  listEntries,
+  listEntriesPage,
+  getEntry,
+  updateEntry,
+  unconfirmEntry,
+  deleteEntry,
+  recallEntries,
+} from '../entries.js'
 import { listAuditLogs } from '../audit.js'
 import { listDrafts, confirmEntry, updateLineAccount } from '../confirm.js'
 import { trialBalance } from '../../reports/reports.js'
@@ -44,14 +51,25 @@ function setup(): { db: DataDb; fyId: number } {
   seedDataPlane(db)
   const fy = db
     .insert(fiscalYears)
-    .values({ startDate: '2026-01-01', endDate: '2026-12-31', status: 'open', createdAt: '2026-01-01T00:00:00Z' })
+    .values({
+      startDate: '2026-01-01',
+      endDate: '2026-12-31',
+      status: 'open',
+      createdAt: '2026-01-01T00:00:00Z',
+    })
     .returning()
     .all()[0]
   return { db, fyId: fy.id }
 }
 
 /** 確定2明細仕訳を1件作る（借)普通預金 / 貸)売上高）。 */
-function addConfirmed(db: DataDb, fyId: number, date: string, desc: string, amount: number): number {
+function addConfirmed(
+  db: DataDb,
+  fyId: number,
+  date: string,
+  desc: string,
+  amount: number,
+): number {
   return createManualEntry(db, {
     fiscalYearId: fyId,
     entryDate: date,
@@ -81,7 +99,12 @@ describe('仕訳一覧のページと検索（listEntriesPage）', () => {
       { side: 'debit' as const, accountId: accId(db, '売掛金'), amount, counterpartyId },
       { side: 'credit' as const, accountId: accId(db, '売上高'), amount },
     ]
-    createManualEntry(db, { entryDate: '2026-04-01', description: '保守料', memo: '四半期ぶん', lines: lines(3300, partner) })
+    createManualEntry(db, {
+      entryDate: '2026-04-01',
+      description: '保守料',
+      memo: '四半期ぶん',
+      lines: lines(3300, partner),
+    })
     addConfirmed(db, fyId, '2026-04-02', '入金', 5000)
     const hits = (q: string) => listEntries(db, fyId, { q }).map((e) => e.description)
     expect(hits('山川')).toEqual(['保守料'])
@@ -124,7 +147,9 @@ describe('確定済み仕訳の一覧・検索（listEntries / getEntry）', () 
     })
 
     expect(listEntries(db, fyId).map((e) => e.description)).toEqual(['売上A'])
-    expect(listEntries(db, fyId, { status: 'draft' }).map((e) => e.description)).toEqual(['下書きB'])
+    expect(listEntries(db, fyId, { status: 'draft' }).map((e) => e.description)).toEqual([
+      '下書きB',
+    ])
     expect(listEntries(db, fyId, { status: 'all' })).toHaveLength(2)
   })
 
@@ -142,10 +167,21 @@ describe('確定済み仕訳の一覧・検索（listEntries / getEntry）', () 
       ],
     })
 
-    expect(listEntries(db, fyId).map((e) => e.entryDate)).toEqual(['2026-02-01', '2026-04-01', '2026-05-10'])
-    expect(listEntries(db, fyId, { from: '2026-03-01', to: '2026-12-31' }).map((e) => e.description)).toEqual(['通信費', '入金 5月'])
-    expect(listEntries(db, fyId, { q: '入金' }).map((e) => e.description)).toEqual(['入金 2月', '入金 5月'])
-    expect(listEntries(db, fyId, { accountId: accId(db, '普通預金') }).map((e) => e.description)).toEqual(['入金 2月', '入金 5月'])
+    expect(listEntries(db, fyId).map((e) => e.entryDate)).toEqual([
+      '2026-02-01',
+      '2026-04-01',
+      '2026-05-10',
+    ])
+    expect(
+      listEntries(db, fyId, { from: '2026-03-01', to: '2026-12-31' }).map((e) => e.description),
+    ).toEqual(['通信費', '入金 5月'])
+    expect(listEntries(db, fyId, { q: '入金' }).map((e) => e.description)).toEqual([
+      '入金 2月',
+      '入金 5月',
+    ])
+    expect(
+      listEntries(db, fyId, { accountId: accId(db, '普通預金') }).map((e) => e.description),
+    ).toEqual(['入金 2月', '入金 5月'])
 
     const e = listEntries(db, fyId, { q: '通信費' })[0]
     expect(e.debitTotal).toBe(1100)
@@ -159,7 +195,8 @@ describe('確定済み仕訳の一覧・検索（listEntries / getEntry）', () 
     addConfirmed(db, fyId, '2026-05-10', 'ﾔﾁﾝ 5ｶﾞﾂﾌﾞﾝ', 90000)
     addConfirmed(db, fyId, '2026-05-11', 'ＡＭＡＺＯＮ　ＷＥＢ', 5000)
     const found = (q: string) => listEntries(db, fyId, { q }).map((e) => e.description)
-    for (const q of ['やちん', 'ヤチン', 'ﾔﾁﾝ', 'がつぶん']) expect(found(q)).toEqual(['ﾔﾁﾝ 5ｶﾞﾂﾌﾞﾝ'])
+    for (const q of ['やちん', 'ヤチン', 'ﾔﾁﾝ', 'がつぶん'])
+      expect(found(q)).toEqual(['ﾔﾁﾝ 5ｶﾞﾂﾌﾞﾝ'])
     expect(found('amazon web')).toEqual(['ＡＭＡＺＯＮ　ＷＥＢ'])
   })
 
@@ -205,7 +242,10 @@ describe('編集（updateEntry, draft のみ・監査ログ）', () => {
     expect(logs).toHaveLength(1)
     expect(logs[0].action).toBe('update')
     expect(logs[0].note).toBe('金額誤り訂正')
-    expect(logs[0].before).toMatchObject({ entry: { description: '下書き' }, lines: [{ amount: 1000 }, { amount: 1000 }] })
+    expect(logs[0].before).toMatchObject({
+      entry: { description: '下書き' },
+      lines: [{ amount: 1000 }, { amount: 1000 }],
+    })
   })
 
   it('貸借不一致の編集は拒否し、元の明細を保持', () => {
@@ -244,11 +284,21 @@ describe('編集（updateEntry, draft のみ・監査ログ）', () => {
         { side: 'credit', accountId: accId(db, '売上高'), amount: 2000 },
       ],
     })
-    expect(getEntry(db, id)).toMatchObject({ status: 'confirmed', entryDate: '2026-06-02', debitTotal: 2000 })
+    expect(getEntry(db, id)).toMatchObject({
+      status: 'confirmed',
+      entryDate: '2026-06-02',
+      debitTotal: 2000,
+    })
     const [log] = listAuditLogs(db, id)
     expect(log).toMatchObject({ action: 'update', note: '請求書と照合' })
-    expect(log.before).toMatchObject({ entry: { entryDate: '2026-06-01', status: 'confirmed' }, lines: [{ amount: 1000 }, { amount: 1000 }] })
-    expect(log.after).toMatchObject({ entry: { entryDate: '2026-06-02' }, lines: [{ amount: 2000 }, { amount: 2000 }] })
+    expect(log.before).toMatchObject({
+      entry: { entryDate: '2026-06-01', status: 'confirmed' },
+      lines: [{ amount: 1000 }, { amount: 1000 }],
+    })
+    expect(log.after).toMatchObject({
+      entry: { entryDate: '2026-06-02' },
+      lines: [{ amount: 2000 }, { amount: 2000 }],
+    })
   })
 })
 
@@ -258,7 +308,9 @@ describe('過去の仕訳の呼び出し（recallEntries）', () => {
     addConfirmed(db, fyId, '2026-04-01', '電気代 4月', 100)
     addConfirmed(db, fyId, '2026-05-01', '保守料', 5000)
     addConfirmed(db, fyId, '2026-06-01', '保守料', 6000)
-    expect(recallEntries(db, '保守', 8).map((e) => [e.entryDate, e.debitTotal])).toEqual([['2026-06-01', 6000]])
+    expect(recallEntries(db, '保守', 8).map((e) => [e.entryDate, e.debitTotal])).toEqual([
+      ['2026-06-01', 6000],
+    ])
     expect(recallEntries(db, '電気', 8)).toHaveLength(1)
   })
 })
@@ -270,7 +322,9 @@ describe('確定取消（unconfirmEntry）', () => {
     expect(trialBalance(db, fyId).rows.find((r) => r.accountName === '売上高')!.balance).toBe(50000)
 
     unconfirmEntry(db, id, '誤計上のため')
-    expect(db.select().from(journalEntries).where(eq(journalEntries.id, id)).all()[0].status).toBe('draft')
+    expect(db.select().from(journalEntries).where(eq(journalEntries.id, id)).all()[0].status).toBe(
+      'draft',
+    )
     expect(trialBalance(db, fyId).rows).toHaveLength(0)
     expect(listEntries(db, fyId, { status: 'draft' })).toHaveLength(1)
 
@@ -326,14 +380,36 @@ describe('取込仕訳の確定取消・削除（学習連動・raw 復帰）', 
     const router = new DbRouter()
     const db = router.bookDb(USER)
     seedDataPlane(db)
-    db.insert(fiscalYears).values({ startDate: '2026-01-01', endDate: '2026-12-31', status: 'open', createdAt: '2026-01-01T00:00:00Z' }).run()
+    db.insert(fiscalYears)
+      .values({
+        startDate: '2026-01-01',
+        endDate: '2026-12-31',
+        status: 'open',
+        createdAt: '2026-01-01T00:00:00Z',
+      })
+      .run()
     const fy = db.select().from(fiscalYears).all()[0]
     db.insert(subAccounts)
-      .values({ accountId: accId(db, '普通預金'), name: 'UFJ普通', linkedAccountRef: 'ufj-1234', isActive: true, sortOrder: 0, createdAt: 'x', updatedAt: 'x' })
+      .values({
+        accountId: accId(db, '普通預金'),
+        name: 'UFJ普通',
+        linkedAccountRef: 'ufj-1234',
+        isActive: true,
+        sortOrder: 0,
+        createdAt: 'x',
+        updatedAt: 'x',
+      })
       .run()
 
-    const csv = ['"日付","摘要","摘要内容","支払い金額","預かり金額","差引残高"', '"2026/6/1","ﾄｲｳｴｱ入金","","","330,000","430,000"'].join('\r\n')
-    const batch = importRows(router, USER, { sourceType: 'bank_ufj', accountRef: 'ufj-1234', rows: parseBankUfj(csv).rows })
+    const csv = [
+      '"日付","摘要","摘要内容","支払い金額","預かり金額","差引残高"',
+      '"2026/6/1","ﾄｲｳｴｱ入金","","","330,000","430,000"',
+    ].join('\r\n')
+    const batch = importRows(router, USER, {
+      sourceType: 'bank_ufj',
+      accountRef: 'ufj-1234',
+      rows: parseBankUfj(csv).rows,
+    })
     journalizeBatch(db, batch.batchId)
 
     const draft = listDrafts(db, [fy.id])[0]
@@ -351,7 +427,9 @@ describe('取込仕訳の確定取消・削除（学習連動・raw 復帰）', 
         { side: 'credit', accountId: accId(db, '売掛金'), amount: 330000 },
       ],
     })
-    expect(db.select().from(mappingHistory).all()).toMatchObject([{ accountId: accId(db, '売掛金'), hitCount: 1 }])
+    expect(db.select().from(mappingHistory).all()).toMatchObject([
+      { accountId: accId(db, '売掛金'), hitCount: 1 },
+    ])
 
     // 確定取消 → 学習取消（hit_count 1→0 で行削除）
     unconfirmEntry(db, draft.id)
@@ -363,7 +441,13 @@ describe('取込仕訳の確定取消・削除（学習連動・raw 復帰）', 
     const raw = db.select().from(rawTransactions).all()[0]
     expect(raw.status).toBe('pending')
     expect(raw.journalEntryId).toBeNull()
-    expect(db.select().from(auditLogs).all().some((l) => l.action === 'delete')).toBe(true)
+    expect(
+      db
+        .select()
+        .from(auditLogs)
+        .all()
+        .some((l) => l.action === 'delete'),
+    ).toBe(true)
   })
 })
 

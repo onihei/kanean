@@ -44,7 +44,10 @@ describe('parseHash / formatHash', () => {
 
   it('壊れた sub セグメントは元帳までで捨てる', () => {
     expect(parseHash('#trial/ledger/123/sub/abc')).toEqual({ tab: 'trial', ledgerAccountId: 123 })
-    expect(parseHash('#trial/ledger/123/unknown/45')).toEqual({ tab: 'trial', ledgerAccountId: 123 })
+    expect(parseHash('#trial/ledger/123/unknown/45')).toEqual({
+      tab: 'trial',
+      ledgerAccountId: 123,
+    })
   })
 
   it('設定セクションが往復できる（中身の検証は SettingsTab の責務）', () => {
@@ -83,7 +86,10 @@ describe('parseHash / formatHash', () => {
       '#invoices/quote': { tab: 'invoices', documentType: 'quote' },
       '#invoices/42': { tab: 'invoices', documentId: 42 },
       '#invoices/new/invoice': { tab: 'invoices', newDocument: { docType: 'invoice' } },
-      '#invoices/new/receipt/from/42': { tab: 'invoices', newDocument: { docType: 'receipt', fromId: 42 } },
+      '#invoices/new/receipt/from/42': {
+        tab: 'invoices',
+        newDocument: { docType: 'receipt', fromId: 42 },
+      },
     } as const
     for (const [hash, route] of Object.entries(routes)) {
       expect(formatHash(route)).toBe(hash)
@@ -93,8 +99,12 @@ describe('parseHash / formatHash', () => {
     expect(formatHash({ tab: 'invoices', documentType: 'invoice' })).toBe('#invoices')
     expect(parseHash('#invoices/invoice')).toEqual({ tab: 'invoices' })
     // 壊れた値は一覧へ
-    for (const hash of ['#invoices/toString', '#invoices/new', '#invoices/new/bill']) expect(parseHash(hash)).toEqual({ tab: 'invoices' })
-    expect(parseHash('#invoices/new/quote/from/x')).toEqual({ tab: 'invoices', newDocument: { docType: 'quote' } })
+    for (const hash of ['#invoices/toString', '#invoices/new', '#invoices/new/bill'])
+      expect(parseHash(hash)).toEqual({ tab: 'invoices' })
+    expect(parseHash('#invoices/new/quote/from/x')).toEqual({
+      tab: 'invoices',
+      newDocument: { docType: 'quote' },
+    })
   })
 })
 

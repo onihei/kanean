@@ -38,7 +38,8 @@ export function QualifiedBooksDialog({ onClose }: { onClose: () => void }) {
     >
       <div className="stack conditions">
         <p>
-          Kanean は、条件を満たすソフトとしての認証（JIIMA 認証）を受けていません。操作説明書も付いていません。国税庁の
+          Kanean は、条件を満たすソフトとしての認証（JIIMA
+          認証）を受けていません。操作説明書も付いていません。国税庁の
           <a href={CHECK_SHEET} target="_blank" rel="noreferrer">
             チェックシート
           </a>

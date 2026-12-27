@@ -60,7 +60,13 @@ export function AccountTargets({ accounts, targets, onChoose }: Props) {
               const accountId = target && target.kind !== 'new' ? target.accountId : null
               if (next === 'new') onChoose(a.name, { kind: 'new', statementItemId: null })
               else if (accountId === null) onChoose(a.name, null)
-              else onChoose(a.name, next === 'sub' ? { kind: 'sub', accountId } : { kind: 'use', accountId, subAccountId: null })
+              else
+                onChoose(
+                  a.name,
+                  next === 'sub'
+                    ? { kind: 'sub', accountId }
+                    : { kind: 'use', accountId, subAccountId: null },
+                )
             }
             return (
               <tr key={a.name}>
@@ -78,7 +84,11 @@ export function AccountTargets({ accounts, targets, onChoose }: Props) {
                   <Money v={a.credit} zero="" />
                 </td>
                 <td>
-                  <select value={way} aria-label={`「${a.name}」の入れ方`} onChange={(e) => setWay(e.target.value as Way)}>
+                  <select
+                    value={way}
+                    aria-label={`「${a.name}」の入れ方`}
+                    onChange={(e) => setWay(e.target.value as Way)}
+                  >
                     {WAYS.map((w) => (
                       <option key={w.value} value={w.value}>
                         {w.label}
@@ -88,17 +98,37 @@ export function AccountTargets({ accounts, targets, onChoose }: Props) {
                 </td>
                 <td>
                   {way === 'new' ? (
-                    <StatementItemSelect items={items} orBlank aria-label={`「${a.name}」を決算書のどこに載せるか`} value={target?.kind === 'new' ? target.statementItemId : null} onChange={(statementItemId) => onChoose(a.name, { kind: 'new', statementItemId })} />
+                    <StatementItemSelect
+                      items={items}
+                      orBlank
+                      aria-label={`「${a.name}」を決算書のどこに載せるか`}
+                      value={target?.kind === 'new' ? target.statementItemId : null}
+                      onChange={(statementItemId) =>
+                        onChoose(a.name, { kind: 'new', statementItemId })
+                      }
+                    />
                   ) : (
                     <Combo
                       aria-label={`「${a.name}」の入れ先`}
                       placeholder={way === 'sub' ? 'どの科目の補助科目にするか' : '科目を選ぶ'}
                       options={way === 'sub' ? parents : options}
-                      value={target && target.kind !== 'new' ? accountKey({ accountId: target.accountId, subAccountId: target.kind === 'use' ? target.subAccountId : null }) : null}
+                      value={
+                        target && target.kind !== 'new'
+                          ? accountKey({
+                              accountId: target.accountId,
+                              subAccountId: target.kind === 'use' ? target.subAccountId : null,
+                            })
+                          : null
+                      }
                       onChange={(key) => {
                         if (key === null) return onChoose(a.name, null)
                         const ref = parseAccountKey(key)
-                        onChoose(a.name, way === 'sub' ? { kind: 'sub', accountId: ref.accountId } : { kind: 'use', ...ref })
+                        onChoose(
+                          a.name,
+                          way === 'sub'
+                            ? { kind: 'sub', accountId: ref.accountId }
+                            : { kind: 'use', ...ref },
+                        )
                       }}
                     />
                   )}

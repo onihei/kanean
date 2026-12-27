@@ -67,17 +67,29 @@ describe('フォルダを選ぶダイアログ', () => {
     expect(folderDialog('keep', home)).not.toHaveProperty('defaultPath')
     const cloud = path.join(home, 'Library/Mobile Documents/com~apple~CloudDocs')
     fs.mkdirSync(cloud, { recursive: true })
-    expect(folderDialog('find', home)).toMatchObject({ defaultPath: cloud, properties: ['openDirectory'] })
+    expect(folderDialog('find', home)).toMatchObject({
+      defaultPath: cloud,
+      properties: ['openDirectory'],
+    })
     fs.rmSync(home, { recursive: true })
   })
 })
 
 describe('控えの操作（/api/desktop）', () => {
   it('選んだフォルダを返す。やめたときは null', async () => {
-    const chooseFolder = vi.fn().mockResolvedValueOnce('/Volumes/BACKUP').mockResolvedValueOnce(null)
+    const chooseFolder = vi
+      .fn()
+      .mockResolvedValueOnce('/Volumes/BACKUP')
+      .mockResolvedValueOnce(null)
     const showBackupFolder = vi.fn()
     const routes = desktopRoutes(desktopEnv({ chooseFolder, showBackupFolder }))
-    const choose = async () => (await routes.request('/desktop/choose-folder', { method: 'POST', body: JSON.stringify({ purpose: 'keep' }) })).json()
+    const choose = async () =>
+      (
+        await routes.request('/desktop/choose-folder', {
+          method: 'POST',
+          body: JSON.stringify({ purpose: 'keep' }),
+        })
+      ).json()
     expect(await choose()).toEqual({ path: '/Volumes/BACKUP' })
     expect(await choose()).toEqual({ path: null })
     expect(chooseFolder).toHaveBeenCalledWith('keep')

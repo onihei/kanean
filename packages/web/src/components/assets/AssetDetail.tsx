@@ -229,8 +229,14 @@ function Facts({ asset }: { asset: FixedAssetView }) {
   const deferred = asset.kind === 'deferred'
   const prepaid = asset.kind === 'prepaid'
   const rows: [label: string, value: React.ReactNode][] = [
-    [deferred ? '金額' : prepaid ? '払った額' : '取得価額', <Money key="cost" v={asset.acquisitionCost} unit />],
-    [deferred ? '開業した日' : prepaid ? '払った日' : '取得日', asset.acquiredDate ? slashDate(asset.acquiredDate) : '—'],
+    [
+      deferred ? '金額' : prepaid ? '払った額' : '取得価額',
+      <Money key="cost" v={asset.acquisitionCost} unit />,
+    ],
+    [
+      deferred ? '開業した日' : prepaid ? '払った日' : '取得日',
+      asset.acquiredDate ? slashDate(asset.acquiredDate) : '—',
+    ],
     ['使い始めた日', asset.businessStartDate && slashDate(asset.businessStartDate)],
     ['勘定科目', asset.accountName ?? '未設定'],
     ['償却のしかた', methodText(asset)],
@@ -249,12 +255,14 @@ function Facts({ asset }: { asset: FixedAssetView }) {
   return (
     <Panel title="資産の内容">
       <dl className="kv">
-        {rows.filter(([, value]) => value).map(([label, value]) => (
-          <Fragment key={label}>
-            <dt>{label}</dt>
-            <dd>{value}</dd>
-          </Fragment>
-        ))}
+        {rows
+          .filter(([, value]) => value)
+          .map(([label, value]) => (
+            <Fragment key={label}>
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </Fragment>
+          ))}
       </dl>
       {used && <p className="small sub asset-note">{used}</p>}
       {asset.privateUse && (
@@ -273,7 +281,9 @@ function Entries({ asset, entries }: { asset: FixedAssetView; entries: AssetSche
   const labelOf = ({ source, description }: AssetSchedule['entries'][number]) =>
     ['depreciation', 'retirement', 'sale'].includes(source)
       ? description?.replace(asset.name, '').trim() || sourceLabel(source)
-      : asset.kind === 'prepaid' ? '払った仕訳' : '買った仕訳'
+      : asset.kind === 'prepaid'
+        ? '払った仕訳'
+        : '買った仕訳'
   return (
     <Panel title="仕訳" flush>
       {entries.length === 0 ? (
