@@ -64,30 +64,63 @@ export type RawStatus = (typeof RAW_STATUSES)[number]
  */
 export type RawYearScope = 'open' | 'all'
 
+/**
+ * 一覧で絞り込む状態。journalized を、仕訳がまだ確認待ち（draft）か確定済み（confirmed）かで分けて指定できる。
+ */
+export const RAW_STATES = ['draft', 'confirmed', 'ignored', 'pending'] as const
+export type RawState = (typeof RAW_STATES)[number]
+
 export interface RawTransactionView {
   id: number
   txnDate: string
   amount: number
   direction: 'in' | 'out'
   description: string | null
+  /** その取引のあとの口座の残高。残高の載っていない明細（カード等）は null。 */
+  balance: number | null
   /** pending / journalized / ignored。 */
   status: string
   sourceType: string
   accountRef: string | null
+  /** 取り込んだ口座の補助科目の名前。連携を外した口座は null。 */
+  accountLabel: string | null
   journalEntryId: number | null
   /** 紐づく仕訳の状態（draft / confirmed）。未仕訳・除外は null。 */
   entryStatus: string | null
+  /** 仕訳の相手科目（複数なら「諸口」）。仕訳が無ければ null。 */
+  counterAccount: string | null
+  counterSubAccount: string | null
+  /** 口座間の振替として、もう1件の明細と1つの仕訳にまとめてある。 */
+  transfer: boolean
 }
 
-/** GET /api/raw-transactions の応答。一覧は上限で丸めることがあるが、件数は必ず告知する（黙って切らない）。 */
+/** GET /api/raw-transactions の絞り込み。 */
+export interface RawListFilter {
+  status?: RawStatus | RawState
+  years?: RawYearScope
+  accountRef?: string
+  /** 摘要の部分一致。数字だけなら金額の一致も見る。 */
+  q?: string
+  /** 取引日の下限/上限（両端を含む）。 */
+  from?: string
+  to?: string
+  limit?: number
+  offset?: number
+}
+
+/** GET /api/raw-transactions の応答。一覧はページに分かれるが、件数と金額は絞り込み全体の値を返す。 */
 export interface RawTransactionListResponse {
   rawTransactions: RawTransactionView[]
-  /** status フィルタ適用後・年スコープ内の総件数（上限で rawTransactions が丸められても総数はこれが正）。 */
   total: number
-  /** total > 上限（先頭のみ返却＝絞り込みを促す）。 */
+  /** 入金・出金それぞれの合計。 */
+  totalIn: number
+  totalOut: number
+  /** 状態のほかの条件に合う明細の、状態ごとの件数。 */
+  counts: Record<RawState, number>
+  /** このページより後にまだ明細がある。 */
   truncated: boolean
   /**
-   * 年スコープの外にある件数（同じ status フィルタ）。`years:'all'` および開いている会計年度が
+   * 年スコープの外にある件数（年のほかは同じ条件）。`years:'all'` および開いている会計年度が
    * 無いときは 0。既定で当年度に閉じたことで見えなくなった行を、黙って隠さないための告知。
    */
   outOfYearTotal: number
@@ -136,12 +169,52 @@ export interface ReconcileGap {
   delta: number
 }
 
+/** 明細の残高と帳簿の残高が離れたところ。 */
+export interface BalanceDifference {
+  /** 離れた日。null は最初の明細より前から（期首残高か、それより前の仕訳）。 */
+  date: string | null
+  /** 明細の残高 − 帳簿の残高。正なら、帳簿に入金が足りないか出金が多い。 */
+  amount: number
+  /**
+   * 原因らしいもの。見当がつくときだけ。entry・raw は、差とちょうど同じ額のもの。
+   * entry=この口座の明細に無い仕訳（id は仕訳） / raw=仕訳になっていない明細（id は取込明細） / opening=開始残高
+   */
+  cause: { kind: 'entry' | 'raw'; id: number; description: string | null } | OpeningCause | null
+}
+
+/** 最初の明細より前から残高が違う。 */
+export interface OpeningCause {
+  kind: 'opening'
+  /** 最初の明細の日付。 */
+  firstDate: string
+  /** 帳簿の開始残高と、明細からさかのぼって求めた開始残高（最初の明細より前に、帳簿に無い取引が無いとしたとき）。 */
+  books: number
+  statement: number
+  /**
+   * 直し方。unsplit=同じ科目の、補助科目に分けていない開始残高を、この口座へ移す（口座をあとから足した） /
+   * set=明細に合わせ、元入金も同じだけ動かす。最初の明細より前の取引が抜けていそうなときや、前の年度から引き継いだ残高では null。
+   */
+  fix: 'unsplit' | 'set' | null
+}
+
 export interface AccountReconcile {
   accountRef: string
+  /** 記帳先の科目と補助科目。連携を外した口座の明細は null。 */
+  accountId: number | null
+  subAccountId: number | null
+  /** 「普通預金/事業用」。 */
+  label: string
   /** 残高を持つ突合対象の行数。 */
   rowCount: number
-  /** 最新（取引日→id 昇順で末尾）行の CSV残高。 */
-  lastBalance: number | null
+  /** 年度の中で最後の明細の日付と、その日の終わりの残高。 */
+  lastDate: string
+  lastBalance: number
+  /** 同じ日の帳簿の残高（確定した仕訳だけ）。 */
+  bookBalance: number | null
+  /** 確認待ちの仕訳をすべて確定したときに、帳簿の残高が動く額。 */
+  draftAmount: number
+  /** 確認待ちを確定しても残る差と、それが生まれた日。日付のずれで後から打ち消し合う差は含めない。 */
+  differences: BalanceDifference[]
   gaps: ReconcileGap[]
   /** gaps が無ければ true（残高チェーンが連続＝取りこぼしなし）。 */
   balanced: boolean

@@ -9,6 +9,8 @@
  * 判定は ISO 日付（YYYY-MM-DD）の辞書順比較。会計年度は暦年で重ならないため、これで一意に決まる。
  */
 
+import { isDate } from '@kanean/shared'
+
 /** 会計期間の範囲（fiscal_years の必要部分だけ）。 */
 export interface FiscalPeriod {
   startDate: string
@@ -28,12 +30,13 @@ export function isInFiscalPeriod(fy: FiscalPeriod, date: string): boolean {
   return date >= fy.startDate && date <= fy.endDate
 }
 
-/**
- * 含まれなければ投げる。`label` は「何の日付か」（既定 `entryDate`）で、メッセージの主語になる。
- * 日付と範囲の両方を出す（利用者が「どちらがずれているか」を判断できるように）。
- */
-export function assertInFiscalPeriod(fy: FiscalPeriod, date: string, label = 'entryDate'): void {
-  if (!isInFiscalPeriod(fy, date)) {
-    throw new OutOfFiscalPeriodError(`${label} ${date} は会計年度 [${fy.startDate}, ${fy.endDate}] の範囲外です`)
-  }
+/** 「取引日（2027/4/10）」。`label` は何の日付か。日付が無い・実在しないときは投げる。 */
+export function namedDate(date: string, label = '取引日'): string {
+  if (!isDate(date)) throw new OutOfFiscalPeriodError(date ? `${label}（${date}）は、日付として読めません` : `${label}を入れてください`)
+  return `${label}（${date.replace(/-0?/g, '/')}）`
+}
+
+/** 会計期間に含まれなければ投げる。 */
+export function assertInFiscalPeriod(fy: FiscalPeriod, date: string, label?: string): void {
+  if (!isInFiscalPeriod(fy, date)) throw new OutOfFiscalPeriodError(`${namedDate(date, label)}は、${fy.startDate.slice(0, 4)}年度の日付ではありません`)
 }

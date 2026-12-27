@@ -27,7 +27,7 @@ import { getPolicy, resetPolicy, setPolicy } from '../acquisition/policy.js'
 import { getWatermark } from '../acquisition/watermark.js'
 import { toHandled, validationError } from './errors.js'
 import { dataDir } from '../config.js'
-import { getOpenFiscalYear } from '../db/lookups.js'
+import { openFiscalYears } from '../db/lookups.js'
 import type { DataDb } from '../db/router.js'
 
 /**
@@ -120,11 +120,8 @@ export function acquisitionRoutes(router: DbRouter): Hono<{ Variables: BookVaria
   app.get('/acquisition/unclassified', (c) =>
     guard<UnclassifiedResult>(c, () => {
       const db = router.bookDb(c.get('bookId'))
-      const fy = openFiscalYear(db)
-      // 年度が無くても policy は返す（MCP は「policy に従って分類する」前提で読む）。
-      if (!fy) return { items: [], hints: [], policy: getPolicy().text, total: 0 }
       const limit = Number(c.req.query('limit') ?? '') || undefined
-      return listUnclassified(db, fy.id, { source: c.req.query('source'), limit })
+      return listUnclassified(db, openYearIds(db), { source: c.req.query('source'), limit })
     }),
   )
 
@@ -134,9 +131,7 @@ export function acquisitionRoutes(router: DbRouter): Hono<{ Variables: BookVaria
     if (!parsed.success) return c.json(validationError(parsed.error), 400)
     return guard<ClassifyResult>(c, () => {
       const db = router.bookDb(c.get('bookId'))
-      const fy = openFiscalYear(db)
-      if (!fy) return { applied: 0, unmatched: parsed.data.answers.length, unknownAccounts: [], remaining: 0 }
-      return applyClassification(db, fy.id, parsed.data.answers, { source: parsed.data.source })
+      return applyClassification(db, openYearIds(db), parsed.data.answers, { source: parsed.data.source })
     })
   })
 
@@ -172,9 +167,9 @@ export function acquisitionRoutes(router: DbRouter): Hono<{ Variables: BookVaria
   return app
 }
 
-/** 開いている会計年度（無ければ未確定も存在しえない）。 */
-function openFiscalYear(db: DataDb) {
-  return getOpenFiscalYear(db)
+/** 開いている会計年度。取込は年度をまたいで届くので、未確定の仕訳は開いている年度をまとめて扱う。 */
+function openYearIds(db: DataDb): number[] {
+  return openFiscalYears(db).map((y) => y.id)
 }
 
 /** 巡回手順を持っているサイトか（連携サービスとして登録されていても巡回できるとは限らない）。 */

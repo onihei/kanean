@@ -1,14 +1,19 @@
-import type { TaxReturnInputsView, IncomeTaxReturn } from '@kanean/shared'
-export type { TaxReturnInputsView, IncomeTaxReturn }
-import { and, eq } from 'drizzle-orm'
-import { yen } from '@kanean/shared'
-import { computeIncomeTaxReturn, DEDUCTION_FIELDS } from '@kanean/core'
+import type { BookedInputKey, DeductionWorksheet, IncomeTaxReturn, TaxReturnInputsPatch, TaxReturnInputsView } from '@kanean/shared'
+export type { IncomeTaxReturn, TaxReturnInputsPatch, TaxReturnInputsView }
+import { eq } from 'drizzle-orm'
+import { z } from 'zod'
+import { yen, isYen } from '@kanean/shared'
+import { computeIncomeTaxReturn, dependentIncomeLimit, resolveDeductions, surtaxLabel } from '@kanean/core'
+import { setClosingCheck } from '../closing/checks.js'
 import type { DataDb } from '../db/router.js'
-import { journalEntries, journalLines, subAccounts, taxReturnInputs } from '../db/data/schema.js'
-import { findAccountIdByName as accountIdByName } from '../db/lookups.js'
+import { taxReturnInputs } from '../db/data/schema.js'
+import { taxYearOfFiscalYear } from '../db/lookups.js'
+import { getBusinessSettings } from '../masters/businessSettings.js'
 import { profitAndLoss } from '../reports/reports.js'
-import { buildBlueReturnSummary } from './blueReturn.js'
-import { withholdingDetail } from './withholding.js'
+import { changesFamily, familyOverlap } from './familyOverlap.js'
+import { personalPayments } from './personalPayments.js'
+import { unmarkedWithholding, withheldTax } from './withheldTax.js'
+import { mergeCarriedLosses, parseSalaries, yearIncome } from './yearIncome.js'
 
 /**
  * 確定申告書 第一表・第二表（所得税）の組成（form-mapping §2）。
@@ -17,126 +22,199 @@ import { withholdingDetail } from './withholding.js'
  * View への整形のみを担い、第一表の数列計算（千円/百円未満切捨て・速算表・納付/還付分岐）は
  * core の computeIncomeTaxReturn（純関数・ゴールデンテスト対象）に委譲する。
  *
- * 所得控除は帳簿から導出できないユーザー入力（tax_return_inputs）。源泉徴収税額は帳簿から自動集計。
+ * 所得控除は、控除額の直接入力か計算欄（worksheet）のどちらかを tax_return_inputs に持つ。
+ * 社会保険料・小規模企業共済・予定納税は、入力が無ければ帳簿の支払いの合計を使う。
+ * 基礎控除は年分と所得から自動で決まる。源泉徴収税額は、帳簿の報酬の分（withheldTax）と給与の分を足す。
+ * 所得は事業と給与の合計で、前の年からの赤字を引く（yearIncome）。
  *
  * ⚠️ legalRisk:high（担当=human）— 所得控除の妥当性・累進税率・所得税額・申告納税額は
- *    税理士サインオフ対象。複数所得の合算・損益通算・各種税額控除は対象外（事業所得単独前提）。
+ *    税理士サインオフ対象。年金・株式・不動産などの所得と、住宅借入金等特別控除のほかの税額控除は
+ *    計算しない（あることだけを otherIncome で持ち、申告する画面で足すように知らせる）。
  *    「提出可能」を単独で宣言しない。
  */
 
-const WITHHOLDING_ACCOUNT = '事業主貸'
-const WITHHOLDING_SUB = '源泉所得税'
+/** 直接入力できる金額の項目（tax_return_inputs の列と1対1）。 */
+const AMOUNT_FIELDS = [
+  'socialInsurance',
+  'smallBusinessMutualAid',
+  'lifeInsurance',
+  'earthquakeInsurance',
+  'widowSingleParent',
+  'studentDisability',
+  'spouse',
+  'dependents',
+  'specificRelatives',
+  'casualtyLoss',
+  'medical',
+  'donation',
+  'other',
+  'housingLoanCredit',
+  'estimatedPrepaid',
+] as const satisfies readonly (keyof TaxReturnInputsView)[]
 
-const DEFAULT_INPUTS: TaxReturnInputsView = {
-  basicDeduction: 480_000,
-  socialInsurance: 0,
-  lifeInsurance: 0,
-  medical: 0,
-  spouseDependents: 0,
-  otherDeductions: 0,
-  estimatedPrepaid: 0,
+/** 入力が無ければ、帳簿の支払いの合計を使う項目。 */
+const BOOKED_FIELDS: readonly string[] = ['socialInsurance', 'smallBusinessMutualAid', 'estimatedPrepaid'] satisfies BookedInputKey[]
+const isBooked = (key: string): key is BookedInputKey => BOOKED_FIELDS.includes(key)
+
+type InputsRow = typeof taxReturnInputs.$inferSelect
+
+function inputsRow(db: DataDb, fiscalYearId: number): InputsRow | undefined {
+  return db.select().from(taxReturnInputs).where(eq(taxReturnInputs.fiscalYearId, fiscalYearId)).all()[0]
 }
 
-/** 事業主貸/源泉所得税 の confirmed 残高（借方−貸方＝源泉徴収された所得税の累計）。 */
-function withholdingTotal(db: DataDb, fiscalYearId: number): number {
-  const accId = accountIdByName(db, WITHHOLDING_ACCOUNT)
-  if (accId == null) return 0
-  const sub = db
-    .select({ id: subAccounts.id })
-    .from(subAccounts)
-    .where(and(eq(subAccounts.accountId, accId), eq(subAccounts.name, WITHHOLDING_SUB)))
-    .all()[0]
-  if (!sub) return 0
-
-  const lines = db
-    .select({ side: journalLines.side, amount: journalLines.amount })
-    .from(journalLines)
-    .innerJoin(journalEntries, eq(journalLines.entryId, journalEntries.id))
-    .where(
-      and(
-        eq(journalEntries.fiscalYearId, fiscalYearId),
-        eq(journalEntries.status, 'confirmed'),
-        eq(journalLines.accountId, accId),
-        eq(journalLines.subAccountId, sub.id),
-      ),
-    )
-    .all()
-  let debit = 0
-  let credit = 0
-  for (const l of lines) {
-    if (l.side === 'debit') debit += l.amount
-    else credit += l.amount
-  }
-  return Math.max(0, debit - credit)
+function amountsOf(row: InputsRow | undefined): TaxReturnInputsView {
+  return Object.fromEntries(AMOUNT_FIELDS.map((k) => [k, row?.[k] ?? (isBooked(k) ? null : 0)])) as unknown as TaxReturnInputsView
 }
 
-function loadInputs(db: DataDb, fiscalYearId: number): TaxReturnInputsView {
-  const r = db.select().from(taxReturnInputs).where(eq(taxReturnInputs.fiscalYearId, fiscalYearId)).all()[0]
-  if (!r) return { ...DEFAULT_INPUTS }
-  return {
-    basicDeduction: r.basicDeduction,
-    socialInsurance: r.socialInsurance,
-    lifeInsurance: r.lifeInsurance,
-    medical: r.medical,
-    spouseDependents: r.spouseDependents,
-    otherDeductions: r.otherDeductions,
-    estimatedPrepaid: r.estimatedPrepaid,
-  }
+/** 計算に使う額。入力の無い項目には、帳簿の支払いの合計を入れる。社会保険料には、給与から引かれた分も足す。 */
+export function usedAmounts({ inputs, payments, salary }: Pick<IncomeTaxReturn, 'inputs' | 'payments' | 'salary'>): Record<keyof TaxReturnInputsView, number> {
+  const paid = (box: string) => payments.reduce((sum, p) => (p.box === box ? sum + p.amount : sum), 0)
+  const amounts = Object.fromEntries(AMOUNT_FIELDS.map((k) => [k, inputs[k] ?? paid(k)])) as Record<keyof TaxReturnInputsView, number>
+  return { ...amounts, socialInsurance: amounts.socialInsurance + salary.socialInsurance }
+}
+
+function worksheetOf(row: InputsRow | undefined): DeductionWorksheet {
+  // 保存時に検証しているので、読み出しで弾かれるのは DB を外から書き換えたときだけ。
+  return row?.worksheetJson ? (worksheetSchema.parse(JSON.parse(row.worksheetJson)) as DeductionWorksheet) : {}
 }
 
 export function buildIncomeTaxReturn(db: DataDb, fiscalYearId: number): IncomeTaxReturn {
-  const businessIncome = buildBlueReturnSummary(db, fiscalYearId).income // ㊺
+  const year = taxYearOfFiscalYear(db, fiscalYearId)
+  const { business: businessIncome, salary, total: totalIncome, losses, afterLosses: incomeAfterLosses } = yearIncome(db, fiscalYearId)
   const businessRevenue = profitAndLoss(db, fiscalYearId).sales.total // 収入金額（売上）
-  const totalIncome = businessIncome // 事業所得単独前提
 
-  const inputs = loadInputs(db, fiscalYearId)
-  const withholding = withholdingTotal(db, fiscalYearId)
+  const row = inputsRow(db, fiscalYearId)
+  const inputs = amountsOf(row)
+  const payments = personalPayments(db, fiscalYearId)
+  const amounts = usedAmounts({ inputs, payments, salary })
+  const worksheet = worksheetOf(row)
+  const withheld = withheldTax(db, fiscalYearId)
+  const withholding = withheld.total + salary.withholding
 
-  // 第一表の数列計算（端数規約・納付/還付分岐）は core の純関数に委譲。
+  // 控除額の決定と第一表の数列計算（端数規約・納付/還付分岐）は core の純関数に委譲。
+  const deductions = resolveDeductions({ year, totalIncome, incomeAfterLosses, manual: amounts, worksheet }).map((d) =>
+    d.key !== 'basic' && inputs[d.key] === null ? { ...d, source: 'book' as const } : d,
+  )
+  const totalDeductions = yen(deductions.reduce((s, d) => s + d.amount, 0))
   const calc = computeIncomeTaxReturn({
-    totalIncome: yen(totalIncome),
-    deductions: inputs,
+    totalIncome: incomeAfterLosses,
+    totalDeductions,
+    taxCredit: yen(amounts.housingLoanCredit),
     withholding: yen(withholding),
-    estimatedPrepaid: yen(inputs.estimatedPrepaid),
+    estimatedPrepaid: yen(amounts.estimatedPrepaid),
   })
 
+  const { openedOn } = getBusinessSettings(db)
+
   return {
+    year,
+    openedOn: openedOn?.startsWith(`${year}-`) ? openedOn : null,
     businessRevenue,
     businessIncome,
-    totalIncome: yen(totalIncome),
+    salary,
+    otherIncome: row?.otherIncome ?? false,
+    totalIncome,
+    losses,
+    incomeAfterLosses,
+    dependentIncomeLimit: dependentIncomeLimit(year),
     inputs,
-    totalDeductions: calc.totalDeductions,
-    taxableIncome: calc.taxableIncome,
-    baseTax: calc.baseTax,
-    surtax: calc.surtax,
-    taxWithSurtax: calc.taxWithSurtax,
+    payments,
+    worksheet,
+    deductions,
+    familyOverlap: familyOverlap(db, fiscalYearId, deductions),
+    totalDeductions,
+    ...calc,
+    surtaxLabel: surtaxLabel(year),
     withholding: yen(withholding),
-    estimatedPrepaid: yen(inputs.estimatedPrepaid),
-    payableRaw: calc.payableRaw,
-    payable: calc.payable,
-    refund: calc.refund,
-    incomeDetail: withholdingDetail(db, fiscalYearId),
+    unpaidWithholding: calc.declaredTax < 0 ? withheld.unpaid : yen(0),
+    priorWithholding: withheld.prior,
+    laterWithholding: withheld.later,
+    expectedWithholding: withheld.expected,
+    unmarkedWithholding: unmarkedWithholding(db, fiscalYearId),
+    estimatedPrepaid: yen(amounts.estimatedPrepaid),
+    incomeDetail: withheld.rows,
   }
 }
 
-export type UpsertTaxReturnInputs = Partial<TaxReturnInputsView>
+/** 計算欄の金額・人数。上限は控除計算が安全整数に収まる範囲（1兆円未満）。 */
+const amount = z.number().int().min(0).max(999_999_999_999)
+const count = z.number().int().min(0).max(99)
 
-/** 確定申告書の所得控除・予定納税の入力を upsert（年度別・単一行）。負値は弾く。 */
-export function upsertTaxReturnInputs(db: DataDb, fiscalYearId: number, input: UpsertTaxReturnInputs): void {
+const worksheetShape = {
+  lifeInsurance: z.strictObject({
+    newGeneral: amount,
+    oldGeneral: amount,
+    newPension: amount,
+    oldPension: amount,
+    medicalCare: amount,
+    hasChildUnder23: z.boolean(),
+  }),
+  earthquakeInsurance: z.strictObject({ earthquake: amount, oldLongTerm: amount }),
+  widowSingleParent: z.strictObject({ status: z.enum(['single_parent', 'widow']) }),
+  studentDisability: z.strictObject({ student: z.boolean(), general: count, special: count, cohabitingSpecial: count }),
+  spouse: z.strictObject({ income: amount, elderly: z.boolean() }),
+  dependents: z.strictObject({ general: count, specific: count, elderlyCohabiting: count, elderlyOther: count }),
+  specificRelatives: z.strictObject({ incomes: z.array(amount).max(20) }),
+  medical: z.strictObject({ paid: amount, reimbursed: amount, selfMedication: z.boolean() }),
+  donation: z.strictObject({ furusato: amount, other: amount }),
+  casualtyLoss: z.strictObject({ loss: amount, reimbursed: amount, disasterRelated: amount }),
+}
+const worksheetSchema = z.strictObject(worksheetShape).partial()
+const familyWorkersSchema = z.strictObject({ spouse: z.boolean(), others: count })
+/** 様式の枠に収まる長さ。 */
+const SPECIAL_NOTES_LIMIT = 500
+/** 更新用: null は「この欄の計算欄をやめる」。 */
+const worksheetPatchSchema = z
+  .strictObject(
+    Object.fromEntries(Object.entries(worksheetShape).map(([k, v]) => [k, v.nullable()])) as {
+      [K in keyof typeof worksheetShape]: z.ZodNullable<(typeof worksheetShape)[K]>
+    },
+  )
+  .partial()
+
+/** 確定申告書の入力を upsert（年度別・単一行）。渡した項目だけ更新する。 */
+export function upsertTaxReturnInputs(db: DataDb, fiscalYearId: number, input: TaxReturnInputsPatch): void {
   const now = new Date().toISOString()
-  const fields = [...DEDUCTION_FIELDS, 'estimatedPrepaid'] as const
-  const values: Partial<Record<(typeof fields)[number], number>> = {}
-  for (const k of fields) {
+  const values: Partial<TaxReturnInputsView> = {}
+  for (const k of AMOUNT_FIELDS) {
     const v = input[k]
+    if (v === null && isBooked(k)) values[k] = null
     if (v == null) continue
-    if (!Number.isSafeInteger(v) || v < 0) throw new Error(`${k} は0以上の整数（円）で指定してください`)
+    if (!isYen(v) || v < 0) throw new Error(`${k} は0以上の整数（円）で指定してください`)
     values[k] = v
   }
 
-  const existing = db.select({ id: taxReturnInputs.id }).from(taxReturnInputs).where(eq(taxReturnInputs.fiscalYearId, fiscalYearId)).all()[0]
+  const existing = inputsRow(db, fiscalYearId)
+  let worksheetJson = existing?.worksheetJson ?? null
+  if (input.worksheet != null) {
+    const patch = worksheetPatchSchema.safeParse(input.worksheet)
+    if (!patch.success) {
+      const issue = patch.error.issues[0]
+      throw new Error(`計算欄の値が不正です（${issue.path.join('.')}: ${issue.message}）`)
+    }
+    const merged = Object.fromEntries(
+      Object.entries({ ...worksheetOf(existing), ...patch.data }).filter(([, v]) => v != null),
+    )
+    worksheetJson = Object.keys(merged).length > 0 ? JSON.stringify(merged) : null
+  }
+
+  if (input.familyWorkers !== undefined && !familyWorkersSchema.safeParse(input.familyWorkers).success) throw new Error('事業専従者の人数を確かめてください')
+  const specialNotes = input.specialNotes?.trim() || null
+  if (specialNotes && specialNotes.length > SPECIAL_NOTES_LIMIT) throw new Error(`特殊事情は${SPECIAL_NOTES_LIMIT}文字までです`)
+
+  const year = taxYearOfFiscalYear(db, fiscalYearId)
+  const income: Partial<InputsRow> = {
+    ...(input.salaries !== undefined && { salaries: parseSalaries(year, input.salaries) }),
+    ...(input.otherIncome !== undefined && { otherIncome: input.otherIncome === true }),
+    ...(input.carriedLosses !== undefined && { carriedLosses: mergeCarriedLosses(year, existing?.carriedLosses ?? null, input.carriedLosses) }),
+    ...(input.familyWorkers !== undefined && { familyWorkers: input.familyWorkers }),
+    ...(input.specialNotes !== undefined && { specialNotes }),
+  }
+
+  if (changesFamily(input)) setClosingCheck(db, fiscalYearId, 'family', false)
   if (existing) {
-    db.update(taxReturnInputs).set({ ...values, updatedAt: now }).where(eq(taxReturnInputs.id, existing.id)).run()
+    db.update(taxReturnInputs).set({ ...values, ...income, worksheetJson, updatedAt: now }).where(eq(taxReturnInputs.id, existing.id)).run()
   } else {
-    db.insert(taxReturnInputs).values({ fiscalYearId, ...values, createdAt: now, updatedAt: now }).run()
+    db.insert(taxReturnInputs).values({ fiscalYearId, ...values, ...income, worksheetJson, createdAt: now, updatedAt: now }).run()
   }
 }

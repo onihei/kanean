@@ -1,3 +1,4 @@
+import type { CsvLayout } from '@kanean/shared'
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -5,14 +6,15 @@ import path from 'node:path'
 import { eq } from 'drizzle-orm'
 import { DbRouter, type DataDb } from '../../db/router.js'
 import { seedDataPlane } from '../../db/data/seed.js'
-import { fiscalYears, accounts, subAccounts } from '../../db/data/schema.js'
+import { fiscalYears, accounts, importFormats, subAccounts } from '../../db/data/schema.js'
+import { parseFile } from '../../import/dispatch.js'
 import { importRows } from '../../import/importer.js'
-import { parseBankUfj } from '../../import/parsers/bankUfj.js'
+import { parseBankUfj } from '../../import/parsers/banks.js'
 import { journalizeBatch } from '../../journal/journalize.js'
 import { listDrafts } from '../../journal/confirm.js'
-import { registerService, listServices } from '../services.js'
-import { createImportFormat } from '../importFormats.js'
-import { createImportAccount } from '../subAccounts.js'
+import { registerCsvService, registerService, listServices } from '../services.js'
+import { layoutOfFormat, listImportFormats, updateImportFormat } from '../importFormats.js'
+import { createSubAccount, listSubAccounts, setSubAccountActive } from '../subAccounts.js'
 
 let tmp: string
 const USER = 'u_services'
@@ -78,9 +80,46 @@ describe('連携サービス登録（registerService）', () => {
     expect(a.subAccountId).not.toBe(b.subAccountId)
   })
 
+  it('2つ目の口座の呼び名を省くと、番号を付ける。同じ呼び名は付けさせない', () => {
+    const { db } = setup()
+    registerService(db, { serviceKey: 'bank_ufj' })
+    expect(registerService(db, { serviceKey: 'bank_ufj' })).toMatchObject({ name: '三菱UFJ銀行 2', accountRef: 'bank_ufj-2' })
+    expect(() => registerService(db, { serviceKey: 'bank_ufj', name: '三菱ＵＦＪ銀行' })).toThrow('普通預金にもうあります')
+  })
+
   it('未対応のサービスキーは拒否する', () => {
     const { db } = setup()
     expect(() => registerService(db, { serviceKey: 'unknown_bank' })).toThrow(/未対応の連携サービス/)
+  })
+})
+
+describe('前の会計ソフトから移した口座の続きにする', () => {
+  const layout: CsvLayout = { header: ['日付', '内容', '出金', '入金', '残高'], roles: ['date', 'text', 'out', 'in', 'balance'], outValues: [] }
+  const subs = (db: DataDb, account: string) => listSubAccounts(db, { accountId: accId(db, account) }).map((s) => s.name)
+
+  it('同じ名前の補助科目があれば、2つ目を作らない', () => {
+    const { db } = setup()
+    const moved = createSubAccount(db, { accountId: accId(db, '普通預金'), name: '三菱ＵＦＪ銀行' })
+    expect(registerService(db, { serviceKey: 'bank_ufj' })).toMatchObject({ subAccountId: moved, name: '三菱ＵＦＪ銀行', accountRef: 'bank_ufj-1' })
+    const card = createSubAccount(db, { accountId: accId(db, '未払金'), name: '楽天カード' })
+    expect(registerCsvService(db, { name: '', kind: 'card', layout, institution: '楽天カード' })).toMatchObject({ subAccountId: card, accountRef: 'format:1-1', label: '楽天カード' })
+    expect(subs(db, '普通預金')).toEqual(['三菱ＵＦＪ銀行'])
+    expect(subs(db, '未払金')).toEqual(['楽天カード'])
+  })
+
+  it('名前が違っても、選んだ補助科目の続きにできる。当座預金の口座も選べる', () => {
+    const { db } = setup()
+    const moved = createSubAccount(db, { accountId: accId(db, '当座預金'), name: '五反田支店' })
+    expect(registerService(db, { serviceKey: 'bank_ufj', subAccountId: moved })).toMatchObject({ subAccountId: moved, name: '五反田支店', accountName: '当座預金', kind: 'bank' })
+    expect(() => registerService(db, { serviceKey: 'bank_shinsei', subAccountId: moved })).toThrow('「五反田支店」は、もう明細を取り込む口座です')
+    expect(() => registerService(db, { serviceKey: 'card_mufg_visa', subAccountId: createSubAccount(db, { accountId: accId(db, '普通預金'), name: '別の口座' }) })).toThrow('未払金にありません')
+  })
+
+  it('新しく作ると決めたら、同じ名前の補助科目とは別の呼び名にする', () => {
+    const { db } = setup()
+    createSubAccount(db, { accountId: accId(db, '普通預金'), name: '三菱UFJ銀行' })
+    expect(registerService(db, { serviceKey: 'bank_ufj', subAccountId: null })).toMatchObject({ name: '三菱UFJ銀行 2' })
+    expect(() => registerService(db, { serviceKey: 'bank_ufj', subAccountId: null, name: '三菱UFJ銀行' })).toThrow('別の呼び名を付けてください')
   })
 })
 
@@ -107,19 +146,58 @@ describe('連携サービス一覧（listServices）と draft 件数', () => {
     expect(cardView.draftCount).toBe(0)
   })
 
-  it('既存のユーザー定義フォーマット(format:{id})口座は取込可(csv=true)・フォーマット名で表示する', () => {
+  it('使わなくした口座は、includeInactive のときだけ返す', () => {
     const { db } = setup()
-    const fid = createImportFormat(db, {
-      name: '住信SBI 普通',
-      config: { encoding: 'utf8', headerRows: 1, dateCol: 0, descCols: [1], amount: { mode: 'signed', amountCol: 2 } },
-    })
-    createImportAccount(db, { sourceType: `format:${fid}`, accountRef: 'sbi-1', accountId: accId(db, '普通預金'), name: '住信SBI' })
+    const ufj = registerService(db, { serviceKey: 'bank_ufj' })
+    setSubAccountActive(db, ufj.subAccountId, false)
+    expect(listServices(db)).toEqual([])
+    expect(listServices(db, true)).toMatchObject([{ accountRef: ufj.accountRef, isActive: false }])
+  })
+})
 
-    const svc = listServices(db).find((s) => s.serviceKey === `format:${fid}`)!
-    expect(svc).toBeTruthy()
-    expect(svc.csv).toBe(true) // 取込フォーム抑止＝既存データの取込を黙って塞がない
-    expect(svc.label).toBe('住信SBI 普通') // フォーマット名で表示
-    expect(svc.kind).toBeNull()
+describe('一覧に無い銀行・カードの登録（registerCsvService）', () => {
+  const layout: CsvLayout = { header: ['日付', '内容', '出金', '入金', '残高'], roles: ['date', 'text', 'out', 'in', 'balance'], outValues: [] }
+
+  it('読み方と口座を一緒に登録し、その読み方で取り込める', () => {
+    const { db } = setup()
+    const service = registerCsvService(db, { name: ' 青葉信用金庫 ', kind: 'bank', layout })
+    expect(service).toMatchObject({ serviceKey: 'format:1', accountRef: 'format:1-1', name: '青葉信用金庫', label: '青葉信用金庫', kind: 'bank', accountName: '普通預金', csv: true })
+    const csv = ['日付,内容,出金,入金,残高', '2026/05/01,振込,,1000,1000'].join('\n')
+    expect(parseFile(layoutOfFormat(db, 1), Buffer.from(csv)).rows).toMatchObject([{ amount: 1000, direction: 'in', balance: 1000 }])
+  })
+
+  it('カードは未払金の下に作る。2つ目の口座は、同じ読み方のまま足せる', () => {
+    const { db } = setup()
+    registerCsvService(db, { name: '青葉カード', kind: 'card', layout })
+    const second = registerService(db, { serviceKey: 'format:1', name: '青葉カード（家族）' })
+    expect(second).toMatchObject({ accountRef: 'format:1-2', name: '青葉カード（家族）', label: '青葉カード', kind: 'card', accountName: '未払金' })
+    expect(listImportFormats(db)).toEqual([{ id: 1, name: '青葉カード' }])
+  })
+
+  it('名前の一覧から選んだ銀行・カードは、口座の呼び名を省ける。読み方には、選んだ名前を残す', () => {
+    const { db } = setup()
+    expect(registerCsvService(db, { name: '', kind: 'card', layout, institution: '楽天カード' })).toMatchObject({ name: '楽天カード', label: '楽天カード' })
+    expect(registerCsvService(db, { name: '仕事用', kind: 'card', layout, institution: '三井住友カード' })).toMatchObject({ name: '仕事用', label: '三井住友カード' })
+  })
+
+  it('読み方が足りない・名前が空のときは、口座も作らない', () => {
+    const { db } = setup()
+    expect(() => registerCsvService(db, { name: '青葉', kind: 'bank', layout: { ...layout, roles: ['date', 'text'] } })).toThrow('金額の列を選んでください')
+    expect(() => registerCsvService(db, { name: '  ', kind: 'bank', layout })).toThrow('名前')
+    expect(listServices(db)).toEqual([])
+    expect(listImportFormats(db)).toEqual([])
+  })
+
+  it('読み方は後から直せる。壊れた読み方では取り込ませない', () => {
+    const { db } = setup()
+    registerCsvService(db, { name: '青葉信用金庫', kind: 'bank', layout })
+    updateImportFormat(db, 1, { layout: { ...layout, roles: ['date', 'text', 'in', 'out', 'balance'] } })
+    expect(layoutOfFormat(db, 1).roles).toEqual(['date', 'text', 'in', 'out', 'balance'])
+    expect(listImportFormats(db)).toEqual([{ id: 1, name: '青葉信用金庫' }])
+    expect(() => updateImportFormat(db, 1, { layout: { ...layout, roles: [] } })).toThrow('選んでください')
+    expect(() => updateImportFormat(db, 9, { name: 'x' })).toThrow('見つかりません')
+    db.update(importFormats).set({ layout: '{not json' }).run()
+    expect(() => layoutOfFormat(db, 1)).toThrow('正しくありません')
   })
 })
 
@@ -138,10 +216,10 @@ describe('listDrafts の subAccountId フィルタ（サービス毎の確認）
     journalizeBatch(db, mk(ufj.accountRef, '100,000').batchId)
     journalizeBatch(db, mk(ufj2.accountRef, '200,000').batchId)
 
-    expect(listDrafts(db, fy.id)).toHaveLength(2)
-    const onlyA = listDrafts(db, fy.id, { subAccountId: ufj.subAccountId })
+    expect(listDrafts(db, [fy.id])).toHaveLength(2)
+    const onlyA = listDrafts(db, [fy.id], { subAccountId: ufj.subAccountId })
     expect(onlyA).toHaveLength(1)
     expect(onlyA[0].lines.find((l) => l.lineNo === 1)!.subAccountId).toBe(ufj.subAccountId)
-    expect(listDrafts(db, fy.id, { subAccountId: ufj2.subAccountId })).toHaveLength(1)
+    expect(listDrafts(db, [fy.id], { subAccountId: ufj2.subAccountId })).toHaveLength(1)
   })
 })

@@ -79,7 +79,7 @@ description: SBI新生銀行（新生パワーダイレクト www.sbishinseibank
 | 固定資産税（`…コテイシサンゼイ…`・出金） | `租税公課`（事業分） | `expense`／自宅は `unresolved` | 事業利用は租税公課、自宅は家事按分。割合不明は `unresolved`＋`reason` |
 | 本当に判別不能 | （不要） | `unresolved` | 借)未確定勘定 / 貸)普通預金（要確認） |
 
-- 各行に: `proposedAccount`（settlement/expense/revenue で使う科目名）/ `treatment` / `reason`（1行）/ `confidence` / `policyRef`（現行 `ec-classify@v3`）。
+- 各行に: `proposedAccount`（settlement/expense/revenue で使う科目名）/ `treatment` / `reason`（1行）/ `confidence` / `policyRef`（現行 `ec-classify@v4`）。
 - **§5.1（利息/源泉）は決定的**＝`unresolved` に逃がさず正解を確信提案。`unresolved` は「**本当に情報不足で決まらない**」時だけ。
 - **⚠️ 国税/地方税の判定は厳密に**: 裸の `国税`／`地方税` で、かつ**同日に `税引前利息` 入金がある**ものだけ利息源泉（`事業主貸`）。同日利息が無い `国税`（予定納税・確定申告納付等）は源泉でない＝`unresolved`＋`reason`（用途確認）。「国税」を包含する別摘要（`外国税額控除`・`国税還付` 等）も源泉に誤らない。
 - 高額・私用疑い・判別不能は安全側（`unresolved` または `事業主貸`）＋ `reason`。**勝手に経費にしない**。

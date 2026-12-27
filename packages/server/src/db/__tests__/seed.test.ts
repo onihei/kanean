@@ -57,14 +57,14 @@ describe('seedAccountChart（標準勘定科目）', () => {
     expect(nb('貸倒引当金戻入')).toBe('credit')
   })
 
-  it('既定税区分は現行標準10%に寄せる: 売上高=SALE_10_C5 / 水道光熱費=PUR_10', () => {
+  it('既定税区分は現行標準10%に寄せる: 売上高=SALE_10 / 水道光熱費=PUR_10', () => {
     const db = seeded()
     const code = (accName: string) => {
       const a = db.select().from(accounts).where(eq(accounts.name, accName)).all()[0]
       if (!a?.defaultTaxCategoryId) return null
       return db.select().from(taxCategories).where(eq(taxCategories.id, a.defaultTaxCategoryId)).all()[0]?.code
     }
-    expect(code('売上高')).toBe('SALE_10_C5')
+    expect(code('売上高')).toBe('SALE_10')
     expect(code('水道光熱費')).toBe('PUR_10')
   })
 

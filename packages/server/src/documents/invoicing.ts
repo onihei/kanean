@@ -1,41 +1,31 @@
-import { and, eq } from 'drizzle-orm'
-import { type Yen, yen } from '@kanean/shared'
-import { exclusiveTax, rewardWithholding } from '@kanean/core'
+import { and, asc, desc, eq, isNotNull } from 'drizzle-orm'
+import { explainShort, shortMessage, taxRateLabel, yen, type DocumentDetail, type DocumentPayment, type DocumentTaxRate, type EntryLineView, type PaymentDefaults, type PaymentResult, type Yen } from '@kanean/shared'
 import type { DataDb } from '../db/router.js'
-import { documents, subAccounts, taxCategories } from '../db/data/schema.js'
-import { requireAccountIdByName as accountIdByName } from '../db/lookups.js'
+import { documents, journalLines, subAccounts, taxCategories } from '../db/data/schema.js'
+import { localToday, requireAccountIdByName as accountIdByName } from '../db/lookups.js'
+import { deleteEntry, getEntry, reopenInvoices, unconfirmEntry, updateEntry } from '../journal/entries.js'
 import { createManualEntry, type ManualEntryLineInput } from '../journal/manualEntry.js'
+import { requireWithheldAccount } from '../journal/withheldAccount.js'
 import { getOrCreateCounterpartySubAccount } from '../masters/subAccounts.js'
-import { getDocument } from './documents.js'
+import { getDocument, paymentOrigin } from './documents.js'
+import { bookedPayments } from './receivables.js'
 
 /**
- * 請求書の売掛金複合仕訳起票・入金消込（F-INV・accounting-spec §5）。税込経理。
+ * 請求書の売上計上と入金の仕訳（F-INV・accounting-spec §5）。税込経理。
  *
- * 起票（源泉なし）: 借)売掛金[総額] / 貸)売上高[総額]（税率別に売上行を分割・税区分付与）
- * 起票（源泉あり）: 借)売掛金[総額−源泉] 借)事業主貸(源泉所得税)[源泉] / 貸)売上高[総額]
- * 入金消込:        借)現金預金[回収額] / 貸)売掛金[回収額]
+ * 計上（源泉なし）: 借)売掛金[総額] / 貸)売上高[総額]（税率別に売上行を分割・税区分付与）
+ * 計上（源泉あり）: 借)売掛金[総額−源泉] 借)事業主貸(源泉所得税)[源泉] / 貸)売上高[総額]
+ * 入金:            借)現金預金[入金額] 借)事業主貸(源泉所得税)[請求書で引いていない源泉] 借)支払手数料[差し引かれた手数料] / 貸)売掛金[請求額]
  *
- * 仕訳は createManualEntry（source='invoice'・confirmed。postRewardSale と同方針）で起票し、
- * documents.journalEntryId/status を更新する。源泉基礎は源泉対象行の本体合計（消費税は別記＝本体に源泉）。
+ * 仕訳は source='invoice'・confirmed。源泉の基礎は源泉対象行の本体合計（消費税は別記＝本体に源泉）。
  * ⚠️ legalRisk:high — 売上計上時期・源泉率/基礎・消費税区分は税理士サインオフ対象（自動確定はしない方針だが
  *    確定計上自体は手入力売上と同様 confirmed。提出可否は別途専門家確認）。
  */
 
 const AR = '売掛金'
 const SALE = '売上高'
-const OWNER_DRAW = '事業主貸'
-const WITHHOLDING_SUB = '源泉所得税'
 const DEPOSIT = '普通預金'
-
-function withholdingSubId(db: DataDb, ownerDrawId: number): number {
-  const s = db
-    .select({ id: subAccounts.id })
-    .from(subAccounts)
-    .where(and(eq(subAccounts.accountId, ownerDrawId), eq(subAccounts.name, WITHHOLDING_SUB)))
-    .all()[0]
-  if (!s) throw new Error(`補助科目 "${WITHHOLDING_SUB}" が見つかりません`)
-  return s.id
-}
+const FEE = '支払手数料'
 
 /**
  * 取引先別の売掛金補助科目を解決（取引先ありは get-or-create、無指定は親科目へ直課＝null）。
@@ -46,16 +36,16 @@ function receivableSubAccountId(db: DataDb, arId: number, counterpartyId: number
   return counterpartyId == null ? null : getOrCreateCounterpartySubAccount(db, arId, counterpartyId)
 }
 
-/** 税率（8/10）→ 課税売上の税区分（SALE_{rate}_C5・direction='sale'・adjustment='none'）を解決。 */
-function saleCategoryId(db: DataDb, rate: number): number {
-  const row = db
-    .select({ id: taxCategories.id })
-    .from(taxCategories)
-    .where(and(eq(taxCategories.direction, 'sale'), eq(taxCategories.adjustment, 'none'), eq(taxCategories.rate, rate)))
-    .all()[0]
-  if (!row) throw new Error(`税率 ${rate}% の課税売上区分が見つかりません`)
+/** 税率に当たる売上の税区分。事業区分は請求書では決めない（年度の既定の区分で計算する）。 */
+function saleCategoryId(db: DataDb, rate: DocumentTaxRate): number {
+  const code = rate === null ? 'OUT' : `SALE_${rate}`
+  const row = db.select({ id: taxCategories.id }).from(taxCategories).where(eq(taxCategories.code, code)).get()
+  if (!row) throw new Error(`税区分 ${code} が見つかりません`)
   return row.id
 }
+
+/** 仕訳の摘要。何の売上かが先に読めるようにし、番号を添える。 */
+const describe = (doc: DocumentDetail, what: string): string => `${what}${doc.docNo ? `（請求書 ${doc.docNo}）` : ''}`
 
 export interface IssueInvoiceResult {
   entryId: number
@@ -67,100 +57,138 @@ export interface IssueInvoiceResult {
   receivable: Yen
 }
 
-/** 請求書を起票し、売掛金の複合仕訳を作成する（confirmed・source='invoice'）。 */
-export function issueInvoice(db: DataDb, fiscalYearId: number, documentId: number): IssueInvoiceResult {
+/** 請求書の売上を計上し、発行済みにする（confirmed・source='invoice'）。 */
+export function issueInvoice(db: DataDb, documentId: number): IssueInvoiceResult {
   const doc = getDocument(db, documentId)
-  if (doc.docType !== 'invoice') throw new Error('請求書(invoice)のみ起票できます')
-  if (doc.journalEntryId != null) throw new Error('既に起票済みの請求書です')
-  if (doc.status === 'void') throw new Error('無効化された書類は起票できません')
-  if (doc.lines.length === 0) throw new Error('明細がありません')
-  // 売上計上日＝仕訳日付（請求日と区別。spec §5）。未設定なら請求日にフォールバック。
+  if (doc.docType !== 'invoice') throw new Error('請求書だけが売上を計上できます')
+  if (doc.journalEntryId != null) throw new Error('この請求書は発行済みです')
+  if (doc.status === 'void') throw new Error('削除した請求書は発行できません')
+  // 売上計上日＝取引日（請求日と区別。accounting-spec §5）。未設定なら請求日にする。
   const entryDate = doc.revenueRecognitionDate ?? doc.issueDate
-  if (!entryDate) throw new Error('売上計上日（または請求日）が必要です')
-
-  // 税率別に本体を集計。源泉対象行の本体も合算。
-  const netByRate = new Map<number, number>()
-  let whBase = 0
-  for (const l of doc.lines) {
-    const rate = l.taxRate ?? 0
-    if (rate !== 8 && rate !== 10) throw new Error(`明細の税率は 8 または 10 で指定してください（got ${l.taxRate ?? 'なし'}）`)
-    const amt = l.amount ?? 0
-    netByRate.set(rate, (netByRate.get(rate) ?? 0) + amt)
-    if (l.withholding) whBase += amt
-  }
+  if (!entryDate) throw new Error('取引日（または請求日）が必要です')
+  const { rates, total, withholdingTotal, receivable } = doc.totals
+  if (total <= 0) throw new Error('請求する金額がありません')
+  const minus = rates.find((r) => r.net < 0)
+  if (minus) throw new Error(`値引きが、${taxRateLabel(minus.rate)}の金額を超えています`)
 
   const arId = accountIdByName(db, AR)
   const saleId = accountIdByName(db, SALE)
-  const cp = doc.counterpartyId ?? null
-  const arSubId = receivableSubAccountId(db, arId, cp)
-
+  const cp = doc.counterpartyId
+  const lines: ManualEntryLineInput[] = [{ side: 'debit', accountId: arId, subAccountId: receivableSubAccountId(db, arId, cp), amount: receivable, counterpartyId: cp }]
+  if (withholdingTotal > 0) lines.push({ side: 'debit', ...requireWithheldAccount(db), amount: withholdingTotal, counterpartyId: cp })
   // 貸)売上高（税率別・税込総額・税区分と内税額を明示）。
-  const saleLines: ManualEntryLineInput[] = []
-  let grossTotal = 0
-  for (const rate of [...netByRate.keys()].sort((a, b) => a - b)) {
-    const net = netByRate.get(rate)!
-    if (net <= 0) continue
-    const tax = exclusiveTax(yen(net), rate)
-    const gross = net + tax
-    grossTotal += gross
-    saleLines.push({ side: 'credit', accountId: saleId, amount: gross, counterpartyId: cp, taxCategoryId: saleCategoryId(db, rate), taxAmount: tax })
-  }
-  if (grossTotal <= 0) throw new Error('起票対象の金額がありません')
-
-  const withholding = whBase > 0 ? rewardWithholding(yen(whBase)) : 0
-  const receivable = grossTotal - withholding
-
-  const debitLines: ManualEntryLineInput[] = [{ side: 'debit', accountId: arId, subAccountId: arSubId, amount: receivable, counterpartyId: cp }]
-  if (withholding > 0) {
-    const ownerDrawId = accountIdByName(db, OWNER_DRAW)
-    debitLines.push({ side: 'debit', accountId: ownerDrawId, subAccountId: withholdingSubId(db, ownerDrawId), amount: withholding, counterpartyId: cp })
+  for (const { rate, net, tax } of [...rates].reverse()) {
+    if (net > 0) lines.push({ side: 'credit', accountId: saleId, amount: net + tax, counterpartyId: cp, taxCategoryId: saleCategoryId(db, rate), taxAmount: rate ? tax : null })
   }
 
-  const lines = [...debitLines, ...saleLines].filter((l) => l.amount > 0)
-  const desc = `請求 ${(doc.docNo ?? doc.subject ?? '').toString()}`.trim()
-  const entryId = createManualEntry(db, { fiscalYearId, entryDate, description: desc, source: 'invoice', status: 'confirmed', lines })
+  const what = doc.subject ?? doc.lines.find((l) => l.description)?.description ?? '売上'
+  const entryId = createManualEntry(db, { entryDate, description: describe(doc, what), source: 'invoice', status: 'confirmed', lines })
   db.update(documents).set({ journalEntryId: entryId, status: 'issued', updatedAt: new Date().toISOString() }).where(eq(documents.id, documentId)).run()
-
-  return { entryId, grossTotal: yen(grossTotal), withholding: yen(withholding), receivable: yen(receivable) }
+  return { entryId, grossTotal: total, withholding: withholdingTotal, receivable }
 }
 
-export interface CollectPaymentInput {
+/** 入金を記録するときの初期値。口座は前回の入金と同じもの、はじめてなら取込を登録した口座にする。 */
+export function paymentDefaults(db: DataDb, documentId: number, today = localToday()): PaymentDefaults {
+  const doc = getDocument(db, documentId)
+  const depositId = accountIdByName(db, DEPOSIT)
+  const last = db
+    .select({ accountId: journalLines.accountId, subAccountId: journalLines.subAccountId })
+    .from(documents)
+    .innerJoin(journalLines, and(eq(journalLines.entryId, documents.paymentEntryId), eq(journalLines.lineNo, 1)))
+    .where(isNotNull(documents.paymentEntryId))
+    .orderBy(desc(documents.paymentEntryId))
+    .get()
+  const linked = db
+    .select({ accountId: subAccounts.accountId, subAccountId: subAccounts.id })
+    .from(subAccounts)
+    .where(and(eq(subAccounts.accountId, depositId), isNotNull(subAccounts.importSourceType), eq(subAccounts.isActive, true)))
+    .orderBy(asc(subAccounts.sortOrder), asc(subAccounts.id))
+    .get()
+  return {
+    paymentDate: doc.dueDate && doc.dueDate < today ? null : today,
+    amount: doc.totals.receivable,
+    ...(last ?? linked ?? { accountId: depositId, subAccountId: null }),
+    booked: bookedPayments(db, doc).map(({ entryId, date, description }) => ({ entryId, date, description }))[0] ?? null,
+  }
+}
+
+/** 入金を待っている請求書。 */
+function requireWaiting(db: DataDb, documentId: number): DocumentDetail {
+  const doc = getDocument(db, documentId)
+  if (doc.docType !== 'invoice' || doc.journalEntryId == null || doc.status !== 'issued') throw new Error('発行済みで入金待ちの請求書だけに、入金を記録できます')
+  return doc
+}
+
+const collected = (db: DataDb, documentId: number, paymentEntryId: number): void => {
+  db.update(documents).set({ status: 'collected', paymentEntryId, updatedAt: new Date().toISOString() }).where(eq(documents.id, documentId)).run()
+}
+
+export interface CollectPaymentInput extends Partial<Omit<DocumentPayment, 'paymentDate'>> {
   documentId: number
   paymentDate: string
-  /** 入金先（既定 普通預金）。 */
-  depositAccountId?: number | null
 }
 
-export interface CollectPaymentResult {
-  entryId: number
-  amount: Yen
-}
-
-/** 請求書の入金消込（借)現金預金 / 貸)売掛金）。全額消込のみ（部分入金は本スライス外）。 */
-export function collectPayment(db: DataDb, fiscalYearId: number, input: CollectPaymentInput): CollectPaymentResult {
-  const doc = getDocument(db, input.documentId)
-  if (doc.journalEntryId == null || doc.status !== 'issued') throw new Error('起票済み(issued)の請求書のみ入金消込できます')
-  // 売掛金計上額＝総額−源泉（起票時の借方売掛金と一致）。total/withholdingTotal は nullable ゆえ 0 既定。
-  const receivable = (doc.total ?? 0) - (doc.withholdingTotal ?? 0)
-  if (receivable <= 0) throw new Error('消込対象の売掛金がありません')
+/** 請求書の入金を記録する。入金額・口座の指定が無ければ、請求額がそのまま普通預金に入ったものとする。 */
+export function collectPayment(db: DataDb, input: CollectPaymentInput): PaymentResult & { entryId: number } {
+  const doc = requireWaiting(db, input.documentId)
+  const { receivable, withholdingTotal } = doc.totals
+  const amount = yen(input.amount ?? receivable)
+  if (amount <= 0) throw new Error('入金額を入れてください')
+  if (amount > receivable) throw new Error(`入金額が請求額（${receivable.toLocaleString('ja-JP')}円）より多くなっています`)
+  const short = explainShort(receivable, amount, withholdingTotal > 0)
+  if (!short) throw new Error(shortMessage(receivable, amount))
+  const { withholding, fee } = short
 
   const arId = accountIdByName(db, AR)
-  const depId = input.depositAccountId ?? accountIdByName(db, DEPOSIT)
-  const cp = doc.counterpartyId ?? null
-  // 起票時と同じ取引先別売掛金補助科目で消し込む（無ければ作成。通常は起票時に作成済み）。
-  const arSubId = receivableSubAccountId(db, arId, cp)
-  const desc = `入金消込 ${(doc.docNo ?? doc.subject ?? '').toString()}`.trim()
-  const entryId = createManualEntry(db, {
-    fiscalYearId,
-    entryDate: input.paymentDate,
-    description: desc,
-    source: 'invoice',
-    status: 'confirmed',
-    lines: [
-      { side: 'debit', accountId: depId, amount: receivable, counterpartyId: cp },
-      { side: 'credit', accountId: arId, subAccountId: arSubId, amount: receivable, counterpartyId: cp },
-    ],
+  const cp = doc.counterpartyId
+  const lines: ManualEntryLineInput[] = [
+    { side: 'debit', accountId: input.accountId ?? accountIdByName(db, DEPOSIT), subAccountId: input.subAccountId ?? null, amount, counterpartyId: cp },
+    // 計上したときと同じ、取引先別の補助科目を減らす。
+    { side: 'credit', accountId: arId, subAccountId: receivableSubAccountId(db, arId, cp), amount: receivable, counterpartyId: cp },
+  ]
+  if (withholding > 0) lines.push({ side: 'debit', ...requireWithheldAccount(db), amount: withholding, counterpartyId: cp })
+  if (fee > 0) lines.push({ side: 'debit', accountId: accountIdByName(db, FEE), amount: fee })
+  const description = describe(doc, `${doc.counterpartyName ?? doc.subject ?? ''} 入金`.trim())
+  const entryId = createManualEntry(db, { entryDate: input.paymentDate, description, source: 'invoice', status: 'confirmed', lines })
+  collected(db, input.documentId, entryId)
+  return { entryId, amount, withholding, fee, logId: null }
+}
+
+/** もう仕訳に入っている入金を、請求書と結び付ける。取引先を付けずに入れていれば、売掛金の補助科目をこの取引先にする。 */
+export function linkPayment(db: DataDb, documentId: number, entryId: number): PaymentResult {
+  const doc = requireWaiting(db, documentId)
+  const found = bookedPayments(db, doc).find((p) => p.entryId === entryId)
+  if (!found) throw new Error('この仕訳は、この請求書の入金として結び付けられません')
+  const arId = accountIdByName(db, AR)
+  const { receivable } = doc.totals
+  return db.transaction(() => {
+    const subAccountId = receivableSubAccountId(db, arId, doc.counterpartyId)
+    let logId: number | null = null
+    if (found.subAccountId !== subAccountId) {
+      const { lines, ...entry } = getEntry(db, entryId)
+      const isTheirs = (l: EntryLineView) => l.accountId === arId && l.side === 'credit' && l.amount === receivable && l.subAccountId === null
+      logId = updateEntry(db, entryId, {
+        ...entry,
+        lines: lines.map((l) => (isTheirs(l) ? { ...l, subAccountId, counterpartyId: doc.counterpartyId } : l)),
+        note: `${doc.docNo ? `請求書 ${doc.docNo} の` : '請求書の'}入金にした`,
+      })
+    }
+    collected(db, documentId, entryId)
+    return { amount: receivable, withholding: yen(0), fee: yen(0), logId }
   })
-  db.update(documents).set({ status: 'collected', updatedAt: new Date().toISOString() }).where(eq(documents.id, input.documentId)).run()
-  return { entryId, amount: yen(receivable) }
+}
+
+/**
+ * 入金の記録を取り消し、入金待ちに戻す。
+ * ここで記録した入金は仕訳を消し、取り込んだ入金から充てたものは確認待ちに戻す。
+ * 手で入れた仕訳と結び付けていたとき（と keepEntry）は、結び付きだけを外す。
+ */
+export function cancelPayment(db: DataDb, documentId: number, keepEntry = false): void {
+  const { paymentEntryId } = getDocument(db, documentId)
+  if (paymentEntryId == null) throw new Error('入金の記録がありません')
+  const from = paymentOrigin(db, paymentEntryId)
+  const note = '請求書の入金を取り消した'
+  if (from === 'here') deleteEntry(db, paymentEntryId, note)
+  else if (from === 'imported' && !keepEntry) unconfirmEntry(db, paymentEntryId, note)
+  else reopenInvoices(db, paymentEntryId)
 }

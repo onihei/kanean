@@ -19,9 +19,8 @@ async function main(): Promise<void> {
   let failed = 0
   for (const file of bookDbs) {
     try {
-      const rehashed = migrateBookDb(file)
-      const note = rehashed > 0 ? ` (dedup_hash 再計算 ${rehashed}件)` : ''
-      console.log(`[migrate]   ✓ ${path.basename(file)}${note}`)
+      migrateBookDb(file)
+      console.log(`[migrate]   ✓ ${path.basename(file)}`)
     } catch (err) {
       failed++
       console.error(`[migrate]   ✗ ${path.basename(file)}:`, err)

@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { z } from 'zod'
+import { YEN_MAX } from '@kanean/shared'
 import type { DbRouter } from '../db/router.js'
 import { withBook, type BookVariables } from '../books/middleware.js'
 import { listLinkedServices } from '../import/ecServices.js'
@@ -9,6 +10,7 @@ import { ecImport } from '../import/ecImport.js'
 import { PreconditionError } from '../import/precondition.js'
 import { bankImport } from '../import/bankImport.js'
 import { validationError } from './errors.js'
+import { isoDate, yenAmount } from './fields.js'
 
 /**
  * 連携サービス取込スキル用 API（ec-import-api.md）。認証は行わない（local-access spec
@@ -17,17 +19,12 @@ import { validationError } from './errors.js'
  * /api とはボディ上限・エラー形式が異なるため /skill に分けてマウントする。
  */
 
-// 円整数の安全上限（2^53 安全圏。これを超える額は domain 層に渡さず 400 で弾く）。
-const YEN_MAX = 999_999_999_999
 // 配列・本文サイズの上限（DoS 抑止）。
 const MAX_ORDERS = 5000
 const MAX_LINES = 1000
 const MAX_ITEMS = 2000
 const MAX_TXNS = 10000 // 銀行明細（1口座・open期間分）。年間でも十分な天井。
 const MAX_BODY_BYTES = 5 * 1024 * 1024
-
-const yenAmount = (allowZero: boolean) =>
-  (allowZero ? z.number().int().nonnegative() : z.number().int().positive()).max(YEN_MAX)
 
 const lookupSchema = z.object({
   source: z.string().min(1).max(200),
@@ -40,7 +37,7 @@ const ecLineSchema = z.object({
   lineNo: z.number().int().nonnegative(),
   itemName: z.string().min(1).max(1000),
   quantity: z.number().positive(),
-  lineAmount: yenAmount(true), // ポイント全額充当の 0 円明細は許容（負数は弾く）
+  lineAmount: yenAmount, // ポイント全額充当の 0 円明細は許容（負数は弾く）
   proposedAccount: z.string().max(200).optional(),
   treatment: z.enum(['expense', 'owner_draw', 'unresolved']).optional(),
   reason: z.string().max(2000).optional(),
@@ -51,15 +48,15 @@ const ecLineSchema = z.object({
 
 const ecOrderSchema = z.object({
   orderId: z.string().min(1).max(200),
-  orderDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'YYYY-MM-DD 形式'),
-  orderTotal: yenAmount(true),
+  orderDate: isoDate,
+  orderTotal: yenAmount,
   paymentHint: z.string().max(200).optional(),
   currency: z.string().max(10).optional(),
   // 注文レベル調整（[csv-format §4.3] 方式B。非負円整数・省略=0）。本体が未払金=請求額になるよう調整仕訳を生成。
   // 割引は lineAmount を純額化（適格請求書PDFの商品別小計）して取り込むため、ここには持たない。
-  shipping: yenAmount(true).optional(), // 送料・手数料 → 借)雑費
-  pointsUsed: yenAmount(true).optional(), // ポイント利用 → 貸)事業主借
-  pointsEarned: yenAmount(true).optional(), // ポイント付与 → 借)事業主貸/貸)雑収入（任意）
+  shipping: yenAmount.optional(), // 送料・手数料 → 借)雑費
+  pointsUsed: yenAmount.optional(), // ポイント利用 → 貸)事業主借
+  pointsEarned: yenAmount.optional(), // ポイント付与 → 借)事業主貸/貸)雑収入（任意）
   lines: z.array(ecLineSchema).min(1).max(MAX_LINES),
 })
 
@@ -71,8 +68,8 @@ const journalCandidatesSchema = z.object({
 
 // 銀行（普通預金）取引1行（[bank-import-api.md]）。amount は方向と分離した非負円整数。
 const bankTxnSchema = z.object({
-  txnDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'YYYY-MM-DD 形式'),
-  amount: yenAmount(true),
+  txnDate: isoDate,
+  amount: yenAmount,
   direction: z.enum(['in', 'out']),
   description: z.string().min(1).max(1000),
   balance: z.number().int().min(-YEN_MAX).max(YEN_MAX).nullable().optional(), // 差引残高（残高チェーン。負残高も許容）

@@ -31,12 +31,12 @@
   },
   "//dependencies": "playwright-core はルートの devDependencies にある（スキル経路の実行殻A専用）。Electron 殻は electron 本体で動くので依存を足さない。pdfjs-dist は適格請求書 PDF のテキスト化（tasks 10.2a: poppler を配布物から外すため）。",
   "dependencies": {
-    "pdfjs-dist": "^6.3.289",
-    "zod": "^4.5.4"
+    "pdfjs-dist": "^6.5.438",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^24.13.3",
-    "jsdom": "^30.0.1",
-    "vitest": "^4.1.11"
+    "@types/node": "^24.19.5",
+    "jsdom": "^31.3.0",
+    "vitest": "^5.1.2"
   }
 }

@@ -76,6 +76,26 @@ describe('parseHash / formatHash', () => {
     expect(parseHash('#assets/schedule/abc')).toEqual({ tab: 'assets' })
     expect(parseHash('#assets/3')).toEqual({ tab: 'assets' })
   })
+
+  it('書類の一覧・1件・新しい書類が往復できる', () => {
+    const routes = {
+      '#invoices': { tab: 'invoices' },
+      '#invoices/quote': { tab: 'invoices', documentType: 'quote' },
+      '#invoices/42': { tab: 'invoices', documentId: 42 },
+      '#invoices/new/invoice': { tab: 'invoices', newDocument: { docType: 'invoice' } },
+      '#invoices/new/receipt/from/42': { tab: 'invoices', newDocument: { docType: 'receipt', fromId: 42 } },
+    } as const
+    for (const [hash, route] of Object.entries(routes)) {
+      expect(formatHash(route)).toBe(hash)
+      expect(parseHash(hash)).toEqual(route)
+    }
+    // 請求書は既定なので、種類を書かない形にそろえる
+    expect(formatHash({ tab: 'invoices', documentType: 'invoice' })).toBe('#invoices')
+    expect(parseHash('#invoices/invoice')).toEqual({ tab: 'invoices' })
+    // 壊れた値は一覧へ
+    for (const hash of ['#invoices/toString', '#invoices/new', '#invoices/new/bill']) expect(parseHash(hash)).toEqual({ tab: 'invoices' })
+    expect(parseHash('#invoices/new/quote/from/x')).toEqual({ tab: 'invoices', newDocument: { docType: 'quote' } })
+  })
 })
 
 describe('normalizeLegacyTabParam', () => {

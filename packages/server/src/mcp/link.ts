@@ -1,8 +1,7 @@
 import type { McpLinkStatus } from '@kanean/shared'
 export type { McpLinkStatus }
-import { eq } from 'drizzle-orm'
 import type { MiddlewareHandler } from 'hono'
-import { appSettings } from '../db/control/schema.js'
+import { readSetting, writeSetting } from '../db/appSettings.js'
 import type { DbRouter } from '../db/router.js'
 
 /**
@@ -55,20 +54,6 @@ export function parseClientVersion(header: string | undefined | null): string | 
   if (slash <= 0) return null
   const version = header.slice(slash + 1).trim()
   return version === '' ? null : version
-}
-
-function readSetting(router: DbRouter, key: string): string | null {
-  const row = router.controlDb().select().from(appSettings).where(eq(appSettings.key, key)).all()[0]
-  return row?.value ?? null
-}
-
-function writeSetting(router: DbRouter, key: string, value: string, now: string): void {
-  router
-    .controlDb()
-    .insert(appSettings)
-    .values({ key, value, updatedAt: now })
-    .onConflictDoUpdate({ target: appSettings.key, set: { value, updatedAt: now } })
-    .run()
 }
 
 /**

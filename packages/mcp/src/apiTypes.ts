@@ -11,7 +11,6 @@
  */
 
 export type {
-  AccountBalanceRow,
   AppMode,
   BalanceSheet,
   BookInfo,
@@ -22,12 +21,14 @@ export type {
   FilingInstructionSheet,
   FilingPrecheck,
   FilingRecord,
+  FilingSheetGroup,
   FiscalYearView,
   GeneralLedger,
   JobState,
   JobView,
   LinkedService,
   ProfitAndLoss,
+  RegisteredService,
   ServiceCatalogEntry,
   SubLedger,
   TaxForecast,

@@ -7,6 +7,7 @@ import { DbRouter, type DataDb } from '../../db/router.js'
 import { seedDataPlane } from '../../db/data/seed.js'
 import { accounts, fiscalYears, taxCategories } from '../../db/data/schema.js'
 import { createManualEntry } from '../../journal/manualEntry.js'
+import { createSubAccount } from '../../masters/subAccounts.js'
 import { createDepartment } from '../../masters/departments.js'
 import { listEntries } from '../../journal/entries.js'
 import {
@@ -22,7 +23,7 @@ import {
 import {
   trialBalanceCsv,
   journalCsv,
-  generalLedgerCsv,
+  ledgerCsv,
   taxSalesCsv,
   departmentProfitAndLossCsv,
   taxExcludedProfitAndLossCsv,
@@ -66,33 +67,60 @@ describe('帳票 CSV（F-BOK-4）', () => {
     const { db, fyId } = setup()
     const csv = trialBalanceCsv(trialBalance(db, fyId))
     const lines = csv.split('\r\n')
-    expect(lines[0]).toBe('区分,勘定科目,借方合計,貸方合計,残高')
-    expect(lines.some((l) => l.includes('普通預金') && l.includes('100000'))).toBe(true)
-    expect(lines[lines.length - 1]).toBe('合計,,100000,100000,')
+    expect(lines[0]).toBe('区分,勘定科目,期首残高,借方,貸方,残高')
+    expect(lines).toContain('流動資産,普通預金,,100000,,100000')
+    expect(lines[lines.length - 1]).toBe('合計,,,100000,100000,')
+  })
+
+  it('試算表 CSV: 補助科目の内訳を付けると、列が1つ増え、科目の行のすぐ下に並ぶ', () => {
+    const { db, fyId } = setup()
+    const receivable = accId(db, '売掛金')
+    createManualEntry(db, {
+      fiscalYearId: fyId,
+      entryDate: '2026-04-30',
+      lines: [
+        { side: 'debit', accountId: receivable, subAccountId: createSubAccount(db, { accountId: receivable, name: 'ミナト' }), amount: 3000 },
+        { side: 'credit', accountId: receivable, amount: 3000 },
+      ],
+    })
+    const lines = trialBalanceCsv(trialBalance(db, fyId), true).split('\r\n')
+    expect(lines[0]).toBe('区分,勘定科目,補助科目,期首残高,借方,貸方,残高')
+    const at = lines.indexOf('流動資産,売掛金,,,3000,3000,0')
+    expect(lines.slice(at + 1, at + 3)).toEqual(['流動資産,売掛金,ミナト,,3000,,3000', '流動資産,売掛金,補助科目なし,,,3000,-3000'])
+    expect(lines).toContain('流動資産,普通預金,,,100000,,100000')
+    expect(lines.at(-1)).toBe('合計,,,,103000,103000,')
+  })
+
+  it('元帳 CSV: 年度の一部だけなら、期首・期末とは書かない', () => {
+    const { db, fyId } = setup()
+    const march = { from: '2026-03-01', to: '2026-03-31' }
+    const lines = ledgerCsv(generalLedger(db, fyId, accId(db, '普通預金'), march), true).split('\r\n')
+    expect(lines[1]).toBe(',,繰越,,,,,,,0')
+    expect(lines.at(-1)).toBe(',,残高,,,,,,,100000')
   })
 
   it('仕訳帳 CSV: ヘッダ＋明細、カンマ入り摘要は引用される（RFC4180）', () => {
     const { db, fyId } = setup()
     const csv = journalCsv(listEntries(db, fyId))
     const lines = csv.split('\r\n')
-    expect(lines[0]).toBe('仕訳No,日付,摘要,借/貸,勘定科目,補助科目,取引先,部門,借方,貸方,税額')
+    expect(lines[0]).toBe('仕訳No,日付,摘要,借/貸,勘定科目,補助科目,取引先,部門,税区分,借方,貸方,税額,登録日時,更新日時')
     expect(csv).toContain('"売上, 3月分"') // カンマ含む → ダブルクォート
     expect(lines).toHaveLength(3) // ヘッダ + 借方 + 貸方
   })
 
   it('総勘定元帳 CSV: 期首繰越→明細→期末残高', () => {
     const { db, fyId } = setup()
-    const csv = generalLedgerCsv(generalLedger(db, fyId, accId(db, '普通預金')))
+    const csv = ledgerCsv(generalLedger(db, fyId, accId(db, '普通預金')))
     const lines = csv.split('\r\n')
-    expect(lines[0]).toBe('日付,摘要,相手科目,借方,貸方,残高')
-    expect(lines[1]).toBe(',期首繰越,,,,0')
-    expect(lines[lines.length - 1]).toBe(',期末残高,,,,100000')
+    expect(lines[0]).toBe('日付,仕訳No,摘要,補助科目,相手科目,取引先,税区分,借方,貸方,残高')
+    expect(lines[1]).toBe(',,期首繰越,,,,,,,0')
+    expect(lines[lines.length - 1]).toBe(',,期末残高,,,,,,,100000')
   })
 
   it('税区分別課税売上集計 CSV: 明細・合計・税率別課税標準額の各セクション', () => {
     const { db, fyId } = setup()
     // setup の売上（11,000）には 売上高 の既定税区分が付く。明示で 10% 五種を付与した売上を追加。
-    const sale10 = db.select().from(taxCategories).where(eq(taxCategories.code, 'SALE_10_C5')).all()[0].id
+    const sale10 = db.select().from(taxCategories).where(eq(taxCategories.code, 'SALE_10')).all()[0].id
     createManualEntry(db, {
       fiscalYearId: fyId,
       entryDate: '2026-04-01',
@@ -130,7 +158,7 @@ describe('帳票 CSV（F-BOK-4）', () => {
 
   it('税抜損益計算書 CSV: 税込・内税・税抜の列ヘッダと当期所得行', () => {
     const { db, fyId } = setup()
-    const sale10 = db.select().from(taxCategories).where(eq(taxCategories.code, 'SALE_10_C5')).all()[0].id
+    const sale10 = db.select().from(taxCategories).where(eq(taxCategories.code, 'SALE_10')).all()[0].id
     createManualEntry(db, {
       fiscalYearId: fyId,
       entryDate: '2026-04-01',

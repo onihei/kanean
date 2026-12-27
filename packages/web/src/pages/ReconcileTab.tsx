@@ -1,66 +1,209 @@
-import { useReport } from '../lib/hooks.js'
-import { NoYear } from '../components/common.js'
-import { COLORS } from '../lib/styles.js'
-import { yen } from '../lib/format.js'
-import { api, type ReconcileReport } from '../api.js'
+import { useState } from 'react'
+import { api, type AccountReconcile, type BalanceDifference } from '../api.js'
+import { EntryDrawer } from '../components/EntryDrawer.js'
+import { openingFix } from '../components/opening.js'
+import { monthDay } from '../lib/date.js'
+import { useReportPeriod } from '../lib/period.js'
+import { useKept, useQuery } from '../lib/query.js'
+import { formatHash } from '../nav/route.js'
+import { ScreenPage } from '../nav/ScreenPage.js'
+import { Icon } from '../ui/Icon.js'
+import { Empty, Loaded, Panel } from '../ui/layout.js'
+import { Money } from '../ui/Money.js'
+import { RAW_VIEW } from './RawTransactionsTab.js'
 
+/** 口座の明細に載っている残高と、帳簿の残高を突き合わせる。 */
 export function ReconcileTab() {
-  const { data, err, loading } = useReport<ReconcileReport>(api.reconciliation)
-  if (loading) return <p>…</p>
-  if (err) return <p style={{ color: COLORS.error }}>{err}</p>
-  if (!data) return <NoYear />
+  const query = useQuery('reconciliation', null, api.reconciliation)
+  return (
+    <ScreenPage lead="銀行の明細に載っている残高と、帳簿の残高を突き合わせます。">
+      <Loaded query={query}>
+        {(report) =>
+          !report?.accounts.length ? (
+            <Empty title="残高の載った明細がまだありません">
+              <p>銀行の入出金を取り込むと、帳簿の残高と合っているかをここで確かめられます。</p>
+              <a className="btn" href={formatHash({ tab: 'services' })}>
+                明細を取り込む
+              </a>
+            </Empty>
+          ) : (
+            <div className="stack">
+              {report.accounts.map((a) => (
+                <AccountPanel key={a.accountRef} account={a} />
+              ))}
+            </div>
+          )
+        }
+      </Loaded>
+    </ScreenPage>
+  )
+}
 
+function AccountPanel({ account: a }: { account: AccountReconcile }) {
+  const rest = a.bookBalance === null ? 0 : a.lastBalance - a.bookBalance - a.draftAmount
+  const [parent, name] = a.label.split('/')
+  const ok = a.balanced && rest === 0 && a.differences.length === 0
+  return (
+    <Panel
+      title={name ?? parent}
+      note={
+        <span className={ok ? 'badge ok' : 'badge warn'}>
+          {ok ? (a.draftAmount === 0 ? '合っています' : '確認待ちを確定すると合います') : '合っていません'}
+        </span>
+      }
+      actions={
+        a.accountId !== null && (
+          <a className="btn btn-sm" aria-label={`${name ?? parent}の元帳を見る`} href={formatHash({ tab: 'ledger', ledgerAccountId: a.accountId, ledgerSubId: a.subAccountId ?? undefined })}>
+            元帳を見る
+          </a>
+        )
+      }
+    >
+      <dl className="balance-check">
+        <Figure label={`明細の残高（${monthDay(a.lastDate)}）`} value={a.lastBalance} />
+        <span aria-hidden>−</span>
+        <Figure label="帳簿の残高" value={a.bookBalance} />
+        <span aria-hidden>−</span>
+        <Figure label="確認待ちの仕訳" value={a.draftAmount} flow />
+        <span aria-hidden>＝</span>
+        <Figure label="差" value={rest} strong />
+      </dl>
+      {a.differences.length > 0 && a.accountId !== null && <Differences account={a} />}
+      {a.gaps.length > 0 && <Gaps account={a} />}
+    </Panel>
+  )
+}
+
+/** @param flow 入金と出金を差し引きした額。出金が多いだけなので、マイナスでも赤くしない。 */
+const Figure = ({ label, value, strong = false, flow = false }: { label: string; value: number | null; strong?: boolean; flow?: boolean }) => (
+  <div>
+    <dt>{label}</dt>
+    <dd className={strong && value !== 0 ? 'warn-text' : undefined}>{value === null ? '—' : flow ? <Money v={-value} less /> : <Money v={value} />}</dd>
+  </div>
+)
+
+/** 帳簿の側で何が起きていそうか。 */
+function causeOf(d: BalanceDifference): string {
+  const name = d.cause && 'description' in d.cause && d.cause.description ? `「${d.cause.description}」` : ''
+  if (d.cause?.kind === 'entry') return `明細に無い仕訳${name}が、帳簿にあります（二重の記帳か、別の口座の取引）`
+  if (d.cause?.kind === 'raw') return `明細${name}が、仕訳になっていません`
+  if (d.cause?.kind === 'opening') return `最初の明細（${monthDay(d.cause.firstDate)}）より前の取引が帳簿に無いか、開始残高が違います`
+  return d.amount < 0 ? '入金の仕訳が重複しているか、出金の仕訳が足りません' : '出金の仕訳が重複しているか、入金の仕訳が足りません'
+}
+
+/** 古い差から直すと後ろの差も消えることが多いので、はじめは先頭だけを出す。 */
+const FIRST = 5
+
+/** 差が生まれた日。元帳のその月を開いて、原因の仕訳を探せるようにする。 */
+function Differences({ account: a }: { account: AccountReconcile }) {
+  const { setPeriod } = useReportPeriod()
+  const [, setRawView] = useKept('raw', RAW_VIEW)
+  const [all, setAll] = useState(false)
+  const [openId, setOpenId] = useState<number | null>(null)
+  const ledger = formatHash({ tab: 'ledger', ledgerAccountId: a.accountId ?? undefined, ledgerSubId: a.subAccountId ?? undefined })
+  const shown = all ? a.differences : a.differences.slice(0, FIRST)
+  const fix = openingFix(a)
   return (
     <>
-      <h2>残高突合</h2>
-      <p style={{ color: COLORS.muted, fontSize: 13 }}>
-        取込済みの銀行明細を口座別・時系列に並べ、CSVの差引残高と累積（入金+/出金−）の連続性を検証します。
-        差異は<strong>取りこぼし（未取込の取引）</strong>の疑いです。カード等の残高列が無い明細は対象外。
-      </p>
-      {data.accounts.length === 0 ? (
-        <p style={{ color: COLORS.muted }}>残高列を持つ取込明細がありません（銀行CSVを取り込むと突合できます）。</p>
-      ) : (
-        data.accounts.map((acc) => (
-          <section key={acc.accountRef} style={{ margin: '1rem 0', border: `1px solid ${COLORS.borderFaint}`, borderRadius: 8, padding: '12px 16px' }}>
-            <h3 style={{ margin: '0 0 6px' }}>
-              {acc.accountRef}{' '}
-              {acc.balanced ? (
-                <span style={{ color: COLORS.ok, fontSize: 13 }}>✓ 残高整合（{acc.rowCount}件）</span>
-              ) : (
-                <span style={{ color: COLORS.error, fontSize: 13 }}>⚠ 差異 {acc.gaps.length}件（{acc.rowCount}件中）</span>
-              )}
-              <span style={{ color: COLORS.muted, fontSize: 13, marginLeft: 10 }}>最新残高 {acc.lastBalance != null ? yen(acc.lastBalance) : '—'}</span>
-            </h3>
-            {acc.gaps.length > 0 && (
-              <>
-                <p style={{ color: COLORS.muted, fontSize: 13, margin: '0 0 6px' }}>
-                  下記の行は「取引前残高」で終わる直前取引が取込内に見つかりません＝間に未取込の取引（取りこぼし）がある疑いです。
-                </p>
-                <table className="tbl">
-                  <thead>
-                    <tr>
-                      <th>行（取りこぼしの直後）</th>
-                      <th className="num">取引前残高（期待）</th>
-                      <th className="num">金額</th>
-                      <th className="num">残高</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {acc.gaps.map((g, i) => (
-                      <tr key={i}>
-                        <td>{g.date}（{g.description ?? '—'}）</td>
-                        <td className="num" style={{ color: COLORS.error }}>{yen(g.expectedPrevBalance)}</td>
-                        <td className="num">{g.delta > 0 ? '+' : ''}{yen(g.delta)}</td>
-                        <td className="num">{yen(g.balance)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </>
-            )}
-          </section>
-        ))
+      <h3>差が生まれたところ</h3>
+      <div className="tbl-wrap">
+        <table className="tbl">
+          <thead>
+            <tr>
+              <th>日付</th>
+              <th className="num">差</th>
+              <th style={{ width: '100%' }}>考えられること</th>
+              <th aria-label="操作" />
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((d) => {
+              const { cause } = d
+              return (
+                <tr key={d.date ?? 'opening'}>
+                  <td className="nowrap">{d.date ? monthDay(d.date) : '期首'}</td>
+                  <td className="num">
+                    <Money v={d.amount} />
+                  </td>
+                  <td className="wrap">{(d.date === null && fix?.text) || causeOf(d)}</td>
+                  <td className="row-actions">
+                    {d.date === null && fix ? (
+                      <button type="button" className="btn btn-sm" onClick={() => void fix.apply()}>
+                        {fix.action}
+                      </button>
+                    ) : cause?.kind === 'entry' ? (
+                      <button type="button" className="btn-link small" onClick={() => setOpenId(cause.id)}>
+                        仕訳を見る
+                      </button>
+                    ) : cause?.kind === 'raw' ? (
+                      <a className="btn-link small" href={formatHash({ tab: 'raw' })} onClick={() => setRawView({ ...RAW_VIEW, q: cause.description ?? '' })}>
+                        明細を見る
+                      </a>
+                    ) : d.date ? (
+                      <a className="btn-link small" href={ledger} onClick={() => setPeriod({ month: d.date!.slice(0, 7), upTo: false })}>
+                        元帳の{Number(d.date.slice(5, 7))}月を見る
+                      </a>
+                    ) : (
+                      <a className="btn-link small" href={formatHash({ tab: 'settings', settingsSection: 'opening' })}>
+                        開始残高を見る
+                      </a>
+                    )}
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+      {shown.length < a.differences.length && (
+        <button type="button" className="btn-link small" onClick={() => setAll(true)}>
+          残りの{a.differences.length - shown.length}件も表示
+        </button>
       )}
+      {openId !== null && <EntryDrawer id={openId} onClose={() => setOpenId(null)} />}
+    </>
+  )
+}
+
+/** 明細どうしの残高がつながらないところ。取り込んでいない取引がある。 */
+function Gaps({ account: a }: { account: AccountReconcile }) {
+  return (
+    <>
+      <h3>
+        <Icon name="warn" size={14} /> 取り込んでいない取引がありそうなところ
+      </h3>
+      <p className="sub small">次の明細の前に、まだ取り込んでいない取引があります。その期間の明細をもう一度取り込んでください（取込済みの分は重複しません）。</p>
+      <div className="tbl-wrap">
+        <table className="tbl">
+          <thead>
+            <tr>
+              <th>日付</th>
+              <th style={{ width: '100%' }}>摘要</th>
+              <th className="num">入出金</th>
+              <th className="num">取引の前の残高</th>
+              <th className="num">取引の後の残高</th>
+            </tr>
+          </thead>
+          <tbody>
+            {a.gaps.map((g) => (
+              <tr key={`${g.date} ${g.balance}`}>
+                <td>{monthDay(g.date)}</td>
+                <td>{g.description}</td>
+                <td className="num">
+                  {g.delta > 0 && '+'}
+                  <Money v={g.delta} />
+                </td>
+                <td className="num">
+                  <Money v={g.expectedPrevBalance} />
+                </td>
+                <td className="num">
+                  <Money v={g.balance} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </>
   )
 }

@@ -70,8 +70,8 @@ describe('applyClassification の原子性', () => {
     bankImport(router, BOOK, {
       accountRef: REF,
       transactions: [
-        { txnDate: '2026-05-10', amount: 3000, direction: 'out', description: 'デンキダイ' },
-        { txnDate: '2026-05-11', amount: 2000, direction: 'out', description: 'デンキダイ' },
+        { txnDate: '2026-05-10', amount: 3000, direction: 'out', description: 'マルヤマシヨウテン' },
+        { txnDate: '2026-05-11', amount: 2000, direction: 'out', description: 'マルヤマシヨウテン' },
       ],
     })
     const suspenseId = accId(db, SUSPENSE_ACCOUNT)
@@ -89,8 +89,8 @@ describe('applyClassification の原子性', () => {
     })
 
     expect(() =>
-      applyClassification(db, fyId, [
-        { id: itemId('デンキダイ'), proposedAccount: '水道光熱費', reason: '電気代', confidence: 'high' },
+      applyClassification(db, [fyId], [
+        { id: itemId('マルヤマシヨウテン'), proposedAccount: '水道光熱費', reason: '電気代', confidence: 'high' },
       ]),
     ).toThrow(/確定済み仕訳の明細は変更できません/)
 
@@ -108,12 +108,12 @@ describe('applyClassification の原子性', () => {
     bankImport(router, BOOK, {
       accountRef: REF,
       transactions: [
-        { txnDate: '2026-05-10', amount: 3000, direction: 'out', description: 'デンキダイ' },
-        { txnDate: '2026-05-11', amount: 2000, direction: 'out', description: 'デンキダイ' },
+        { txnDate: '2026-05-10', amount: 3000, direction: 'out', description: 'マルヤマシヨウテン' },
+        { txnDate: '2026-05-11', amount: 2000, direction: 'out', description: 'マルヤマシヨウテン' },
       ],
     })
-    const r = applyClassification(db, fyId, [
-      { id: itemId('デンキダイ'), proposedAccount: '水道光熱費', reason: '電気代', confidence: 'high' },
+    const r = applyClassification(db, [fyId], [
+      { id: itemId('マルヤマシヨウテン'), proposedAccount: '水道光熱費', reason: '電気代', confidence: 'high' },
     ])
     expect(r).toMatchObject({ applied: 2, unmatched: 0, remaining: 0 })
     const suspenseId = accId(db, SUSPENSE_ACCOUNT)

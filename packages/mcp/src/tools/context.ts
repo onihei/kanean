@@ -42,7 +42,7 @@ export function registerContextTools(server: McpServer, deps: ToolDeps): void {
       }
 
       const { fiscalYears } = await call<{ fiscalYears: FiscalYearView[] }>('/api/fiscal-years')
-      const openYear = fiscalYears.find((y) => y.status === 'open') ?? null
+      const openYear = fiscalYears.find((y) => y.isDefault) ?? null
 
       if (!openYear) {
         // 空の帳票を返さない。何が足りないかと、その解決先を返す。
@@ -62,6 +62,8 @@ export function registerContextTools(server: McpServer, deps: ToolDeps): void {
           appMode: mode,
           books: active.map((b) => ({ id: b.id, name: b.name })),
           openFiscalYear: { from: openYear.startDate, to: openYear.endDate },
+          // 既定（openFiscalYear）以外の年度は、各ツールの fiscalYear で指定する
+          fiscalYears: fiscalYears.map((y) => ({ year: y.year, status: y.status, openingBalanceProvisional: y.isProvisional })),
         },
         counts: { pendingDrafts: entries.length },
         nextActions:

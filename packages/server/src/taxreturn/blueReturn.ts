@@ -1,56 +1,63 @@
-import type { BlueReturnSummary } from '@kanean/shared'
+import { yen, type BlueReturnSummary, type FamilyWorkers } from '@kanean/shared'
 export type { BlueReturnSummary }
+import { blueSpecialDeduction, familyWorkerDeduction } from '@kanean/core'
 import { eq } from 'drizzle-orm'
-import { blueSpecialDeduction } from '@kanean/core'
 import type { DataDb } from '../db/router.js'
-import { businessSettings } from '../db/data/schema.js'
+import { taxReturnInputs } from '../db/data/schema.js'
+import { taxYearOfFiscalYear } from '../db/lookups.js'
 import { profitAndLoss } from '../reports/reports.js'
+import { taxProfile } from './profile.js'
 
 /**
  * 青色申告決算書（損益）の所得金額確定（form-mapping §1.1）。
  *   ㊸ 控除前所得金額（= profitAndLoss().netIncome）
- *   → ㊹ 青色申告特別控除額（core blueSpecialDeduction で 65/55/10万 判定）
+ *   → ㊹ 青色申告特別控除額（core blueSpecialDeduction が年分と要件から判定）
  *   → ㊺ 所得金額（= ㊸ − ㊹。確定申告書 第一表 事業所得 KAKUTEI.1.AMOUNT_BIZ へ転記）
+ * 白色申告（収支内訳書）では、青色申告特別控除の代わりに事業専従者控除を引く。
  *
  * 本システムは複式簿記（貸借対照表を生成）なので bookkeeping='double_entry' 前提。
- * 65万円の電子要件（e-Tax提出 または 優良な電子帳簿）は business_settings.blue_deduction_e_tax で
- * ユーザー/税理士が明示（既定 false＝保守的55万円）。
+ * 要件（期限内の e-Tax 提出・優良な電子帳簿）は、年度の申告のしかた（profile）で利用者/税理士が明示する
+ * （既定はどちらも false＝保守的な額）。
  *
  * ⚠️ legalRisk:high — 65/55/10万の要件充足の事実認定・申告様式は税理士サインオフ対象。
  *    「提出可能」を単独で宣言しない。複数所得の合算は対象外（事業所得単独前提）。
  */
 
+const NO_FAMILY_WORKERS: FamilyWorkers = { spouse: false, others: 0 }
+
+/** 白色申告の事業専従者。青色申告の年は、入力が残っていても使わない。 */
+function familyWorkersOf(db: DataDb, fiscalYearId: number): FamilyWorkers {
+  return db.select({ value: taxReturnInputs.familyWorkers }).from(taxReturnInputs).where(eq(taxReturnInputs.fiscalYearId, fiscalYearId)).get()?.value ?? NO_FAMILY_WORKERS
+}
+
 export function buildBlueReturnSummary(db: DataDb, fiscalYearId: number): BlueReturnSummary {
-  const settings = db.select().from(businessSettings).all()[0]
-  const filingType: 'blue' | 'white' = settings?.filingType === 'white' ? 'white' : 'blue'
-  const qualifiesFor65 = settings?.blueDeductionETax ?? false
+  const { filingType, blueDeductionETax: eTax, blueQualifiedBooks: qualifiedBooks } = taxProfile(db, fiscalYearId)
 
   const incomeBeforeDeduction = profitAndLoss(db, fiscalYearId).netIncome
   const r = blueSpecialDeduction({
+    year: taxYearOfFiscalYear(db, fiscalYearId),
     incomeBeforeDeduction,
     filingType,
     bookkeeping: 'double_entry', // 本システムは複式簿記（貸借対照表を生成）
-    qualifiesFor65,
+    eTax,
+    qualifiedBooks,
   })
+
+  const familyWorkers = filingType === 'white' ? familyWorkersOf(db, fiscalYearId) : NO_FAMILY_WORKERS
+  const familyDeduction = familyWorkerDeduction(incomeBeforeDeduction, familyWorkers)
 
   return {
     incomeBeforeDeduction,
     deductionLimit: r.limit,
     deduction: r.deduction,
-    income: r.incomeAfter,
+    familyWorkers,
+    familyDeduction,
+    income: yen(r.incomeAfter - familyDeduction),
     filingType,
-    qualifiesFor65,
+    eTax,
+    qualifiedBooks,
     basis: r.basis,
-  }
-}
-
-/** 65万円控除の電子要件フラグを設定（business_settings 単一行を upsert）。 */
-export function setBlueDeductionETax(db: DataDb, value: boolean): void {
-  const now = new Date().toISOString()
-  const existing = db.select({ id: businessSettings.id }).from(businessSettings).all()[0]
-  if (existing) {
-    db.update(businessSettings).set({ blueDeductionETax: value, updatedAt: now }).where(eq(businessSettings.id, existing.id)).run()
-  } else {
-    db.insert(businessSettings).values({ blueDeductionETax: value, createdAt: now, updatedAt: now }).run()
+    upgrade: r.upgrade,
+    paperLimit: r.paperLimit,
   }
 }

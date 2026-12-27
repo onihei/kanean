@@ -1,9 +1,10 @@
-import type { CounterpartyInput, Counterparty } from '@kanean/shared'
-export type { CounterpartyInput }
+import { phoneNumber, type Counterparty, type CounterpartyInput } from '@kanean/shared'
 import { definedEntries, getByIdOrThrow, setActiveById, trimToNull as t } from '../db/crudHelpers.js'
 import { asc, eq } from 'drizzle-orm'
 import type { DataDb } from '../db/router.js'
 import { counterparties } from '../db/data/schema.js'
+import { foldName } from '../journal/bankText.js'
+import { normalizeInvoiceRegNo, normalizePostalCode } from './normalize.js'
 
 /**
  * 取引先マスタ CRUD（data-model §2.5 / roadmap Phase1）。
@@ -13,34 +14,34 @@ import { counterparties } from '../db/data/schema.js'
 
 export type CounterpartyRow = typeof counterparties.$inferSelect
 
-const INVOICE_REG_NO = /^T\d{13}$/
-
+/** 支払条件の月（0=当月・1=翌月…）と日（31=月末）。どちらも整数の文字列で持つ。 */
+function paymentTerm(value: string | null | undefined, label: string, min: number, max: number): string | null {
+  const v = t(value)
+  if (v !== null && !(/^\d+$/.test(v) && Number(v) >= min && Number(v) <= max)) throw new Error(`支払条件の${label}が正しくありません`)
+  return v
+}
 
 /** 入力を検証し、永続化する列値（id/is_active/timestamps を除く）へ整形。 */
 function buildFields(input: CounterpartyInput) {
   const name = (input.name ?? '').trim()
   if (!name) throw new Error('取引先名は必須です')
 
-  const invoiceRegNo = t(input.invoiceRegNo)
-  if (invoiceRegNo && !INVOICE_REG_NO.test(invoiceRegNo)) {
-    throw new Error('登録番号は「T」+13桁の数字で指定してください（例 T1234567890123）')
-  }
-
   return {
     name,
     nameKana: t(input.nameKana),
     honorific: t(input.honorific),
     customerCode: t(input.customerCode),
-    invoiceRegNo,
+    invoiceRegNo: normalizeInvoiceRegNo(input.invoiceRegNo),
     peppolId: t(input.peppolId),
-    paymentTermMonth: t(input.paymentTermMonth),
-    paymentTermDay: t(input.paymentTermDay),
+    paymentTermMonth: paymentTerm(input.paymentTermMonth, '月', 0, 12),
+    paymentTermDay: paymentTerm(input.paymentTermDay, '日', 1, 31),
     holidayAdjustment: t(input.holidayAdjustment),
-    zip: t(input.zip),
+    zip: normalizePostalCode(input.zip),
     prefecture: t(input.prefecture),
     address1: t(input.address1),
     address2: t(input.address2),
-    phone: t(input.phone),
+    // 海外の番号など、分け方の決まらないものは書いたままにする。
+    phone: phoneNumber(input.phone ?? '') ?? t(input.phone),
     email: t(input.email),
     ccEmail: t(input.ccEmail),
     contactName: t(input.contactName),
@@ -49,17 +50,28 @@ function buildFields(input: CounterpartyInput) {
   }
 }
 
-/** 取引先一覧（名前順）。既定は有効のみ。 */
+const japanese = new Intl.Collator('ja')
+
+/** 取引先一覧（五十音順。フリガナが無ければ、株式会社などを除いた名前で並べる）。既定は有効のみ。 */
 export function listCounterparties(db: DataDb, includeInactive = false): Counterparty[] {
   const base = db.select().from(counterparties)
-  const rows = (includeInactive ? base : base.where(eq(counterparties.isActive, true)))
-    .orderBy(asc(counterparties.name), asc(counterparties.id))
+  return (includeInactive ? base : base.where(eq(counterparties.isActive, true)))
+    .orderBy(asc(counterparties.id))
     .all()
-  return rows
+    .map((row) => ({ row, key: foldName(row.nameKana ?? row.name) }))
+    .sort((a, b) => japanese.compare(a.key, b.key))
+    .map(({ row }) => row)
 }
 
 export function getCounterparty(db: DataDb, id: number): CounterpartyRow {
   return getByIdOrThrow(db, counterparties, id, '取引先')
+}
+
+/** 所在地（都道府県＋住所1、建物名は空けて続ける）。登録が無ければ null。 */
+export function counterpartyAddress(
+  c: Pick<CounterpartyRow, 'prefecture' | 'address1' | 'address2'> | undefined,
+): string | null {
+  return [[c?.prefecture, c?.address1].filter(Boolean).join(''), c?.address2].filter(Boolean).join(' ') || null
 }
 
 export function createCounterparty(db: DataDb, input: CounterpartyInput): number {

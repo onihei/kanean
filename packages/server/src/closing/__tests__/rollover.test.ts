@@ -7,7 +7,12 @@ import { DbRouter, type DataDb } from '../../db/router.js'
 import { seedDataPlane } from '../../db/data/seed.js'
 import { fiscalYears, journalEntries, journalLines, accounts, openingBalances, subAccounts, importBatches, rawTransactions } from '../../db/data/schema.js'
 import { balanceSheet, subLedger } from '../../reports/reports.js'
-import { executeRollover, reopenFiscalYear, rolloverPrecheck } from '../rollover.js'
+import { syncCarryForward } from '../carryForward.js'
+import { upsertOpeningBalance } from '../openingBalances.js'
+import { createAccount, listStatementItems } from '../../masters/accounts.js'
+import { buildBlueBalanceSheet } from '../../reports/blueBalanceSheet.js'
+import { previewCapitalTransfer } from '../capitalTransfer.js'
+import { executeRollover, openNextFiscalYear, reopenFiscalYear, rolloverPrecheck } from '../rollover.js'
 
 let tmp: string
 const USER = 'u_rollover'
@@ -131,6 +136,24 @@ describe('年度繰越（executeRollover）', () => {
     expect(nextBs.totalEquity).toBe(1_600_000)
   })
 
+  it('資産譲渡損や、自分で資本に足した科目も、元入金へまとめる', () => {
+    const { db, fyId } = balancedYear()
+    const item = (name: string) => listStatementItems(db).find((i) => i.name === name)!.id
+    createAccount(db, { name: '生活費', statementItemId: item('事業主貸') })
+    createAccount(db, { name: '家族から', statementItemId: item('事業主借') })
+    addEntry(db, fyId, '生活費', '普通預金', 100_000)
+    addEntry(db, fyId, '資産譲渡損', '普通預金', 20_000)
+    addEntry(db, fyId, '普通預金', '家族から', 50_000)
+    expect(previewCapitalTransfer(db, fyId)).toMatchObject({ ownerDraw: 620_000, ownerLoan: 350_000, nextMotoire: 1_530_000 })
+    // 決算書では、どれも事業主貸・事業主借の行に入る。
+    const form = buildBlueBalanceSheet(db, fyId)
+    expect([form.balanced, form.assets.find((r) => r.row === 24)?.closing, form.liabilities.find((r) => r.row === 22)?.closing]).toEqual([true, 620_000, 350_000])
+
+    const { nextFiscalYearId } = executeRollover(db, fyId)
+    expect(balanceSheet(db, nextFiscalYearId).balanced).toBe(true)
+    expect(buildBlueBalanceSheet(db, nextFiscalYearId).balanced).toBe(true)
+  })
+
   it('当期の貸借不一致なら繰越を拒否', () => {
     const { db, fyId } = setup()
     opening(db, fyId, '元入金', 'credit', 1_000_000) // 相手資産なし＝不一致
@@ -140,7 +163,7 @@ describe('年度繰越（executeRollover）', () => {
   it('closed の年度は再繰越できない', () => {
     const { db, fyId } = balancedYear()
     executeRollover(db, fyId)
-    expect(() => executeRollover(db, fyId)).toThrow(/open ではありません/)
+    expect(() => executeRollover(db, fyId)).toThrow('もう締めてあります')
   })
 })
 
@@ -198,23 +221,82 @@ describe('年度繰越 — 補助科目レベルの開始残高', () => {
   })
 })
 
-describe('年度繰越の取消（reopenFiscalYear）', () => {
-  it('翌期が仕訳ゼロなら取消できる（翌期FY・opening_balances 削除→当期 open）', () => {
-    const { db, fyId } = balancedYear()
-    const r = executeRollover(db, fyId)
-    reopenFiscalYear(db, fyId)
+describe('翌年度を先に始める（openNextFiscalYear）', () => {
+  const statusOf = (db: DataDb, id: number) => db.select().from(fiscalYears).where(eq(fiscalYears.id, id)).all()[0].status
+  const openingOf = (db: DataDb, fyId: number, account: string) =>
+    db.select().from(openingBalances).where(eq(openingBalances.fiscalYearId, fyId)).all().find((o) => o.accountId === accId(db, account))
 
-    expect(db.select().from(fiscalYears).where(eq(fiscalYears.id, fyId)).all()[0].status).toBe('open')
-    expect(db.select().from(fiscalYears).where(eq(fiscalYears.id, r.nextFiscalYearId)).all()).toHaveLength(0)
-    expect(db.select().from(openingBalances).where(eq(openingBalances.fiscalYearId, r.nextFiscalYearId)).all()).toHaveLength(0)
+  it('前年度を締めずに翌年度を作り、開始残高を前年度の残高から写す', () => {
+    const { db, fyId } = balancedYear()
+    const next = openNextFiscalYear(db)
+    expect(next).toMatchObject({ startDate: '2027-01-01', endDate: '2027-12-31', status: 'open' })
+    expect(statusOf(db, fyId)).toBe('open')
+    expect(openingOf(db, next.id, '普通預金')).toMatchObject({ side: 'debit', amount: 1_600_000 })
+    expect(openingOf(db, next.id, '元入金')).toMatchObject({ side: 'credit', amount: 1_600_000 })
   })
 
-  it('翌期に仕訳があれば取消を拒否', () => {
+  it('前年度の仕訳が増えたら、翌年度の開始残高を合わせ直す', () => {
+    const { db, fyId } = balancedYear()
+    const next = openNextFiscalYear(db)
+    addEntry(db, fyId, '普通預金', '売上高', 50_000)
+    syncCarryForward(db)
+    expect(openingOf(db, next.id, '普通預金')?.amount).toBe(1_650_000)
+    expect(openingOf(db, next.id, '元入金')?.amount).toBe(1_650_000)
+    expect(balanceSheet(db, next.id).balanced).toBe(true)
+  })
+
+  it('翌年度に仕訳があっても、前年度を締められる（開始残高はその時点の値で確定する）', () => {
+    const { db, fyId } = balancedYear()
+    const next = openNextFiscalYear(db)
+    addEntry(db, next.id, '普通預金', '売上高', 10_000)
+    addEntry(db, fyId, '普通預金', '売上高', 50_000)
+    const r = executeRollover(db, fyId)
+    expect(r.nextFiscalYearId).toBe(next.id)
+    expect(statusOf(db, fyId)).toBe('closed')
+    expect(openingOf(db, next.id, '普通預金')?.amount).toBe(1_650_000)
+    expect(balanceSheet(db, next.id).totalAssets).toBe(1_660_000)
+  })
+
+  it('開いている年度が2本あるうちは、さらに次の年度を始められない', () => {
+    const { db } = balancedYear()
+    openNextFiscalYear(db)
+    expect(() => openNextFiscalYear(db)).toThrow('2026年度を締めてから')
+  })
+
+  it('締めるのは古い年度から順に限る', () => {
+    const { db } = balancedYear()
+    const next = openNextFiscalYear(db)
+    expect(() => executeRollover(db, next.id)).toThrow('先に2026年度を締めてください')
+  })
+
+  it('前年度を締めるまで、翌年度の開始残高は手で変えられない', () => {
+    const { db, fyId } = balancedYear()
+    const next = openNextFiscalYear(db)
+    const input = { fiscalYearId: next.id, accountId: accId(db, '現金'), side: 'debit', amount: 1000 }
+    expect(() => upsertOpeningBalance(db, input)).toThrow('自動で作られます')
+    executeRollover(db, fyId)
+    expect(() => upsertOpeningBalance(db, input)).not.toThrow()
+  })
+})
+
+describe('締めの取消（reopenFiscalYear）', () => {
+  it('翌年度に仕訳があっても取り消せて、開始残高は暫定値に戻る', () => {
     const { db, fyId } = balancedYear()
     const r = executeRollover(db, fyId)
-    // 翌期に confirmed 仕訳を1件。
     addEntry(db, r.nextFiscalYearId, '普通預金', '売上高', 10_000)
-    expect(() => reopenFiscalYear(db, fyId)).toThrow(/翌期に仕訳/)
+    reopenFiscalYear(db, fyId)
+    expect(db.select().from(fiscalYears).all().map((y) => y.status)).toEqual(['open', 'open'])
+
+    addEntry(db, fyId, '普通預金', '売上高', 50_000)
+    syncCarryForward(db)
+    expect(balanceSheet(db, r.nextFiscalYearId).totalAssets).toBe(1_660_000)
+  })
+
+  it('取り消すのは新しい年度から順に限る', () => {
+    const { db, fyId } = balancedYear()
+    const second = executeRollover(db, fyId)
+    executeRollover(db, second.nextFiscalYearId)
+    expect(() => reopenFiscalYear(db, fyId)).toThrow('先に2027年度の締めを取り消してください')
   })
 })
 

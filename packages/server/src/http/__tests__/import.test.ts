@@ -13,7 +13,7 @@ import { createZip } from '../../ops/zip.js'
 import { importRoutes } from '../import.js'
 
 /**
- * `POST /api/import` の HTTP 契約（restorable-export）。
+ * `POST /api/books/import` の HTTP 契約（restorable-export）。
  * 取り込みは **withBook より前**にマウントされるので、対象帳簿の指定なしで呼べる
  * （帳簿が1冊も無い環境で最初に叩かれるのが本来の用途）。
  */
@@ -72,13 +72,13 @@ async function post(app: Hono, url: string, zip: Buffer): Promise<Response> {
   })
 }
 
-describe('POST /api/import（エクスポートの取り込み）', () => {
+describe('POST /api/books/import（エクスポートの取り込み）', () => {
   it('帳簿0冊の環境へ zip を投げると帳簿として登録される', async () => {
     const zip = await exportedZip()
     const { app, router } = setup()
     expect(listBooks(router)).toHaveLength(0)
 
-    const res = await post(app, '/api/import', zip)
+    const res = await post(app, '/api/books/import', zip)
 
     expect(res.status).toBe(201)
     const body = (await res.json()) as { bookId: string; bookName: string; outcome: string }
@@ -90,20 +90,22 @@ describe('POST /api/import（エクスポートの取り込み）', () => {
   it('bookId が衝突すると 409 で、選択に必要な帳簿名を返す', async () => {
     const zip = await exportedZip()
     const { app, router } = setup()
-    await post(app, '/api/import', zip)
+    await post(app, '/api/books/import', zip)
 
-    const res = await post(app, '/api/import', zip)
+    const res = await post(app, '/api/books/import', zip)
 
     expect(res.status).toBe(409)
     const body = (await res.json()) as {
       error: { code: string }
-      conflict: { bookId: string; incomingName: string; existingName: string }
+      conflict: { bookId: string; incomingName: string; existingName: string; exportedAt: string | null }
     }
     expect(body.error.code).toBe('book_id_conflict')
-    expect(body.conflict).toEqual({
+    expect(body.conflict).toMatchObject({ incomingEntries: 0, existingEntries: 0 })
+    expect(body.conflict).toMatchObject({
       bookId: BOOK_ID,
       incomingName: 'マツダ商店',
       existingName: 'マツダ商店',
+      exportedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
     })
     expect(listBooks(router)).toHaveLength(1) // 黙って増えていない
   })
@@ -111,9 +113,9 @@ describe('POST /api/import（エクスポートの取り込み）', () => {
   it('?mode=new で別 ULID の帳簿として取り込む', async () => {
     const zip = await exportedZip()
     const { app, router } = setup()
-    await post(app, '/api/import', zip)
+    await post(app, '/api/books/import', zip)
 
-    const res = await post(app, '/api/import?mode=new', zip)
+    const res = await post(app, '/api/books/import?mode=new', zip)
 
     expect(res.status).toBe(201)
     const body = (await res.json()) as { bookId: string; outcome: string; sourceBookId: string }
@@ -126,7 +128,7 @@ describe('POST /api/import（エクスポートの取り込み）', () => {
   it('?mode=replace で既存を置換する', async () => {
     const zip = await exportedZip()
     const { app, router } = setup()
-    await post(app, '/api/import', zip)
+    await post(app, '/api/books/import', zip)
     router.bookDb(BOOK_ID).insert(fixedAssets).values({
       name: '置換で消える資産',
       acquisitionCost: 1,
@@ -135,7 +137,7 @@ describe('POST /api/import（エクスポートの取り込み）', () => {
       updatedAt: 'x',
     }).run()
 
-    const res = await post(app, '/api/import?mode=replace', zip)
+    const res = await post(app, '/api/books/import?mode=replace', zip)
 
     expect(res.status).toBe(201)
     expect((await res.json()) as { outcome: string }).toMatchObject({ outcome: 'replaced' })
@@ -148,7 +150,7 @@ describe('POST /api/import（エクスポートの取り込み）', () => {
   it('不正な mode は 400', async () => {
     const zip = await exportedZip()
     const { app } = setup()
-    const res = await post(app, '/api/import?mode=merge', zip)
+    const res = await post(app, '/api/books/import?mode=merge', zip)
     expect(res.status).toBe(400)
     expect(((await res.json()) as { error: { code: string } }).error.code).toBe('validation_error')
   })
@@ -157,19 +159,19 @@ describe('POST /api/import（エクスポートの取り込み）', () => {
     const { app, router } = setup()
     const bogus = createZip([{ name: 'readme.txt', data: Buffer.from('hello') }])
 
-    const res = await post(app, '/api/import', bogus)
+    const res = await post(app, '/api/books/import', bogus)
 
     expect(res.status).toBe(400)
     const body = (await res.json()) as { error: { code: string; message: string } }
     expect(body.error.code).toBe('invalid_export')
-    expect(body.error.message).toMatch(/manifest\.json/)
+    expect(body.error.message).toBe('Kanean の「すべて書き出す」で作った zip ではありません')
     expect(listBooks(router)).toHaveLength(0)
   })
 
   it('受信した一時 zip（$DATA_DIR/tmp/）を残さない', async () => {
     const zip = await exportedZip()
     const { app } = setup()
-    await post(app, '/api/import', zip)
+    await post(app, '/api/books/import', zip)
     const tmpDir = path.join(dataDir(), 'tmp')
     const leftovers = fs.existsSync(tmpDir) ? fs.readdirSync(tmpDir) : []
     expect(leftovers).toEqual([])

@@ -1,7 +1,7 @@
 {
   "name": "@kanean/mcp",
   "license": "AGPL-3.0-only",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "main": "dist/index.js",
@@ -16,8 +16,8 @@
     "lint": "eslint src/"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.30.0",
-    "zod": "^4.5.4"
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "zod": "^4.6.7"
   },
   "//devDependencies": "@kanean/server・@kanean/shared・@kanean/acquisition は **型のためだけ**に置く（実装は import しない＝会計ロジックを持ち込まない）。acquisition は server/types が再輸出する JobView 等の参照先（Calibration/StoredDiagnostic/Sel）の解決に要る。devDependencies なのは配布バンドルに同梱させないため。",
   "devDependencies": {
@@ -25,8 +25,8 @@
     "@kanean/acquisition": "workspace:*",
     "@kanean/server": "workspace:*",
     "@kanean/shared": "workspace:*",
-    "@types/node": "^24.13.3",
+    "@types/node": "^24.19.5",
     "esbuild": "^0.28.2",
-    "vitest": "^4.1.11"
+    "vitest": "^5.1.2"
   }
 }

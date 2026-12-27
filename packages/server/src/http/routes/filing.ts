@@ -1,39 +1,32 @@
 import { Hono } from 'hono'
-import { FILING_TAX_KINDS, FILING_METHODS, type FilingTaxKind, type FilingMethod } from '@kanean/shared'
+import { FILING_TAX_KINDS, FILING_METHODS, isDate, type FilingTaxKind, type FilingMethod } from '@kanean/shared'
 import type { DbRouter } from '../../db/router.js'
 import type { BookVariables } from '../../books/middleware.js'
-import {
-  filingPrecheck,
-  buildFilingSheet,
-  createFilingRecord,
-  listFilingRecords,
-  deleteFilingRecord,
-  addFilingAttachment,
-} from '../../filing/service.js'
+import { addFilingAttachment, createFilingRecord, deleteFilingRecord, listFilingRecords } from '../../filing/records.js'
+import { buildFilingSheet, filingPrecheck } from '../../filing/service.js'
 import { bookHelpers, intParam } from '../helpers.js'
 
 /**
- * 申告の提出支援ルート（filing spec）。precheck・入力指示書は参照系（open 年度なしは 200＋null）、
- * 完了記録は更新系（open 年度なしは 400）。アーカイブ帳簿の 409 は withBook が共通処理。
+ * 申告の提出支援ルート（filing spec）。precheck・入力指示書は参照系（年度なしは 200＋null）、
+ * 完了記録は更新系（年度なしは 400）。アーカイブ帳簿の 409 は withBook が共通処理。
  */
 
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 const isTaxKind = (v: unknown): v is FilingTaxKind => FILING_TAX_KINDS.includes(v as FilingTaxKind)
 const isMethod = (v: unknown): v is FilingMethod => FILING_METHODS.includes(v as FilingMethod)
 
 export function filingRoutes(router: DbRouter): Hono<{ Variables: BookVariables }> {
   const app = new Hono<{ Variables: BookVariables }>()
-  const { dbOf, withOpenYearOrNull, requireOpenYear } = bookHelpers(router)
+  const { dbOf, withYearOrNull, requireYear } = bookHelpers(router)
 
   // 申告前チェック（決定的判定。「提出可能」は返さない）。
   app.get('/filing/precheck', (c) => {
-    const precheck = withOpenYearOrNull(c, (db, fyId) => filingPrecheck(db, fyId))
+    const precheck = withYearOrNull(c, (db, fyId) => filingPrecheck(db, fyId))
     return c.json({ precheck: precheck ?? null })
   })
 
   // 入力指示書（作成コーナー転記値一覧＋検算ブロック）。
   app.get('/filing/instruction-sheet', (c) => {
-    const sheet = withOpenYearOrNull(c, (db, fyId) => buildFilingSheet(db, fyId))
+    const sheet = withYearOrNull(c, (db, fyId) => buildFilingSheet(db, fyId))
     return c.json({ sheet: sheet ?? null })
   })
 
@@ -48,7 +41,7 @@ export function filingRoutes(router: DbRouter): Hono<{ Variables: BookVariables 
     return c.json({ records: listFilingRecords(dbOf(c), year) })
   })
 
-  // 完了記録の作成（open 年度に紐づく）。
+  // 完了記録の作成（選んだ年度に紐づく。帳簿の数字は変えないので、締めた年度にも記録できる）。
   app.post('/filing/records', async (c) => {
     const body = (await c.req.json().catch(() => null)) as {
       taxKind?: unknown
@@ -60,14 +53,12 @@ export function filingRoutes(router: DbRouter): Hono<{ Variables: BookVariables 
     if (!body || typeof body !== 'object') return c.json({ error: 'JSON body が必要' }, 400)
     if (!isTaxKind(body.taxKind)) return c.json({ error: `taxKind は ${FILING_TAX_KINDS.join(' / ')} のいずれか` }, 400)
     if (!isMethod(body.method)) return c.json({ error: `method は ${FILING_METHODS.join(' / ')} のいずれか` }, 400)
-    if (typeof body.submittedOn !== 'string' || !DATE_RE.test(body.submittedOn)) {
-      return c.json({ error: 'submittedOn (YYYY-MM-DD) が必要' }, 400)
-    }
+    if (!isDate(body.submittedOn)) return c.json({ error: '提出した日を YYYY-MM-DD で指定してください' }, 400)
     const receiptNumber = body.receiptNumber == null ? null : String(body.receiptNumber)
     const memo = body.memo == null ? null : String(body.memo)
     if (receiptNumber && receiptNumber.length > 100) return c.json({ error: 'receiptNumber が長すぎます' }, 400)
     if (memo && memo.length > 1000) return c.json({ error: 'memo が長すぎます' }, 400)
-    const { db, fyId } = requireOpenYear(c)
+    const { db, fyId } = requireYear(c)
     const record = createFilingRecord(db, fyId, {
       taxKind: body.taxKind,
       method: body.method,

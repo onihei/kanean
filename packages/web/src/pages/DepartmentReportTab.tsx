@@ -1,163 +1,94 @@
-import { useState } from 'react'
-import { COLORS, WARN_BANNER } from '../lib/styles.js'
-import { yen } from '../lib/format.js'
-import { useReport } from '../lib/hooks.js'
-import { usePeriodFilter } from '../lib/useListFilter.js'
-import { AccountLink, NoYear, CsvButton, SegTabs } from '../components/common.js'
-import { api, qsOf } from '../api.js'
-import type { DepartmentProfitAndLoss, DepartmentTrialBalance } from '../api.js'
+import { api, qsOf, type DepartmentColumn } from '../api.js'
+import { ReportPage, StatementTable, usePeriodControls } from '../components/report.js'
+import { useReportPeriod } from '../lib/period.js'
+import { useKept, useQuery } from '../lib/query.js'
+import { departmentPlLines, departmentTrialLines, type StatementLine } from '../lib/statement.js'
+import { formatHash } from '../nav/route.js'
+import { Empty, Loaded, Seg } from '../ui/layout.js'
 
-type DeptView = 'pl' | 'trial'
+type View = 'pl' | 'trial'
 
-const deptCell = (n: number) => (n ? yen(n) : '')
-/** 部門列が「未配賦」しか無い＝部門を付与した明細が無い。 */
-const onlyUnassigned = (cols: { departmentId: number | null }[]) =>
-  cols.length === 1 && cols[0].departmentId === null
-
+/** 部門別の損益計算書・試算表。 */
 export function DepartmentReportTab() {
-  const [view, setView] = useState<DeptView>('pl')
-  // 期間フィルタ（即時適用・月次ショートカット付き。アプリ共通の操作モデル＝lib/useListFilter #249）。
-  const { from, setFrom, to, setTo, month, pickMonth, clear, period } = usePeriodFilter()
-
-  const base = view === 'pl' ? '/api/reports/department-pl' : '/api/reports/department-trial-balance'
-  const csvPath = () => `${base}.csv${qsOf({ from: period.from, to: period.to })}`
-  const periodLabel = period.from ? `${period.from} 〜 ${period.to ?? ''}` : period.to ? `${period.to} 時点まで` : '年間'
-
+  const { period, setPeriod, range, label } = useReportPeriod()
+  const [view, setView] = useKept<View>('dept/view', 'pl')
+  const title = view === 'pl' ? '部門別損益計算書' : '部門別試算表'
   return (
-    <>
-      <h2>部門別{view === 'pl' ? '損益計算書' : '試算表'}<CsvButton path={csvPath()} filename={`${view === 'pl' ? '部門別損益計算書' : '部門別試算表'}.csv`} /></h2>
-      <p style={{ color: COLORS.muted, fontSize: 13 }}>部門を付与した確定済み明細の期中発生高（開始残高は含みません）。</p>
-      <SegTabs value={view} onChange={setView} options={[{ value: 'pl', label: '損益計算書' }, { value: 'trial', label: '試算表' }]} />
-      <section style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', margin: '0 0 0.75rem' }}>
-        <label style={{ color: COLORS.sub }}>月次 <input type="month" value={month} onChange={(e) => pickMonth(e.target.value)} /></label>
-        <span style={{ color: COLORS.border }}>|</span>
-        <label style={{ color: COLORS.sub }}>期間 <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-        <span style={{ color: COLORS.muted }}>〜</span>
-        <input type="date" value={to} onChange={(e) => setTo(e.target.value)} />
-        <button onClick={clear} className="btn">全期間</button>
-        <span style={{ color: COLORS.muted, fontSize: 13 }}>{periodLabel}</span>
-      </section>
-      {view === 'pl' ? <DeptPlView applied={period} /> : <DeptTrialView applied={period} />}
-    </>
+    <ReportPage
+      title={title}
+      period={label}
+      csv={{ path: `/api/reports/${view === 'pl' ? 'department-pl' : 'department-trial-balance'}.csv${qsOf({ ...range })}`, filename: `${title}_${label}.csv` }}
+      views={
+        <Seg
+          label="見方"
+          value={view}
+          onChange={setView}
+          options={[
+            { value: 'pl', label: '損益計算書' },
+            { value: 'trial', label: '試算表' },
+          ]}
+        />
+      }
+      controls={usePeriodControls(period, setPeriod)}
+    >
+      {view === 'pl' ? <Pl /> : <Trial />}
+    </ReportPage>
   )
 }
 
-function DeptNoData({ cols }: { cols: { departmentId: number | null }[] }) {
-  if (cols.length === 0) return <p style={{ color: COLORS.muted }}>該当期間の確定済み仕訳がありません。</p>
-  if (onlyUnassigned(cols))
-    return <p style={WARN_BANNER}>部門を付与した明細がありません。すべて「未配賦」として表示しています（明細に部門を設定すると部門別に分かれます）。</p>
-  return null
-}
+/** これより部門が多ければ、文字と余白を詰め、科目と合計を残して横に送れる表にする。 */
+const WIDE = 4
 
-function DeptPlView({ applied }: { applied: { from?: string; to?: string } }) {
-  const { data, err, loading } = useReport<DepartmentProfitAndLoss>(() => api.departmentPl(applied), [applied.from, applied.to])
-  if (loading) return <p>…</p>
-  if (err) return <p style={{ color: COLORS.error }}>{err}</p>
-  if (!data) return <NoYear />
-  const cols = data.departments
-
-  const Section = ({ title, sec }: { title: string; sec: DepartmentProfitAndLoss['sales'] }) => (
-    <>
-      <tr style={{ background: COLORS.bgSubtle, fontWeight: 600 }}>
-        <td className="sticky" style={{ background: COLORS.bgSubtle }}>{title}</td>
-        {sec.totalByDept.map((v, i) => <td key={i} className="num">{deptCell(v)}</td>)}
-        <td className="num">{yen(sec.total)}</td>
-      </tr>
-      {sec.rows.map((r) => (
-        <tr key={r.accountId}>
-          <td className="sticky" style={{ paddingLeft: 28 }}><AccountLink id={r.accountId} name={r.accountName} /></td>
-          {r.byDept.map((v, i) => <td key={i} className="num">{deptCell(v)}</td>)}
-          <td className="num">{yen(r.total)}</td>
-        </tr>
-      ))}
-    </>
-  )
-
+function Report({ departments, lines }: { departments: readonly DepartmentColumn[]; lines: readonly StatementLine[] }) {
+  const dense = departments.length > WIDE
+  const width = dense ? 88 : 124
   return (
-    <>
-      <DeptNoData cols={cols} />
-      {cols.length > 0 && (
-        <div style={{ overflowX: 'auto' }}>
-          <table className="tbl">
-            <thead>
-              <tr>
-                <th className="sticky">科目</th>
-                {cols.map((c) => <th key={c.departmentId ?? 'none'} className="num">{c.departmentName}</th>)}
-                <th className="num">合計</th>
-              </tr>
-            </thead>
-            <tbody>
-              <Section title="売上（収入）金額" sec={data.sales} />
-              {data.costOfSales.rows.length > 0 && <Section title="売上原価" sec={data.costOfSales} />}
-              <tr style={{ fontWeight: 600 }}>
-                <td className="sticky">売上総利益</td>
-                {data.grossProfitByDept.map((v, i) => <td key={i} className="num">{yen(v)}</td>)}
-                <td className="num">{yen(data.grossProfit)}</td>
-              </tr>
-              <Section title="経費" sec={data.expenses} />
-              <tr style={{ fontWeight: 700, borderTop: `2px solid ${COLORS.border}` }}>
-                <td className="sticky" style={{ color: COLORS.ok }}>当期所得（控除前所得金額）</td>
-                {data.netIncomeByDept.map((v, i) => <td key={i} className="num" style={{ color: COLORS.ok }}>{yen(v)}</td>)}
-                <td className="num" style={{ color: COLORS.ok }}>{yen(data.netIncome)}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      )}
-    </>
+    <StatementTable
+      dense={dense}
+      labelWidth={dense ? 128 : undefined}
+      columns={[...departments.map((d) => ({ label: d.departmentName, kind: 'money' as const, width })), { label: '合計', kind: 'money', width, stay: dense }]}
+      lines={lines}
+    />
   )
 }
 
-function DeptTrialView({ applied }: { applied: { from?: string; to?: string } }) {
-  const { data, err, loading } = useReport<DepartmentTrialBalance>(() => api.departmentTrialBalance(applied), [applied.from, applied.to])
-  if (loading) return <p>…</p>
-  if (err) return <p style={{ color: COLORS.error }}>{err}</p>
-  if (!data) return <NoYear />
-  const cols = data.departments
+function Pl() {
+  const { range } = useReportPeriod()
+  const query = useQuery('departmentPl', range, () => api.departmentPl(range))
+  return <Loaded query={query}>{(pl) => pl && (hasDepartments(pl.departments) ? <Report departments={pl.departments} lines={departmentPlLines(pl)} /> : <NoDepartments />)}</Loaded>
+}
 
+function Trial() {
+  const { range } = useReportPeriod()
+  const query = useQuery('departmentTrial', range, () => api.departmentTrialBalance(range))
   return (
-    <>
-      <DeptNoData cols={cols} />
-      {cols.length > 0 && (
-        <>
-          {!data.balanced && <p style={{ color: COLORS.error }}>⚠ 貸借不一致</p>}
-          <div style={{ overflowX: 'auto' }}>
-            <table className="tbl">
-              <thead>
-                <tr>
-                  <th className="sticky">区分 / 勘定科目</th>
-                  {cols.map((c) => <th key={c.departmentId ?? 'none'} className="num">{c.departmentName}</th>)}
-                  <th className="num">合計</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.rows.map((r) => (
-                  <tr key={r.accountId}>
-                    <td className="sticky">
-                      <span style={{ color: COLORS.muted, marginRight: 6, fontSize: 11 }}>{r.section}</span>
-                      <AccountLink id={r.accountId} name={r.accountName} />
-                    </td>
-                    {r.byDept.map((v, i) => <td key={i} className="num">{deptCell(v)}</td>)}
-                    <td className="num" style={{ fontWeight: 600 }}>{yen(r.total)}</td>
-                  </tr>
-                ))}
-              </tbody>
-              <tfoot>
-                <tr style={{ fontWeight: 600 }}>
-                  <td className="sticky">借方合計</td>
-                  {data.totalsByDept.map((t, i) => <td key={i} className="num">{deptCell(t.totalDebit)}</td>)}
-                  <td className="num">{yen(data.totalDebit)}</td>
-                </tr>
-                <tr style={{ fontWeight: 600 }}>
-                  <td className="sticky">貸方合計</td>
-                  {data.totalsByDept.map((t, i) => <td key={i} className="num">{deptCell(t.totalCredit)}</td>)}
-                  <td className="num">{yen(data.totalCredit)}</td>
-                </tr>
-              </tfoot>
-            </table>
-          </div>
-        </>
-      )}
-    </>
+    <Loaded query={query}>
+      {(tb) =>
+        tb &&
+        (hasDepartments(tb.departments) ? (
+          <>
+            <p className="note">部門ごとの期間中の動きです。繰り越した残高は部門に分かれていないので含みません。</p>
+            <Report departments={tb.departments} lines={departmentTrialLines(tb)} />
+          </>
+        ) : (
+          <NoDepartments />
+        ))
+      }
+    </Loaded>
+  )
+}
+
+const hasDepartments = (departments: readonly DepartmentColumn[]): boolean => departments.some((d) => d.departmentId !== null)
+
+function NoDepartments() {
+  return (
+    <Empty icon="dept" title="この期間に、部門の付いた仕訳はありません">
+      <p>
+        店舗や事業ごとに損益を分けたいときに使います。設定で部門を追加し、仕訳の「取引先・部門・行の摘要」で選んでください。
+      </p>
+      <a className="btn" href={formatHash({ tab: 'settings', settingsSection: 'departments' })}>
+        部門を追加する
+      </a>
+    </Empty>
   )
 }

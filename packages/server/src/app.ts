@@ -7,6 +7,7 @@ import { apiErrorHandler } from './http/errors.js'
 import { forecastRoutes } from './http/forecast.js'
 import { exportRoutes } from './http/export.js'
 import { importRoutes } from './http/import.js'
+import { backupRoutes } from './http/backups.js'
 import { ecSkillRoutes } from './http/ec.js'
 import { receiptSkillRoutes } from './http/receipts.js'
 import { bookRoutes } from './http/books.js'
@@ -16,6 +17,8 @@ import { mcpLinkRoutes } from './http/mcpLink.js'
 import { withMcpClientCheck } from './mcp/link.js'
 // ローカル連携の入口（デスクトップの unix socket）が要求に印を付けるために使う。
 export { tagSocketEntry } from './mcp/link.js'
+// 自動の控え。取る時機（アプリを閉じるときなど）は、デスクトップの側が決める。
+export { backupBooks, backupFolder } from './ops/bookBackups.js'
 import { withBook, type BookVariables } from './books/middleware.js'
 import { ensureAtLeastOneBook } from './books/resolve.js'
 
@@ -62,8 +65,8 @@ export function createApp(options: CreateAppOptions = {}): CreatedApp {
   const app = new Hono<{ Variables: BookVariables }>()
 
   // /api のエラー集約（issue #115）。route() マウントのサブアプリでは onError が効かないため
-  // 必ず root に登録する。素の Error→400+message（従来の per-route catch と同じ契約）、
-  // DomainError/NotFoundError→宣言ステータス、Hono 組込（bodyLimit 413 等）は素通し。
+  // 必ず root に登録する。日本語の message を持つ Error は利用者に見せる断り（400）、DomainError/NotFoundError は
+  // 宣言したステータス、Hono 組込（bodyLimit 413 等）は素通し。それ以外は記録して、一般的な文に替える（500）。
   app.onError(apiErrorHandler)
 
   app.get('/health', (c) => c.json({ ok: true, dataDir: dataDir() }))
@@ -81,12 +84,15 @@ export function createApp(options: CreateAppOptions = {}): CreatedApp {
   // 帳簿1冊ぶんの zip は証憑を含めば下の 25MB を当然に超えるので、この経路だけ上限が違う
   // （ops/http/import.ts が自前でストリームしながら数える）。withBook より前でもある＝
   // 取り込みは control plane への帳簿登録であり、対象帳簿の指定を前提にできない。
+  // パスは `/books/import`（CSV 明細取込の `/import` と同じパスに置くと、先に登録した側が
+  // 黙って横取りする。衝突は app.test.ts が合成後のルート表で検出する）。
   api.route('/', importRoutes(router))
   // 無制限ボディの遮断（/skill の bodyLimit と同趣旨）。証憑アップロードの上限20MB
   // （attachments/service.ts MAX_FILE_SIZE）が最大の正当ボディなので、それに余裕を持たせた値。
   // 以降に登録するルート（帳簿 API を含む）すべてに効かせる。
   api.use('*', bodyLimit({ maxSize: 25 * 1024 * 1024, onError: (c) => c.json({ error: 'request body が大きすぎます' }, 413) }))
   api.route('/', bookRoutes(router))
+  api.route('/', backupRoutes(router)) // 帳簿の控え（自動の控え・控えに戻す）
   api.route('/', appModeRoutes(router)) // アプリモード（じぶんの帳簿 / 事務所。app-mode spec）
   // AI 連携の疎通状態（web-app spec）。帳簿に属さないので withBook より前。
   api.route('/', mcpLinkRoutes(router, options.mcpBundleVersion ?? (() => null)))

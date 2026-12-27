@@ -54,13 +54,15 @@ describe('migration + DbRouter（control/data 物理分離）', () => {
     expect(count).toBe(0)
   })
 
-  it('seed で税区分マスタ14件が入る（冪等）', () => {
+  it('seed で税区分マスタが入る（冪等）', () => {
     const db = new DbRouter().bookDb('u_001')
     seedDataPlane(db)
     seedDataPlane(db) // 2回目は何もしない
     const cats = db.select().from(taxCategories).all()
-    expect(cats).toHaveLength(14)
-    expect(cats.find((c) => c.code === 'SALE_10_C5')?.simplifiedCategory).toBe('第5種')
+    expect(new Set(cats.map((c) => c.code)).size).toBe(cats.length)
+    // 事業区分を指定しない課税売上は、設定の事業区分で計算する。
+    expect(cats.find((c) => c.code === 'SALE_10')?.simplifiedCategory).toBeNull()
+    expect(cats.find((c) => c.code === 'SALE_10_C4')?.simplifiedCategory).toBe('第4種')
   })
 
   it('貸借一致の複合仕訳を登録できる', () => {

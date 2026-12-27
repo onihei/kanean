@@ -1,236 +1,810 @@
-import { useState, useEffect } from 'react'
-import { COLORS, SECTION, WARN_BANNER } from '../lib/styles.js'
+import { useState, type ReactNode } from 'react'
+import { api, type BlueReturnSummary, type ClosingStatus, type StockItem } from '../api.js'
+import {
+  closingSteps,
+  handoverSteps,
+  isPending,
+  prepaidNote,
+  unbookedEntries,
+  type ClosingStep,
+  type StepKey,
+  type StepState,
+} from '../lib/closing.js'
+import { deadlineText, todayIso } from '../lib/date.js'
 import { yen } from '../lib/format.js'
-import { NoYear, TaxAdvisorBanner, PdfButton, SegTabs } from '../components/common.js'
-import { ExpenseBreakdownPanel, MonthlySalesPurchasePanel } from '../components/breakdownPanels.js'
-import { useReport } from '../lib/hooks.js'
-import { BlueStatementForm } from './forms/BlueStatementForm.js'
-import { FormPreviewSwitch } from './forms/PdfFormPreview.js'
-import { api } from '../api.js'
-import type { BlueReturnSummary, BlueStatementReport, CapitalTransferPreview, RolloverPrecheck, RolloverResult } from '../api.js'
+import { settled, useQuery } from '../lib/query.js'
+import { useWorkspace } from '../lib/workspace.js'
+import { useReopenYear } from '../nav/reopenYear.js'
+import { formatHash, ledgerRoute, navigate } from '../nav/route.js'
+import { ScreenPage } from '../nav/ScreenPage.js'
+import { Icon, type IconName } from '../ui/Icon.js'
+import { MoneyInput } from '../ui/inputs.js'
+import { Kpi } from '../ui/Kpi.js'
+import { Callout, Loaded, Loading, Panel } from '../ui/layout.js'
+import { Money } from '../ui/Money.js'
+import { ask, attempt, Dialog } from '../ui/overlay.js'
 
+/** 決算の手順。帳簿を見て、済んだこと・残っていること・入れ直しが要ることを並べ、その場で決算の仕訳を入れる。 */
 export function ClosingTab() {
-  const [view, setView] = useState<'closing' | 'preview'>('closing')
+  const { year } = useWorkspace()
+  const status = useQuery('closingStatus', null, api.closingStatus)
+  const results = useResults()
+  return (
+    <ScreenPage
+      lead={
+        year.filedElsewhere
+          ? `${year.year}年分は、前の会計ソフトで申告ずみです`
+          : `${year.year}年1月1日〜12月31日の決算`
+      }
+    >
+      {!settled(status, ...results.queries) ? (
+        <Loading />
+      ) : (
+        <Loaded query={status}>
+          {(s) =>
+            year.filedElsewhere ? (
+              <Handover status={s} blue={results.blue} />
+            ) : (
+              <div className="stack">
+                <Results {...results} status={s} />
+                <Steps status={s} white={results.blue?.filingType === 'white'} />
+              </div>
+            )
+          }
+        </Loaded>
+      )}
+    </ScreenPage>
+  )
+}
+
+function useResults() {
+  const blue = useQuery('blueDeduction', null, api.blueDeduction)
+  const consumption = useQuery('consumptionTaxReturn', null, api.consumptionTaxReturn)
+  const income = useQuery('incomeTaxReturn', null, api.incomeTaxReturn)
+  return {
+    queries: [blue, consumption, income],
+    blue: blue.data,
+    consumption: consumption.data,
+    income: income.data,
+  }
+}
+
+const deductedNote = (name: string, amount: number): string =>
+  amount > 0 ? `${name} ${yen(amount)}を引いた後` : `${name}なし`
+
+/** いまの帳簿で計算した結果。決算の仕訳を入れるたびに動く。 */
+function Results({
+  blue,
+  consumption,
+  income,
+  status,
+}: ReturnType<typeof useResults> & { status: ClosingStatus }) {
+  const calc = consumption?.calc
+  const missing = unbookedEntries(status)
   return (
     <>
-      <SegTabs
-        value={view}
-        onChange={setView}
-        options={[{ value: 'closing', label: '決算整理' }, { value: 'preview', label: '青色決算書プレビュー' }]}
-      />
-      {view === 'preview' ? (
-        <BlueStatementPreview />
-      ) : (
-        <>
-          <TaxAdvisorBanner note="元入金振替は計算のみ（仕訳起票はしません）。翌期 opening_balances の元入金を決める参考値です。" />
-          <CapitalTransferPanel onRolled={() => {}} />
-          <BlueDeductionPanel />
-          <ExpenseBreakdownPanel
-            title="給料賃金の内訳（決算書2ページ目）"
-            note="従業員（補助科目）別。合計は損益の給料賃金⑳に一致します。"
-            nameHeader="従業員（補助科目）"
-            load={api.salaryBreakdown}
-          />
-          <ExpenseBreakdownPanel
-            title="地代家賃の内訳（決算書3ページ目）"
-            note="支払先（取引先）別・家事按分後の計上額。合計は損益の地代家賃㉓に一致します。"
-            nameHeader="支払先（取引先）"
-            load={api.rentBreakdown}
-          />
-          <ExpenseBreakdownPanel
-            title="専従者給与の内訳（決算書2ページ目）"
-            note="専従者（補助科目）別。合計は損益の専従者給与に一致します。"
-            nameHeader="専従者（補助科目）"
-            load={api.senjuBreakdown}
-          />
-          <MonthlySalesPurchasePanel />
-        </>
-      )}
+      <div className="kpis three">
+        {blue && (
+          <Kpi label="所得金額" value={blue.income} href={formatHash({ tab: 'statement' })}>
+            {blue.filingType === 'white'
+              ? deductedNote('事業専従者控除', blue.familyDeduction)
+              : deductedNote('青色申告特別控除', blue.deduction)}
+          </Kpi>
+        )}
+        {calc && (
+          <Kpi
+            label={calc.payable < 0 ? '戻ってくる消費税' : '納める消費税'}
+            value={Math.abs(calc.payable)}
+            href={formatHash({ tab: 'tax' })}
+          >
+            {calc.method === 'simplified'
+              ? '簡易課税'
+              : calc.method === 'special20'
+                ? '2割特例'
+                : '3割特例'}
+          </Kpi>
+        )}
+        {income && (
+          <Kpi
+            label={income.refund > 0 ? '戻ってくる所得税' : '納める所得税'}
+            value={income.refund > 0 ? income.refund : income.payable}
+            href={formatHash({ tab: 'incometax' })}
+          >
+            {prepaidNote(income) ?? '復興特別所得税を含む'}
+          </Kpi>
+        )}
+      </div>
+      {missing && <p className="muted small">{missing}を入れる前の額です。</p>}
     </>
   )
 }
 
-/** 青色申告決算書（一般用・4ページ）の官製様式 HTML プレビュー。 */
-function BlueStatementPreview() {
-  const { data, err, loading } = useReport<BlueStatementReport>(api.blueStatement)
-  if (loading) return <p>…</p>
-  if (err) return <p style={{ color: COLORS.error }}>{err}</p>
-  if (!data) return <NoYear />
+const STATE_ICON: Record<StepState, IconName> = {
+  done: 'ok',
+  todo: 'circle',
+  warn: 'warn',
+  off: 'none',
+  option: 'info',
+  skipped: 'circle',
+}
+
+function Steps({ status, white }: { status: ClosingStatus; white: boolean }) {
+  const { readOnly } = useWorkspace()
+  const { books, entries } = closingSteps(status, readOnly)
+  // 次にやる1つだけを目立たせる。
+  const next = [...books, ...entries].find(isPending)
+  const [counting, setCounting] = useState(false)
+  // 計算して入れる仕訳のうち、入っていないか古いもの。1つなら行のボタンで足りる。
+  const outdated = [
+    // ほかに償却の仕訳があるときは、固定資産の画面でどうするかを選んでもらう。
+    status.depreciation.upToDate || status.depreciation.outside.others.length > 0
+      ? null
+      : () => api.postDepreciation(),
+    status.proration.upToDate ? null : api.postProration,
+    status.allowance && !status.allowance.upToDate
+      ? () => api.postAllowance(status.allowance!.provided !== null && status.allowance!.limit > 0)
+      : null,
+    status.consumptionTax &&
+    status.consumptionTax.bookedAmount !== null &&
+    !status.consumptionTax.upToDate
+      ? () => api.accrueConsumptionTax(true)
+      : null,
+  ].filter((post) => post !== null)
+  const postAll = () =>
+    attempt(async () => {
+      // 償却・按分のあとの帳簿から次を計算するので、順に入れる。
+      for (const post of outdated) await post()
+    }, '決算の仕訳を入れました')
+
+  const actions = (step: ClosingStep): ReactNode =>
+    stepActions(step, status, step === next, () => setCounting(true))
+  const left = [...books, ...entries].filter(isPending).length
   return (
-    <FormPreviewSwitch
-      pdfPath="/api/tax-return/blue-statement-official.pdf"
-      pdfFilename="青色申告決算書_公式様式.pdf"
-      htmlNote="官製様式（青色申告決算書 一般用・損益／内訳／減価償却／貸借対照表の4ページ）の HTML 再現です。金額は「公式様式PDF」と同一集計。参考帳票につき税理士確認のうえ提出してください。"
-    >
-      <BlueStatementForm data={data} />
-    </FormPreviewSwitch>
+    <>
+      <StepPanel title="1. 帳簿をそろえる" steps={books} actions={readOnly ? undefined : actions}>
+        {{ openItems: status.openItems.length > 0 && <OpenItems status={status} /> }}
+      </StepPanel>
+      <StepPanel
+        title="2. 決算の仕訳を入れる"
+        note="12月31日の日付で入ります"
+        steps={entries}
+        actions={readOnly ? undefined : actions}
+        button={
+          !readOnly &&
+          outdated.length > 1 && (
+            <button type="button" className="btn btn-sm" onClick={postAll}>
+              まとめて入れる
+            </button>
+          )
+        }
+      />
+      <Finish status={status} left={left} white={white} />
+      {counting && <StockDialog items={status.stock.items} onClose={() => setCounting(false)} />}
+    </>
   )
 }
 
-function BlueDeductionPanel() {
-  const [data, setData] = useState<BlueReturnSummary | null>(null)
-  const [err, setErr] = useState('')
-  const [busy, setBusy] = useState(false)
-
-  const reload = () => {
-    api.blueDeduction().then(setData).catch((e) => setErr(String(e)))
-  }
-  useEffect(reload, [])
-
-  const toggle65 = async (qualifies: boolean) => {
-    setBusy(true)
-    setErr('')
-    try {
-      await api.setBlueDeduction65(qualifies)
-      reload()
-    } catch (e) {
-      setErr(String(e))
-    } finally {
-      setBusy(false)
-    }
-  }
-
+function StepPanel({
+  title,
+  note,
+  steps,
+  actions,
+  button,
+  children,
+}: {
+  title: string
+  note?: string
+  steps: readonly ClosingStep[]
+  actions?: (step: ClosingStep) => ReactNode
+  button?: ReactNode
+  /** 説明の下に足すもの。 */
+  children?: Partial<Record<StepKey, ReactNode>>
+}) {
   return (
-    <section style={SECTION}>
-      <h2>
-        青色申告特別控除・所得金額（㊸㊹㊺）
-        <PdfButton path="/api/tax-return/blue-statement.pdf" filename="青色申告決算書_損益.pdf" />
-        <PdfButton path="/api/tax-return/blue-statement-official.pdf" filename="青色申告決算書_公式様式.pdf" label="公式様式PDF" />
-      </h2>
-      <p style={{ color: COLORS.muted, fontSize: 13, margin: '0 0 12px' }}>
-        ㊸控除前所得 − ㊹青色申告特別控除 = ㊺所得金額（確定申告書の事業所得へ転記）。本システムは複式簿記前提。
-        「公式様式PDF」は国税庁様式に座標差込（損益＝1枚目・月別売上仕入／各種内訳／控除計算＝2枚目・減価償却＝3枚目・貸借対照表＝4枚目を記入）。
-      </p>
-      {err && <p style={{ color: COLORS.error }}>{err}</p>}
-      {!data ? (
-        <p style={{ color: COLORS.muted }}>…</p>
+    <Panel title={title} note={note} actions={button} flush>
+      <ul className="steps">
+        {steps.map((step) => (
+          <StepRow
+            key={`${step.key} ${step.title}`}
+            state={step.state}
+            title={step.title}
+            detail={step.detail}
+            actions={actions?.(step)}
+          >
+            {children?.[step.key]}
+          </StepRow>
+        ))}
+      </ul>
+    </Panel>
+  )
+}
+
+function StepRow({
+  state,
+  title,
+  detail,
+  actions,
+  children,
+}: Omit<ClosingStep, 'key'> & { actions?: ReactNode; children?: ReactNode }) {
+  return (
+    <li className={state}>
+      <Icon name={STATE_ICON[state]} size={18} />
+      <div className="grow">
+        <b>{title}</b>
+        <p>{detail}</p>
+        {children}
+      </div>
+      {actions && (
+        <div className="row" role="group" aria-label={title}>
+          {actions}
+        </div>
+      )}
+    </li>
+  )
+}
+
+/** 行の右に出す操作。main を付けた操作は、次にやる行（next）のときだけ主ボタンにする。 */
+function stepActions(
+  { key, state, ledger, documentId }: ClosingStep,
+  status: ClosingStatus,
+  next: boolean,
+  count: () => void,
+): ReactNode {
+  const { year } = status.filing
+  const button = (main: boolean): string => (main && next ? 'btn btn-sm btn-primary' : 'btn btn-sm')
+  const go = (href: string, label: string, main = false) => (
+    <a className={button(main)} href={href}>
+      {label}
+    </a>
+  )
+  const run = (label: string, work: () => Promise<unknown>, done?: string, main = true) => (
+    <button type="button" className={button(main)} onClick={() => void attempt(work, done)}>
+      {label}
+    </button>
+  )
+  const undo = (label: string, work: () => Promise<unknown>) => (
+    <button type="button" className="btn-link quiet muted small" onClick={() => void attempt(work)}>
+      {label}
+    </button>
+  )
+  const handlers: Partial<Record<StepKey, () => ReactNode>> = {
+    entries: () => {
+      const { confirmed, drafts, unbookedRows } = status.entries
+      if (state !== 'todo') return null
+      if (drafts > 0) return go(formatHash({ tab: 'services' }), '確認する', true)
+      if (unbookedRows > 0) return go(formatHash({ tab: 'raw' }), '明細を見る', true)
+      return confirmed === 0 && go(formatHash({ tab: 'services' }), '明細を取り込む', true)
+    },
+    suspense: () => ledger && go(formatHash(ledgerRoute('closing', ledger)), '元帳を見る', true),
+    balances: () =>
+      state === 'warn'
+        ? go(formatHash({ tab: 'reconcile' }), '差を調べる', true)
+        : state === 'off'
+          ? go(formatHash({ tab: 'bs' }), '貸借対照表を見る')
+          : go(formatHash({ tab: 'reconcile' }), '見る'),
+    oddBalance: () => ledger && go(formatHash(ledgerRoute('closing', ledger)), '元帳を見る', true),
+    invoiceGap: () =>
+      go(
+        formatHash({ tab: 'invoices', documentId: documentId ?? undefined }),
+        '請求書を見る',
+        true,
+      ),
+    openItems: () =>
+      state === 'done' ? (
+        undo('印を外す', () => api.setClosingCheck('openItems', false))
       ) : (
         <>
-          <label style={{ display: 'flex', gap: 8, alignItems: 'center', color: COLORS.sub, fontSize: 13, marginBottom: 12 }}>
-            <input type="checkbox" checked={data.qualifiesFor65} disabled={busy} onChange={(e) => toggle65(e.target.checked)} />
-            e-Tax電子申告 または 優良な電子帳簿の保存（65万円控除の要件を満たす）
-          </label>
-          <table className="tbl" style={{ maxWidth: 440 }}>
+          {go(formatHash({ tab: 'entry' }), '仕訳を入力')}
+          {run('確かめた', () => api.setClosingCheck('openItems', true))}
+        </>
+      ),
+    stock: () =>
+      !status.stock.manual && (
+        <button type="button" className={button(state === 'todo')} onClick={count}>
+          {state === 'done' ? '入れ直す' : '在庫の額を入れる'}
+        </button>
+      ),
+    ownUse: () =>
+      status.stock.ownUse === 0 &&
+      (state === 'done' ? (
+        undo('印を外す', () => api.setClosingCheck('ownUse', false))
+      ) : (
+        <>
+          {run('ない', () => api.setClosingCheck('ownUse', true), undefined, false)}
+          {go(formatHash({ tab: 'entry' }), '仕訳を入力', true)}
+        </>
+      )),
+    opening: () =>
+      state === 'off' ? (
+        status.checks.includes('noOpening') && undo('印を外す', () => api.setClosingCheck('noOpening', false))
+      ) : (
+        <>
+          {state === 'todo' && run(`${year}年に始めた`, () => api.setClosingCheck('noOpening', true), undefined, false)}
+          {go(formatHash({ tab: 'settings', settingsSection: 'opening' }), state === 'done' ? '見る' : '開始残高を入れる', true)}
+        </>
+      ),
+    compared: () => (
+      <>
+        {state === 'done' && undo('印を外す', () => api.setClosingCheck('compared', false))}
+        {go(formatHash({ tab: 'trial' }), '試算表を見る')}
+        {state !== 'done' && run('同じだった', () => api.setClosingCheck('compared', true))}
+      </>
+    ),
+    assets: () => state !== 'off' && go(formatHash({ tab: 'assets' }), '固定資産を見る', true),
+    depreciation: () => {
+      const { upToDate, bookedAmount, outside } = status.depreciation
+      const undecided = outside.others.length > 0
+      return (
+        <>
+          {go(
+            formatHash({ tab: 'assets' }),
+            state === 'off' ? '固定資産を追加' : '固定資産を見る',
+            undecided,
+          )}
+          {!upToDate &&
+            !undecided &&
+            run(
+              bookedAmount === null ? '仕訳を入れる' : '入れ直す',
+              () => api.postDepreciation(),
+              '減価償却の仕訳を入れました',
+            )}
+        </>
+      )
+    },
+    proration: () => {
+      if (status.proration.count === 0 && status.proration.upToDate) {
+        return state === 'done' ? (
+          undo('印を外す', () => api.setClosingCheck('proration', false))
+        ) : (
+          <>
+            {run('ない', () => api.setClosingCheck('proration', true), undefined, false)}
+            {go(formatHash({ tab: 'proration' }), '割合を決める', true)}
+          </>
+        )
+      }
+      return (
+        <>
+          {go(formatHash({ tab: 'proration' }), '割合を見る')}
+          {!status.proration.upToDate &&
+            run(
+              state === 'todo' ? '仕訳を入れる' : '入れ直す',
+              api.postProration,
+              '家事按分の仕訳を入れました',
+            )}
+        </>
+      )
+    },
+    allowance: () => {
+      const { limit, carried, provided, manual } = status.allowance!
+      const provide = (label: string, main: boolean) =>
+        run(label, () => api.postAllowance(true), `貸倒引当金を${year}年の経費に入れました`, main)
+      if (manual) return null
+      if (state === 'warn')
+        return limit > 0
+          ? provide('入れ直す', true)
+          : run('入れ直す', () => api.postAllowance(false), '貸倒引当金の仕訳を入れ直しました')
+      return (
+        <>
+          {provided !== null && undo('取り消す', () => api.postAllowance(false))}
+          {state === 'todo' &&
+            run(
+              '戻すだけ',
+              () => api.postAllowance(false),
+              `${year - 1}年の${yen(carried)}を収入に戻しました`,
+              limit === 0,
+            )}
+          {provided === null &&
+            limit > 0 &&
+            provide(
+              state === 'todo' ? `${year}年の分も入れる` : `${year}年の経費にする`,
+              state === 'todo',
+            )}
+        </>
+      )
+    },
+    consumptionTax: () => (
+      <>
+        {state !== 'option' && undo('取り消す', () => api.accrueConsumptionTax(false))}
+        {state !== 'done' &&
+          run(
+            state === 'option' ? `${year}年の経費にする` : '入れ直す',
+            () => api.accrueConsumptionTax(true),
+            '消費税を未払に計上しました',
+          )}
+      </>
+    ),
+  }
+  return handlers[key]?.()
+}
+
+/** 期末に残っている売掛金・未払金など。押すと元帳で相手を確かめられる。 */
+function OpenItems({ status: { openItems } }: { status: ClosingStatus }) {
+  return (
+    <p className="step-figures">
+      いま残っている額:
+      {openItems.map((i) => (
+        <a key={i.accountId} href={formatHash({ tab: 'closing', ledgerAccountId: i.accountId })}>
+          {i.name} {yen(i.balance)}
+        </a>
+      ))}
+    </p>
+  )
+}
+
+/** 期末の在庫を入れる。使っていない科目（製品・材料など）は、開くまで隠す。 */
+function StockDialog({ items, onClose }: { items: readonly StockItem[]; onClose: () => void }) {
+  const [amounts, setAmounts] = useState<Record<number, number | null>>(() =>
+    Object.fromEntries(items.map((i) => [i.accountId, i.closing])),
+  )
+  const [all, setAll] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const shown = items.filter((i, at) => all || at === 0 || i.opening > 0 || (i.closing ?? 0) > 0)
+  const save = async () => {
+    setBusy(true)
+    const ok = await attempt(
+      () =>
+        api.postStock(
+          items.map((i) => ({ accountId: i.accountId, amount: amounts[i.accountId] ?? 0 })),
+        ),
+      '棚卸の仕訳を入れました',
+    )
+    setBusy(false)
+    if (ok) onClose()
+  }
+  return (
+    <Dialog
+      title="期末の在庫"
+      onClose={onClose}
+      foot={
+        <>
+          <button type="button" className="btn" onClick={onClose}>
+            キャンセル
+          </button>
+          <button type="submit" form="stock" className="btn btn-primary" disabled={busy}>
+            仕訳を入れる
+          </button>
+        </>
+      }
+    >
+      <form
+        id="stock"
+        className="stack"
+        onSubmit={(e) => {
+          e.preventDefault()
+          void save()
+        }}
+      >
+        <p className="sub">
+          12月31日に残っていた数を数えて、仕入れた値段（税込）の合計を入れます。残っていなければ0のままにします。
+        </p>
+        <table className="plain-table stock">
+          <thead>
+            <tr>
+              <th />
+              <th className="num">期首</th>
+              <th className="num">期末</th>
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((i, at) => (
+              <tr key={i.accountId}>
+                <th>{i.name}</th>
+                <td className="num">
+                  <Money v={i.opening} zero="0" />
+                </td>
+                <td className="num">
+                  <MoneyInput
+                    aria-label={`${i.name}の期末の額`}
+                    data-autofocus={at === 0 || undefined}
+                    placeholder="0"
+                    value={amounts[i.accountId] ?? null}
+                    onChange={(v) => setAmounts({ ...amounts, [i.accountId]: v })}
+                  />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {shown.length < items.length && (
+          <button
+            type="button"
+            className="btn-link small"
+            style={{ alignSelf: 'start' }}
+            onClick={() => setAll(true)}
+          >
+            製品・材料・仕掛品を分けて入れる
+          </button>
+        )}
+      </form>
+    </Dialog>
+  )
+}
+
+const dueText = (iso: string): string => {
+  const date = deadlineText(iso)
+  return iso < todayIso()
+    ? `期限の${date}を過ぎています。提出が済んでいれば、確定申告の画面で記録を残せます`
+    : `${date}まで`
+}
+
+/** 前の会計ソフトで申告した年度。決算はやり直さず、移した数字が合っているかだけを確かめて締める。 */
+function Handover({
+  status,
+  blue,
+}: {
+  status: ClosingStatus
+  blue: BlueReturnSummary | null | undefined
+}) {
+  const { year, readOnly, reloadYears } = useWorkspace()
+  const steps = handoverSteps(status, readOnly)
+  const next = steps.find(isPending)
+  const closing: ClosingStep = {
+    key: 'close',
+    state: readOnly ? 'done' : 'todo',
+    title: `${year.year}年度を締める`,
+    detail: readOnly
+      ? `締めてあります。${year.year}年度の仕訳は変更できません`
+      : `${year.year}年度の仕訳を変更できないようにして、${year.year + 1}年度の開始残高を確定します`,
+  }
+  const fileHere = () =>
+    attempt(async () => {
+      await api.setClosingCheck('elsewhere', false)
+      await reloadYears()
+    })
+  return (
+    <div className="stack">
+      <StepPanel
+        title="前の会計ソフトからの引き継ぎ"
+        steps={[...steps, closing]}
+        actions={(step) => {
+          if (step.key === 'close')
+            return (
+              <CloseYear
+                left={steps.filter(isPending).length}
+                filed
+                drafts={status.entries.drafts}
+                main={next === undefined}
+              />
+            )
+          return !readOnly && stepActions(step, status, step === next, () => {})
+        }}
+      >
+        {{
+          compared: blue && (
+            <p className="step-figures">
+              この帳簿の数字:
+              <a href={formatHash({ tab: 'pl' })}>
+                {blue.filingType === 'white' ? '専従者控除' : '特別控除'}の前の所得{' '}
+                {yen(blue.incomeBeforeDeduction)}
+              </a>
+              <a href={formatHash({ tab: 'bs' })}>貸借対照表</a>
+            </p>
+          ),
+        }}
+      </StepPanel>
+      {!readOnly && (
+        <p className="muted small">
+          まだ申告していないときは、
+          <button type="button" className="btn-link" onClick={() => void fileHere()}>
+            この帳簿で申告する
+          </button>
+          に切り替えます。
+        </p>
+      )}
+    </div>
+  )
+}
+
+/** 申告書を確かめて出し、年度を締める。 */
+function Finish({ status, left, white }: { status: ClosingStatus; left: number; white: boolean }) {
+  const { year, years, readOnly, reloadYears } = useWorkspace()
+  const { incomeTax, consumption } = status.filing
+  const filings = [
+    {
+      key: 'consumptionFiling' as const,
+      title: '消費税の申告書を確かめる',
+      tab: 'tax' as const,
+      state: consumption,
+    },
+    {
+      key: 'incomeTaxFiling' as const,
+      title: '所得税の申告書を確かめる',
+      tab: 'incometax' as const,
+      state: incomeTax,
+    },
+  ].flatMap((f) => (f.state ? [{ ...f, ...f.state }] : []))
+  const see = (tab: 'statement' | 'tax' | 'incometax' | 'filing', label = '見る') => (
+    <a className="btn btn-sm" href={formatHash({ tab })}>
+      {label}
+    </a>
+  )
+  const filed = filings.every((f) => f.filed)
+  // 乗り換えた人の、いちばん古い年度。申告は前の会計ソフトで済ませているかもしれない。
+  const maybeElsewhere =
+    !readOnly &&
+    filings.every((f) => !f.filed) &&
+    todayIso() > year.endDate &&
+    years.every((y) => y.year >= year.year || y.filedElsewhere)
+  const markElsewhere = () =>
+    attempt(async () => {
+      await api.setClosingCheck('elsewhere', true)
+      await reloadYears()
+    })
+  /** これからやること。締めた年度では、もう急がせない。 */
+  const ahead: StepState = readOnly ? 'off' : 'todo'
+  return (
+    <Panel title="3. 申告して、年度を締める" flush>
+      <ul className="steps">
+        <StepRow
+          state={status.balanced ? (left > 0 ? ahead : 'done') : 'warn'}
+          title={white ? '収支内訳書に書く金額を確かめる' : '青色申告決算書を確かめる'}
+          detail={
+            status.balanced
+              ? left > 0
+                ? `上の残り${left}つが済むと、金額が固まります`
+                : '貸借対照表の左右の合計は一致しています'
+              : '貸借対照表の左右の合計が一致していません。開始残高を確かめてください'
+          }
+          actions={see('statement')}
+        />
+        {filings.map((f) => (
+          <StepRow
+            key={f.key}
+            state={f.difference ? 'warn' : f.filed ? 'done' : ahead}
+            title={f.title}
+            detail={
+              f.difference
+                ? `提出したときは${yen(f.difference.filed)}、いまの帳簿では${yen(f.difference.now)}です`
+                : f.filed
+                  ? '提出の記録があります'
+                  : dueText(f.due)
+            }
+            actions={see(f.tab)}
+          />
+        ))}
+        <StepRow
+          state={filed ? 'done' : ahead}
+          title="提出する"
+          detail={
+            filed
+              ? '提出の記録があります'
+              : readOnly
+                ? '提出の記録がありません。出していれば、日付と受付番号を残せます'
+                : '確定申告書等作成コーナーへの入力を順に案内し、提出した日と受付番号を残します'
+          }
+          actions={
+            <>
+              {maybeElsewhere && (
+                <button
+                  type="button"
+                  className="btn-link quiet muted small"
+                  onClick={() => void markElsewhere()}
+                >
+                  前の会計ソフトで申告した
+                </button>
+              )}
+              {see('filing', '確定申告へ')}
+            </>
+          }
+        />
+        <StepRow
+          state={readOnly ? 'done' : 'todo'}
+          title={`${year.year}年度を締める`}
+          detail={
+            readOnly
+              ? `締めてあります。${year.year}年度の仕訳は変更できません`
+              : `${year.year}年度の仕訳を変更できないようにして、${year.year + 1}年度の開始残高を確定します。提出したあとに行います`
+          }
+          actions={<CloseYear left={left} filed={filed} drafts={status.entries.drafts} />}
+        />
+      </ul>
+    </Panel>
+  )
+}
+
+function CloseYear({
+  left,
+  filed,
+  drafts,
+  main = false,
+}: {
+  left: number
+  filed: boolean
+  drafts: number
+  main?: boolean
+}) {
+  const { year, readOnly, reloadYears } = useWorkspace()
+  const reopen = useReopenYear()
+  const close = async () => {
+    const [precheck, transfer] = await Promise.all([
+      api.rolloverPrecheck(),
+      api.capitalTransferPreview(),
+    ])
+    const { pending, ignored } = precheck.unprocessedRaw
+    const warnings = [
+      todayIso() <= year.endDate &&
+        `${year.year}年はまだ終わっていません。12月31日までの残りの取引を入れられなくなります`,
+      left > 0 && `${year.filedElsewhere ? '引き継ぎ' : '決算'}の手順が${left}つ残っています`,
+      !filed && '提出の記録がまだありません',
+      drafts > 0 && `確認待ちの仕訳が${drafts}件残っています。確定も変更もできなくなります`,
+    ].filter((w) => w !== false)
+    const { ok } = await ask({
+      title: `${year.year}年度を締めますか？`,
+      body: (
+        <div className="stack">
+          {warnings.length > 0 && (
+            <Callout kind="warn">
+              {warnings.length === 1 ? (
+                `${warnings[0]}。`
+              ) : (
+                <ul className="bullets">
+                  {warnings.map((w) => (
+                    <li key={w}>{w}</li>
+                  ))}
+                </ul>
+              )}
+            </Callout>
+          )}
+          {pending + ignored > 0 && (
+            <p>
+              仕訳にしていない取込明細が{pending + ignored}件あります（未処理 {pending}件・除外{' '}
+              {ignored}件）。締めると、仕訳にできなくなります。
+            </p>
+          )}
+          <table className="plain-table">
             <tbody>
+              {[
+                { label: 'いまの元入金', amount: transfer.priorMotoire },
+                {
+                  label: `${year.year}年の所得（特別控除の前）`,
+                  amount: transfer.incomeBeforeDeduction,
+                },
+                { label: '事業主借', amount: transfer.ownerLoan },
+                { label: '事業主貸', amount: transfer.ownerDraw, less: true },
+              ].map(({ label, amount, less }) => (
+                <tr key={label}>
+                  <th>{label}</th>
+                  <td className="num">
+                    <Money v={amount} less={less} zero="0" />
+                  </td>
+                </tr>
+              ))}
               <tr>
-                <td>㊸ 控除前所得金額</td>
-                <td className="num">{yen(data.incomeBeforeDeduction)}</td>
-              </tr>
-              <tr>
-                <td>㊹ 青色申告特別控除額<span style={{ color: COLORS.muted, fontSize: 13 }}>（限度 {yen(data.deductionLimit)}）</span></td>
-                <td className="num">− {yen(data.deduction)}</td>
-              </tr>
-              <tr style={{ fontWeight: 600, color: COLORS.ok, borderTop: `2px solid ${COLORS.border}` }}>
-                <td>㊺ 所得金額</td>
-                <td className="num">{yen(data.income)}</td>
+                <th className="strong">{year.year + 1}年度の元入金</th>
+                <td className="num strong">
+                  <Money v={transfer.nextMotoire} zero="0" />
+                </td>
               </tr>
             </tbody>
           </table>
-          <p style={{ color: COLORS.muted, fontSize: 13, marginTop: 8 }}>判定: {data.basis}</p>
-        </>
-      )}
-    </section>
-  )
-}
-
-function CapitalTransferPanel({ onRolled }: { onRolled: () => void }) {
-  const [preview, setPreview] = useState<CapitalTransferPreview | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState('')
-  const [confirming, setConfirming] = useState(false)
-  const [rolled, setRolled] = useState<RolloverResult | null>(null)
-  // 繰越前の警告（[[web-app]]「繰越前の未処理明細の提示」）。繰越はブロックしない。
-  const [precheck, setPrecheck] = useState<RolloverPrecheck | null>(null)
-
-  useEffect(() => {
-    api.rolloverPrecheck().then(setPrecheck).catch(() => setPrecheck(null))
-  }, [rolled])
-
-  const run = async () => {
-    setBusy(true)
-    setErr('')
-    try {
-      setPreview(await api.capitalTransferPreview())
-    } catch (e) {
-      setErr(`エラー: ${e}`)
-    } finally {
-      setBusy(false)
+          <p className="muted small">あとから直すことがあれば、締めを取り消せます。</p>
+        </div>
+      ),
+      okLabel: warnings.length > 0 ? 'このまま締める' : '締める',
+      careful: warnings.length > 0,
+    })
+    if (!ok) return
+    if (await attempt(api.executeRollover, `${year.year}年度を締めました`)) {
+      await reloadYears()
+      navigate({ tab: 'closing', year: year.year })
     }
   }
-
-  const rollover = async () => {
-    setBusy(true)
-    setErr('')
-    try {
-      const result = await api.executeRollover()
-      setRolled(result)
-      setConfirming(false)
-      setPreview(null)
-      onRolled()
-    } catch (e) {
-      setErr(`エラー: ${e}`)
-    } finally {
-      setBusy(false)
-    }
+  if (readOnly) {
+    return (
+      reopen && (
+        <button type="button" className="btn btn-sm" onClick={() => void reopen()}>
+          締めを取り消す
+        </button>
+      )
+    )
   }
-
-  const Row = ({ label, amount, sign }: { label: string; amount: number; sign?: '+' | '−' }) => (
-    <tr>
-      <td>{sign ? `${sign} ` : ''}{label}</td>
-      <td className="num">{yen(amount)}</td>
-    </tr>
-  )
-
   return (
-    <section style={SECTION}>
-      <h2>元入金振替（期末処理）</h2>
-      <p style={{ color: COLORS.muted, fontSize: 13, margin: '0 0 12px' }}>
-        翌期首元入金 ＝ 前期末元入金 ＋ 当期所得 ＋ 事業主借 − 事業主貸。<b>計算のみで仕訳は起票しません</b>
-        （翌期 opening_balances の元入金を決める値。年度繰越での反映は別途）。
-      </p>
-      <button disabled={busy} onClick={run} className="btn btn-ok">振替を計算</button>
-      {err && <p style={{ color: COLORS.error }}>{err}</p>}
-      {preview && (
-        <table className="tbl" style={{ width: '100%', maxWidth: 480, marginTop: 12 }}>
-          <tbody>
-            <Row label="前期末元入金" amount={preview.priorMotoire} />
-            <Row label="当期所得（控除前所得金額）" amount={preview.incomeBeforeDeduction} sign="+" />
-            <Row label="事業主借 期末残高" amount={preview.ownerLoan} sign="+" />
-            <Row label="事業主貸 期末残高" amount={preview.ownerDraw} sign="−" />
-            <tr style={{ fontWeight: 600, color: COLORS.ok, borderTop: `2px solid ${COLORS.border}` }}>
-              <td>翌期首元入金</td>
-              <td className="num">{yen(preview.nextMotoire)}</td>
-            </tr>
-          </tbody>
-        </table>
-      )}
-
-      <h3 style={{ color: COLORS.sub, marginTop: '1.5rem' }}>年度繰越（当期を確定し翌期へ）</h3>
-      <p style={WARN_BANNER}>
-        ⚠ この操作は当期を <b>確定（closed）</b> し編集をロックします。翌期を作成し、資産・負債の期末残高と
-        元入金（＝翌期首元入金）を翌期の開始残高として繰越します。<b>確定申告内容の税理士確認後</b>に実行してください。
-      </p>
-      {!rolled && precheck && precheck.unprocessedRaw.pending + precheck.unprocessedRaw.ignored > 0 && (
-        <p style={{ color: COLORS.warn, fontSize: 13, margin: '8px 0' }}>
-          当期に未処理の取込明細が {precheck.unprocessedRaw.pending + precheck.unprocessedRaw.ignored} 件あります
-          （未仕訳 {precheck.unprocessedRaw.pending} ／ 除外 {precheck.unprocessedRaw.ignored}）。
-          <b>繰越後は仕訳化できなくなります</b>（明細は証跡として残ります）。必要なら先に取込明細タブで処理してください。
-        </p>
-      )}
-      {rolled && (
-        <p style={{ color: COLORS.ok }}>
-          繰越しました（翌期 開始残高 {rolled.generated} 件・元入金 {yen(rolled.nextMotoire)}）。
-        </p>
-      )}
-      {!confirming ? (
-        <button disabled={busy} onClick={() => setConfirming(true)} className="btn btn-ok">年度繰越を実行…</button>
-      ) : (
-        <span style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}>
-          <span style={{ color: COLORS.error, fontSize: 13 }}>当期を確定して翌期へ繰越します。よろしいですか？</span>
-          <button disabled={busy} onClick={rollover} style={{ background: COLORS.error, color: '#fff', border: 'none', borderRadius: 6, padding: '4px 12px', cursor: 'pointer' }}>確定して繰越</button>
-          <button disabled={busy} onClick={() => setConfirming(false)} className="btn">キャンセル</button>
-        </span>
-      )}
-    </section>
+    <button
+      type="button"
+      className={main ? 'btn btn-sm btn-primary' : 'btn btn-sm'}
+      onClick={() => void attempt(close)}
+    >
+      締める
+    </button>
   )
 }

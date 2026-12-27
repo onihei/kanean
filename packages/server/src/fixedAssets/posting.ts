@@ -1,183 +1,164 @@
-import type { RecordMethod, DepreciationPostingResult } from '@kanean/shared'
-export type { RecordMethod, DepreciationPostingResult }
-import { and, eq, inArray, isNull, notInArray, or } from 'drizzle-orm'
-import { yen } from '@kanean/shared'
+import { and, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm'
+import { yen, type AssetPostingState, type AssetYearView, type DepreciationPostingResult, type OutsideChoice, type RecordMethod } from '@kanean/shared'
 import type { DataDb, DataTx } from '../db/router.js'
-import { requireAccountIdByName as accountIdByName } from '../db/lookups.js'
-import {
-  businessSettings,
-  depreciationEntries,
-  fiscalYears,
-  fixedAssets,
-  journalEntries,
-  journalLines,
-} from '../db/data/schema.js'
-import { buildSchedule, type AssetYearView } from './register.js'
+import { bookedClosingEntries, closingEntriesState, debitTo, replaceClosingEntries, type ClosingEntry, type ClosingLine } from '../closing/entries.js'
+import { findAccountIdByName, requireAccountIdByName, requireFiscalYear } from '../db/lookups.js'
+import { depreciationEntries, journalEntries, journalLines } from '../db/data/schema.js'
+import { deleteEntry } from '../journal/entries.js'
+import { ACCUMULATED, assetAccounts, DEPRECIATION, OWNER_DRAW, recordMethodOf, writesOffDirectly } from './accounts.js'
+import { matchedOutside, syncOutsideDepreciation, unmatchedOutside } from './outside.js'
+import { assetYears, isGoneBy, keepsDepreciating, listAssetRows, minorSpecialCap, yearOf, type AssetRow } from './rows.js'
 
 /**
- * 減価償却の仕訳起票（accounting-spec §8）。
- * 期末（年度終了日）に資産ごとの償却仕訳を生成し depreciation_entries へ永続化する。
- *   借) 減価償却費   = 必要経費算入額（business_amount）
- *   借) 事業主貸     = 家事分（household_amount、按分ありのとき）
- *   貸) 減価償却累計額（間接法）/ 対象資産（直接法） = 本年分償却費（全額）
- * source='depreciation' で、再実行時は当年度分を洗い替え（§6/§7 と同方針）。confirmed で起票。
+ * 減価償却の仕訳（accounting-spec §8）。期末の日付で資産ごとに1本。
+ *   借) 減価償却費 = 必要経費になる額 / 借) 事業主貸 = 家事分 / 貸) 減価償却累計額（間接法）か資産の科目 = 償却費の全額
  */
 
-const yearOf = (iso: string): number => Number(iso.slice(0, 4))
-
-function recordMethodOf(db: DataDb): RecordMethod {
-  const s = db.select({ m: businessSettings.depreciationRecordMethod }).from(businessSettings).all()[0]
-  return s?.m === 'direct' ? 'direct' : 'indirect'
+interface DepreciationPlan {
+  recordMethod: RecordMethod
+  /** 起こす仕訳と、その元になった償却。year が null なら累計額の振替だけ。 */
+  items: { asset: AssetRow; year: AssetYearView | null; entry: ClosingEntry }[]
+  skipped: AssetPostingState['skipped']
 }
 
-/**
- * 当年度の「期末一括起票（source='depreciation'）」分を洗い替える。
- * depreciation_entries は、除却処理が起票した月割償却（source='retirement' に紐づく行）を
- * **残しつつ**、それ以外（期末一括起票分・仕訳手動削除で journalEntryId=null になった孤立行）を
- * 当年度分まとめて削除する。journalEntryId IN (...) だけだと deleteEntry が残す孤立行
- * （entries.ts: FK 解除で null 化）を消せず、再起票で二重計上になるため当年度横断で消す。
- */
-function clearExisting(db: DataDb | DataTx, fiscalYearId: number): void {
-  const existing = db
-    .select({ id: journalEntries.id })
-    .from(journalEntries)
-    .where(and(eq(journalEntries.fiscalYearId, fiscalYearId), eq(journalEntries.source, 'depreciation')))
-    .all()
-    .map((e) => e.id)
-
-  // 処分処理（除却 source='retirement' / 売却 source='sale'）が起票した月割償却に紐づく
-  // depreciation_entries は保護する。
-  const disposalEntryIds = db
-    .select({ id: journalEntries.id })
-    .from(journalEntries)
-    .where(and(eq(journalEntries.fiscalYearId, fiscalYearId), inArray(journalEntries.source, ['retirement', 'sale'])))
-    .all()
-    .map((e) => e.id)
-  // 保護対象を除いた当年度の depreciation_entries（孤立行 journalEntryId=null を含む）を削除。
-  db.delete(depreciationEntries)
-    .where(
-      disposalEntryIds.length > 0
-        ? and(
-            eq(depreciationEntries.fiscalYearId, fiscalYearId),
-            or(isNull(depreciationEntries.journalEntryId), notInArray(depreciationEntries.journalEntryId, disposalEntryIds)),
-          )
-        : eq(depreciationEntries.fiscalYearId, fiscalYearId),
-    )
-    .run()
-
-  if (existing.length > 0) {
-    db.delete(journalLines).where(inArray(journalLines.entryId, existing)).run()
-    db.delete(journalEntries).where(inArray(journalEntries.id, existing)).run()
-  }
+/** 償却の仕訳の明細。 */
+export function depreciationLines(db: DataDb, year: AssetYearView, creditAccountId: number): ClosingLine[] {
+  const lines: ClosingLine[] = [
+    { side: 'debit', accountId: requireAccountIdByName(db, DEPRECIATION), amount: year.businessAmount },
+    { side: 'debit', accountId: requireAccountIdByName(db, OWNER_DRAW), amount: year.householdAmount },
+    { side: 'credit', accountId: creditAccountId, amount: year.depreciationAmount },
+  ]
+  return lines.filter((l) => l.amount > 0)
 }
 
-/** open でなくとも明示した年度に対して起票する。 */
-export function postDepreciation(db: DataDb, fiscalYearId: number): DepreciationPostingResult {
-  const fy = db.select().from(fiscalYears).where(eq(fiscalYears.id, fiscalYearId)).all()[0]
-  if (!fy) throw new Error(`会計年度 ${fiscalYearId} が見つかりません`)
-  const targetYear = yearOf(fy.startDate)
+/** 台帳から、この年度の償却の仕訳を計算する（書き込まない）。外から入れた仕訳がある資産は、除く。 */
+function planDepreciation(db: DataDb, fiscalYearId: number): DepreciationPlan {
+  const { startDate } = requireFiscalYear(db, fiscalYearId)
+  const target = yearOf(startDate)
   const recordMethod = recordMethodOf(db)
+  const accounts = assetAccounts(db)
+  const accumulatedId = recordMethod === 'indirect' ? requireAccountIdByName(db, ACCUMULATED) : null
+  const accumulated = recordMethod === 'indirect' ? accumulatedByAsset(db, startDate) : new Map<number, number>()
+  const outside = new Set(matchedOutside(db, fiscalYearId).map((m) => m.assetId))
 
-  const depExpenseId = accountIdByName(db, '減価償却費')
-  const ownerDrawId = accountIdByName(db, '事業主貸')
-  const accumulatedId = recordMethod === 'indirect' ? accountIdByName(db, '減価償却累計額') : 0
-
-  const now = new Date().toISOString()
-  const skipped: DepreciationPostingResult['skipped'] = []
-  let posted = 0
-  let totalDepreciation = 0
-  let totalBusinessAmount = 0
-
-  // 少額減価償却資産特例（措法28の2）の年間300万円上限（資産横断・取得価額ベース）。
-  const MINOR_SPECIAL_CAP = 3_000_000
+  const items: DepreciationPlan['items'] = []
+  const skipped: DepreciationPlan['skipped'] = []
   let minorSpecialTotal = 0
+  for (const asset of listAssetRows(db)) {
+    // 手放した資産は、その年の償却も処分の仕訳と一緒に入れてある。一括償却だけは手放したあとも続く。
+    if (isGoneBy(asset, target) && !keepsDepreciating(asset)) continue
+    const direct = writesOffDirectly(asset, accounts, recordMethod)
+    const creditAccountId = direct ? asset.accountId : accumulatedId
+    // いまは資産から直接引く物で、前の年度に累計額へ溜めた分があれば、資産の科目へ振り替える。
+    const carried = direct && accumulatedId !== null && asset.accountId !== null ? (accumulated.get(asset.id) ?? 0) : 0
+    let year = assetYears(db, asset)?.years.find((y) => y.year === target) ?? null
 
-  // 少額特例の300万上限は枠を埋める順序で結果が変わるため、一覧表示（listFixedAssets）と
-  // 同じ管理No→id順に固定する（DB返却順依存を排除し、利用者の見える順と一致させる）。
-  // 通常は status='active' のみだが、一括償却資産（lump_sum）は除却・売却後も3年均等償却を継続する
-  // （spec §5・所令§139）ため、処分済み（status='retired'/'sold'）の lump_sum も対象に含める。
-  // 3年枠を超えた年は buildSchedule が該当年を返さず（cur 不在で skip）自然に止まる。
-  const assets = db
-    .select()
-    .from(fixedAssets)
-    .where(or(eq(fixedAssets.status, 'active'), and(eq(fixedAssets.depreciationMethod, 'lump_sum'), inArray(fixedAssets.status, ['retired', 'sold']))))
+    if (year && asset.depreciationMethod === 'minor_special') {
+      const cap = minorSpecialCap(db, target)
+      if (minorSpecialTotal + asset.acquisitionCost > cap) {
+        skipped.push({ assetId: asset.id, name: asset.name, reason: `少額特例の${target}年の枠（${cap / 10_000}万円）を超えています。ほかの償却のしかたに変えてください` })
+        year = null
+      } else minorSpecialTotal += asset.acquisitionCost
+    }
+    if (outside.has(asset.id)) continue
+    if (year && creditAccountId === null) {
+      skipped.push({ assetId: asset.id, name: asset.name, reason: '勘定科目が決まっていません' })
+      year = null
+    }
+    const lines = year && creditAccountId !== null ? depreciationLines(db, year, creditAccountId) : []
+    if (carried > 0 && accumulatedId !== null && asset.accountId !== null) {
+      lines.push({ side: 'debit', accountId: accumulatedId, amount: carried }, { side: 'credit', accountId: asset.accountId, amount: carried })
+    }
+    if (lines.length > 0) items.push({ asset, year, entry: { ref: String(asset.id), description: `${year ? '減価償却' : '減価償却累計額の振替'} ${asset.name}`, lines } })
+  }
+  return { recordMethod, items, skipped }
+}
+
+/** 償却の仕訳で、資産ごとに減価償却累計額へ溜めてある額（before より前の年度の分）。 */
+export function accumulatedByAsset(db: DataDb, before: string): Map<number, number> {
+  const accumulatedId = findAccountIdByName(db, ACCUMULATED)
+  if (accumulatedId === null) return new Map()
+  const rows = db
+    .select({ ref: journalEntries.sourceRef, amount: sql<number>`sum(case when ${journalLines.side} = 'credit' then ${journalLines.amount} else -${journalLines.amount} end)` })
+    .from(journalLines)
+    .innerJoin(journalEntries, eq(journalLines.entryId, journalEntries.id))
+    .where(and(eq(journalEntries.source, 'depreciation'), eq(journalLines.accountId, accumulatedId), lt(journalEntries.entryDate, before)))
+    .groupBy(journalEntries.sourceRef)
     .all()
-    .sort((a, b) => (a.managementNo ?? '').localeCompare(b.managementNo ?? '') || a.id - b.id)
+  return new Map(rows.map((r) => [Number(r.ref), r.amount]))
+}
 
-  // 洗い替え（削除→再起票）は全体を原子化する。途中失敗で「既存削除済み・新規は一部だけ」の
-  // 部分状態を残さない（rollover/retirement と同方針）。
-  db.transaction((tx) => {
-    clearExisting(tx, fiscalYearId)
+/** 償却の仕訳が、いまの台帳どおりに入っているか。額は必要経費になる分。締めた年度は入っている仕訳が正。 */
+export function depreciationState(db: DataDb, fiscalYearId: number): AssetPostingState {
+  const booked = bookedClosingEntries(db, fiscalYearId, 'depreciation')
+  const amountOf = debitTo(requireAccountIdByName(db, DEPRECIATION))
+  const linked = matchedOutside(db, fiscalYearId)
+  const matched = { count: linked.length, amount: yen(linked.reduce((sum, m) => sum + m.amount, 0)) }
+  if (requireFiscalYear(db, fiscalYearId).status === 'closed') return { ...closingEntriesState(booked, booked, amountOf), skipped: [], outside: { matched, others: [] } }
+  const { items, skipped } = planDepreciation(db, fiscalYearId)
+  return { ...closingEntriesState(items.map((i) => i.entry), booked, amountOf), skipped, outside: { matched, others: unmatchedOutside(db, fiscalYearId) } }
+}
 
-    for (const asset of assets) {
-      const { supported, years } = buildSchedule(asset)
-      if (!supported) continue
-      const cur: AssetYearView | undefined = years.find((y) => y.year === targetYear)
-      if (!cur || cur.depreciationAmount <= 0) continue
-
-      // 少額特例は取得年に全額即時計上。年間合計300万円を超える分は通常償却が必要なので起票せずスキップ。
-      if (asset.depreciationMethod === 'minor_special') {
-        if (minorSpecialTotal + asset.acquisitionCost > MINOR_SPECIAL_CAP) {
-          skipped.push({ assetId: asset.id, name: asset.name, reason: '少額特例の年間300万円上限を超過（通常償却への変更が必要）' })
-          continue
-        }
-        minorSpecialTotal += asset.acquisitionCost
-      }
-
-      // 貸方科目（間接法＝累計額 / 直接法＝対象資産）。
-      const creditAccountId = recordMethod === 'indirect' ? accumulatedId : asset.accountId
-      if (!creditAccountId) {
-        skipped.push({ assetId: asset.id, name: asset.name, reason: '直接法だが対象資産の勘定科目が未設定' })
-        continue
-      }
-
-      const entry = tx
-        .insert(journalEntries)
-        .values({
-          fiscalYearId,
-          entryDate: fy.endDate,
-          description: `減価償却 ${asset.name}`,
-          source: 'depreciation',
-          sourceRef: String(asset.id),
-          status: 'confirmed',
-          createdAt: now,
-          updatedAt: now,
-        })
-        .returning()
-        .all()[0]
-
-      let lineNo = 1
-      if (cur.businessAmount > 0) {
-        tx.insert(journalLines).values({ entryId: entry.id, lineNo: lineNo++, side: 'debit', accountId: depExpenseId, amount: cur.businessAmount }).run()
-      }
-      if (cur.householdAmount > 0) {
-        tx.insert(journalLines).values({ entryId: entry.id, lineNo: lineNo++, side: 'debit', accountId: ownerDrawId, amount: cur.householdAmount }).run()
-      }
-      tx.insert(journalLines).values({ entryId: entry.id, lineNo, side: 'credit', accountId: creditAccountId, amount: cur.depreciationAmount }).run()
-
-      tx.insert(depreciationEntries)
-        .values({
-          fixedAssetId: asset.id,
-          fiscalYearId,
-          openingBookValue: cur.openingBookValue,
-          depreciationAmount: cur.depreciationAmount,
-          businessAmount: cur.businessAmount,
-          closingBookValue: cur.closingBookValue,
-          journalEntryId: entry.id,
-        })
-        .run()
-
-      posted++
-      totalDepreciation += cur.depreciationAmount
-      totalBusinessAmount += cur.businessAmount
+/**
+ * この年度の償却の仕訳を入れる（入っていれば入れ替える）。
+ * 台帳に結び付かない償却の仕訳がほかにあれば、二重になるかもしれないので、どうするか（outside）を決めてもらう。
+ */
+export function postDepreciation(db: DataDb, fiscalYearId: number, outside?: OutsideChoice): DepreciationPostingResult {
+  syncOutsideDepreciation(db)
+  const others = unmatchedOutside(db, fiscalYearId)
+  if (others.length > 0 && outside === undefined && planDepreciation(db, fiscalYearId).items.length > 0) {
+    throw new Error(`減価償却費の仕訳が、ほかに${others.length}件入っています。二重にならないように、固定資産の画面でどちらを使うか選んでください`)
+  }
+  if (outside === 'replace' && others.some((e) => !e.only)) throw new Error('償却のほかの科目も入っている仕訳があるので、入れ替えられません。仕訳帳で、その仕訳から減価償却の行を消してください')
+  const fiscalYear = requireFiscalYear(db, fiscalYearId)
+  return db.transaction((tx) => {
+    if (outside === 'replace') for (const e of others) deleteEntry(db, e.id, '固定資産台帳の償却の仕訳に入れ替えたため')
+    const { recordMethod, items, skipped } = planDepreciation(db, fiscalYearId)
+    clearDepreciationEntries(tx, fiscalYearId)
+    const ids = replaceClosingEntries(tx, fiscalYear, 'depreciation', items.map((i) => i.entry))
+    for (const [i, { asset, year }] of items.entries()) if (year) recordYear(tx, { assetId: asset.id, fiscalYearId, journalEntryId: ids[i] }, year)
+    const years = items.flatMap((i) => i.year ?? [])
+    return {
+      recordMethod,
+      posted: years.length,
+      skipped,
+      totalDepreciation: yen(years.reduce((s, y) => s + y.depreciationAmount, 0)),
+      totalBusinessAmount: yen(years.reduce((s, y) => s + y.businessAmount, 0)),
     }
   })
+}
 
-  return {
-    recordMethod,
-    posted,
-    skipped,
-    totalDepreciation: yen(totalDepreciation),
-    totalBusinessAmount: yen(totalBusinessAmount),
-  }
+/** 台帳から入れた償却の仕訳を取り消す。手放した資産の、手放した日の仕訳は残す。 */
+export function cancelDepreciation(db: DataDb, fiscalYearId: number): void {
+  db.transaction((tx) => {
+    clearDepreciationEntries(tx, fiscalYearId)
+    replaceClosingEntries(tx, requireFiscalYear(db, fiscalYearId), 'depreciation', [])
+  })
+}
+
+/** 帳簿に入れた償却を、年度の記録として残す。 */
+export function recordYear(tx: DataTx, { assetId, fiscalYearId, journalEntryId }: { assetId: number; fiscalYearId: number; journalEntryId: number }, year: AssetYearView): void {
+  tx.insert(depreciationEntries)
+    .values({
+      fixedAssetId: assetId,
+      fiscalYearId,
+      openingBookValue: year.openingBookValue,
+      depreciationAmount: year.depreciationAmount,
+      businessAmount: year.businessAmount,
+      closingBookValue: year.closingBookValue,
+      businessUseRatio: year.businessUseRatio,
+      journalEntryId,
+    })
+    .run()
+}
+
+/**
+ * 台帳から入れた、当年度の償却の記録を消す。除却・売却と一緒に入れた償却と、外から入れた仕訳に結び付けた償却は残す。
+ * 仕訳を手で消したあとに残る行（journalEntryId=null）も、二重計上にならないよう消す。
+ */
+function clearDepreciationEntries(tx: DataTx, fiscalYearId: number): void {
+  const own = tx.select({ id: journalEntries.id }).from(journalEntries).where(and(eq(journalEntries.fiscalYearId, fiscalYearId), eq(journalEntries.source, 'depreciation')))
+  tx.delete(depreciationEntries)
+    .where(and(eq(depreciationEntries.fiscalYearId, fiscalYearId), or(isNull(depreciationEntries.journalEntryId), inArray(depreciationEntries.journalEntryId, own))))
+    .run()
 }

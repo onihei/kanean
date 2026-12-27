@@ -89,7 +89,7 @@ Amazon/楽天をこのカードで決済している場合、**EC連携で費用
 | 返金/キャンセル（入金） | 内容に従う | settlement 戻し／`revenue`／`unresolved` | direction=in。連携ECの返金は付替えの戻し |
 | 本当に判別不能 | （不要） | `unresolved` | 借)未確定勘定 / 貸)未払金(card)（要確認） |
 
-- 各行に: `proposedAccount`（settlement/expense で使う科目名）/ `treatment` / `counterSubAccountRef`（付替え時）/ `reason`（1行）/ `confidence` / `policyRef`（現行 `ec-classify@v3`）。
+- 各行に: `proposedAccount`（settlement/expense で使う科目名）/ `treatment` / `counterSubAccountRef`（付替え時）/ `reason`（1行）/ `confidence` / `policyRef`（現行 `ec-classify@v4`）。
 - **高額（取得価額10万円以上）は経費に落とさない**＝`unresolved`＋`reason`（固定資産候補）。私用疑い・判別不能は安全側（`unresolved`/`事業主貸`）＋`reason`。**勝手に経費にしない**。
 
 ## 投入

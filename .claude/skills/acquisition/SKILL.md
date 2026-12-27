@@ -196,7 +196,7 @@ node .claude/skills/acquisition/scripts/scrape.mjs <site> \
 - 返る `candidates`（`pattern`→`proposedAccount`/`treatment`）を**最優先**で各品目に当てる（意味で一致するもの）。
 - 履歴に無い品目は **`docs/classification-policy.md` のポリシー**で分類（例: SDカード→消耗品費 / 漫画→事業主貸 / 技術書→新聞図書費）。
 - 高額（取得価額10万円以上）・判別不能・私用疑いは安全側で `treatment=unresolved`（未確定）＋ `reason`。**勝手に経費にしない**。
-- 各行に付与: `proposedAccount`(科目名) / `treatment`(expense/owner_draw/unresolved) / `reason`(1行) / `confidence` / `policyRef`(ポリシー版・例 `ec-classify@v1`)。
+- 各行に付与: `proposedAccount`(科目名) / `treatment`(expense/owner_draw/unresolved) / `reason`(1行) / `confidence` / `policyRef`(ポリシー版・例 `ec-classify@v4`)。
 
 ### 4. draft 投入（クリアリング連鎖は本体が機械適用）
 

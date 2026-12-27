@@ -213,10 +213,10 @@ describe('ecImport', () => {
     db.update(fiscalYears).set({ status: 'closed' }).where(eq(fiscalYears.startDate, '2026-01-01')).run()
     db.insert(fiscalYears).values({ startDate: '2027-01-01', endDate: '2027-12-31', status: 'open', createdAt: '2027-01-01T00:00:00Z' }).run()
 
-    expect(() => restoreRawTransaction(db, before.raw.id)).toThrow(/範囲外/)
+    expect(() => restoreRawTransaction(db, before.raw.id)).toThrow(/年度の日付です/)
     expect(db.select().from(rawTransactions).where(eq(rawTransactions.id, before.raw.id)).all()[0].status).toBe('ignored')
     // 行レベルの関数を直接呼んでも同じ（呼出側の分岐ではなく書込みの直前で弾く）。
-    expect(() => journalizeEcRow(db, before.raw)).toThrow(/範囲外/)
+    expect(() => journalizeEcRow(db, before.raw)).toThrow(/年度の日付です/)
   })
 
   it('未確定勘定の確定は mapping_history に学習しない（汚染防止）', () => {

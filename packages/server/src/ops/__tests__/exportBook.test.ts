@@ -8,6 +8,7 @@ import { DbRouter, migrateControlDb } from '../../db/router.js'
 import { books } from '../../db/control/schema.js'
 import { writeAttachmentFile } from '../../attachments/storage.js'
 import { attachmentDir } from '../../config.js'
+import { BrokenDbError } from '../backup.js'
 import { exportBookData } from '../exportBook.js'
 import { readZip, crc32Reference } from './zipTestUtil.js'
 
@@ -148,7 +149,7 @@ describe('exportBookData（フルデータエクスポート）', () => {
     fs.writeFileSync(file, buf)
 
     const outPath = path.join(tmp, 'export.zip')
-    await expect(exportBookData(router, UID, outPath)).rejects.toThrow(/整合性検査に失敗/)
+    await expect(exportBookData(router, UID, outPath)).rejects.toThrow(BrokenDbError)
     expect(fs.existsSync(outPath)).toBe(false) // 破損した zip を残さない
     // 一時スナップショットも残さない
     const leftovers = fs.readdirSync(path.join(tmp, 'tmp')).filter((f) => f.endsWith('.sqlite'))

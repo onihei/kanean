@@ -1,7 +1,7 @@
 import type { ManualEntryLineInput } from '@kanean/shared'
 export type { ManualEntryLineInput }
 import { eq } from 'drizzle-orm'
-import { yen } from '@kanean/shared'
+import { isDate, yen, isYen } from '@kanean/shared'
 import { assertBalanced } from '@kanean/core'
 import type { DataDb } from '../db/router.js'
 import {
@@ -14,8 +14,10 @@ import {
   subAccounts,
   taxCategories,
 } from '../db/data/schema.js'
+import { GENERATED_SOURCES } from '../closing/entries.js'
 import { resolveLineTax, type ResolvedLineTax } from './lineTax.js'
 import { assertInFiscalPeriod } from './fiscalPeriod.js'
+import { requireOpenYearOn, type FiscalYearRow } from '../db/lookups.js'
 
 /**
  * 手入力・複合仕訳の起票（accounting-spec §1 / roadmap Phase1 F-JNL-2）。
@@ -28,7 +30,8 @@ import { assertInFiscalPeriod } from './fiscalPeriod.js'
  */
 
 export interface CreateManualEntryInput {
-  fiscalYearId: number
+  /** 起票先の年度。省略すると取引日で決める。 */
+  fiscalYearId?: number
   entryDate: string
   description?: string | null
   memo?: string | null
@@ -37,10 +40,6 @@ export interface CreateManualEntryInput {
   /** 仕訳の出所。既定 'manual'。請求起票は 'invoice' 等（仕訳帳の SOURCE ラベルに対応）。 */
   source?: string
   lines: ManualEntryLineInput[]
-}
-
-function assertInteger(value: number, label: string): void {
-  if (!Number.isSafeInteger(value)) throw new Error(`${label} は安全な整数で指定してください（got ${value}）`)
 }
 
 /**
@@ -54,16 +53,10 @@ export function validateAndResolveLines(
   entryDate: string,
   lines: ManualEntryLineInput[],
 ): ResolvedLineTax[] {
-  if (!entryDate || !/^\d{4}-\d{2}-\d{2}$/.test(entryDate)) {
-    throw new Error('entryDate は YYYY-MM-DD 形式で指定してください')
-  }
-  // 実在日付チェック（正規表現は桁形だけ。2026-02-30 等の存在しない日を弾く）。
-  const dt = new Date(`${entryDate}T00:00:00Z`)
-  if (Number.isNaN(dt.getTime()) || dt.toISOString().slice(0, 10) !== entryDate) {
-    throw new Error(`entryDate ${entryDate} は存在しない日付です`)
-  }
+  if (!entryDate) throw new Error('取引日を入れてください')
+  if (!isDate(entryDate)) throw new Error(`取引日 ${entryDate} は存在しない日付です`)
   // 会計期間ゲート（判定は fiscalPeriod に一本化。仕訳化・取込と同じ式を使う）。
-  assertInFiscalPeriod(fy, entryDate)
+  assertInFiscalPeriod(fy, entryDate, '取引日')
 
   const ls = lines ?? []
   if (ls.length < 2) throw new Error('仕訳は借方・貸方あわせて2明細以上が必要です')
@@ -72,8 +65,7 @@ export function validateAndResolveLines(
   for (const [i, l] of ls.entries()) {
     const at = `明細${i + 1}`
     if (l.side !== 'debit' && l.side !== 'credit') throw new Error(`${at}: side は debit/credit`)
-    assertInteger(l.amount, `${at} の金額`)
-    if (l.amount <= 0) throw new Error(`${at}: 金額は正の整数（0や負数は不可）`)
+    if (!isYen(l.amount) || l.amount <= 0) throw new Error(`${at}: 金額は1円以上、12桁までの整数で入れてください`)
 
     const acc = db.select({ id: accounts.id }).from(accounts).where(eq(accounts.id, l.accountId)).all()[0]
     if (!acc) throw new Error(`${at}: 勘定科目 ${l.accountId} が見つかりません`)
@@ -96,18 +88,16 @@ export function validateAndResolveLines(
       if (!tc) throw new Error(`${at}: 税区分 ${l.taxCategoryId} が見つかりません`)
     }
     if (l.taxAmount != null) {
-      assertInteger(l.taxAmount, `${at} の税額`)
-      if (l.taxAmount < 0) throw new Error(`${at}: 税額は0以上で指定してください`)
+      if (!isYen(l.taxAmount) || l.taxAmount < 0) throw new Error(`${at}: 税額は0円以上の整数で入れてください`)
       if (l.taxAmount > l.amount) throw new Error(`${at}: 税額が金額を超えています`)
     }
   }
 
-  // 貸借一致（core の assertBalanced で検証。不一致なら 借方X≠貸方Y を投げる）。
   assertBalanced(ls.map((l) => ({ side: l.side, amount: yen(l.amount) })))
 
   // 各行の税区分・税額を解決（明示 > 補助/科目の既定、税込なら内税逆算）。明示 taxAmount は尊重。
   return ls.map((l) =>
-    resolveLineTax(db, { accountId: l.accountId, subAccountId: l.subAccountId ?? null, taxCategoryId: l.taxCategoryId ?? null, amount: l.amount }),
+    resolveLineTax(db, { accountId: l.accountId, subAccountId: l.subAccountId ?? null, taxCategoryId: l.taxCategoryId ?? null, amount: l.amount, date: entryDate }),
   )
 }
 
@@ -130,23 +120,24 @@ export function toLineValues(entryId: number, lines: ManualEntryLineInput[], res
   }))
 }
 
-/**
- * 期末起票が source 一致で当年度分を洗い替え（物理削除→再起票）する等、機械管理される source。
- * 手入力経路でこれらを受け付けると、起票した仕訳が次回の期末処理で黙って消える事故になる。
- */
-const RESERVED_SOURCES = ['depreciation', 'proration', 'retirement', 'sale', 'rollover'] as const
-
-/** 手入力・複合仕訳を起票し entry id を返す。 */
-export function createManualEntry(db: DataDb, input: CreateManualEntryInput): number {
+/** 起票先の年度。指定が無ければ取引日で決める（画面で選んでいる年度には依らない）。 */
+function resolveEntryYear(db: DataDb, input: Pick<CreateManualEntryInput, 'fiscalYearId' | 'entryDate'>): FiscalYearRow {
+  if (input.fiscalYearId == null) return requireOpenYearOn(db, input.entryDate ?? '', '取引日')
   const fy = db.select().from(fiscalYears).where(eq(fiscalYears.id, input.fiscalYearId)).all()[0]
   if (!fy) throw new Error(`会計年度 ${input.fiscalYearId} が見つかりません`)
   if (fy.status !== 'open') throw new Error(`会計年度 ${fy.id} は ${fy.status} のため起票できません`)
+  return fy
+}
+
+/** 手入力・複合仕訳を起票し entry id を返す。 */
+export function createManualEntry(db: DataDb, input: CreateManualEntryInput): number {
+  const fy = resolveEntryYear(db, input)
 
   // 型上は enum だが HTTP 境界は無検証キャストのため、実行時にも検証する（不正値が DB へ素通りしない）。
   const status = input.status ?? 'confirmed'
   if (status !== 'draft' && status !== 'confirmed') throw new Error(`status は draft / confirmed（got ${String(status)}）`)
   const source = input.source ?? 'manual'
-  if ((RESERVED_SOURCES as readonly string[]).includes(source)) {
+  if ((GENERATED_SOURCES as readonly string[]).includes(source)) {
     throw new Error(`source "${source}" はシステム予約（期末処理が洗い替え）のため指定できません`)
   }
 

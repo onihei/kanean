@@ -120,6 +120,111 @@
       "when": 1786839932633,
       "tag": "0016_filing_records",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1798340675697,
+      "tag": "0017_tax_forms_and_profile",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1798345013318,
+      "tag": "0018_import_review",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1798347351686,
+      "tag": "0019_closing_checks",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1798348889729,
+      "tag": "0020_filing_amount",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "6",
+      "when": 1798349869740,
+      "tag": "0021_food_tax_rate",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "6",
+      "when": 1798350576673,
+      "tag": "0022_document_unit",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "6",
+      "when": 1798353487289,
+      "tag": "0023_rule_conditions",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "6",
+      "when": 1798354756838,
+      "tag": "0024_csv_layout",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "6",
+      "when": 1798356620423,
+      "tag": "0025_asset_register",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "6",
+      "when": 1798369496828,
+      "tag": "0026_booked_deductions",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "6",
+      "when": 1798370269886,
+      "tag": "0027_year_tax_profile",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "6",
+      "when": 1798373967224,
+      "tag": "0028_amount_direction_and_hash",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "6",
+      "when": 1798378877966,
+      "tag": "0029_statement_details",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "6",
+      "when": 1798381697080,
+      "tag": "0030_proration_payees",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "6",
+      "when": 1798383936175,
+      "tag": "0031_journal_import",
+      "breakpoints": true
     }
   ]
 }

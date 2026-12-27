@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { parseBankUfj } from '../parsers/bankUfj.js'
-import { parseBankShinsei } from '../parsers/bankShinsei.js'
+import { parseBankShinsei, parseBankUfj } from '../parsers/banks.js'
 import { parseCardMufgVisa } from '../parsers/cardMufgVisa.js'
 
 describe('parseBankUfj（csv-format §1）', () => {
@@ -143,7 +142,7 @@ describe('parseCardMufgVisa（csv-format §2・混在行）', () => {
       '"確定情報","お支払日","ご利用店名","ご利用日","支払回数","何回目","ご利用金額（円）","現地通貨額"',
       '"","","【見出し】","","","","",""', // ご利用日空＝取引行でない→スキップ（エラーにしない）
       '"確定","2026年6月10日","正常店","2026年4月1日","　１","","210",""',
-      '"確定","2026年6月10日","日付壊れ店","2026-04-01","　１","","210",""', // ダッシュ日付＝解釈不能→退避
+      '"確定","2026年6月10日","日付壊れ店","2026年4月","　１","","210",""', // 日が無い＝解釈不能→退避
     ].join('\r\n')
     const { rows, errors } = parseCardMufgVisa(csv)
     expect(rows).toHaveLength(1)
@@ -152,4 +151,44 @@ describe('parseCardMufgVisa（csv-format §2・混在行）', () => {
     expect(errors[0].raw).toContain('日付壊れ店')
     expect(errors[0].message).toMatch(/日付/)
   })
+})
+
+describe('違う銀行・カードのファイル', () => {
+  const ufj = '日付,摘要,摘要内容,支払い金額,預かり金額,差引残高\n2026/5/19,振込,ミナト,,"50,000","149,000"\n'
+  const shinsei = '取引日,摘要,出金金額,入金金額,残高,メモ\n2026/05/20,振込 ミナト,,"50,000","149,000",\n'
+
+  it('列を読み違えずに、見出しを示して断る', () => {
+    expect(() => parseBankUfj(shinsei)).toThrow('（日付・摘要・摘要内容・支払い金額・預かり金額・差引残高）が、この CSV にはありません')
+    expect(() => parseBankShinsei(ufj)).toThrow('この CSV にはありません')
+    expect(() => parseCardMufgVisa(ufj)).toThrow('（確定情報・ご利用店名・ご利用日・ご利用金額）が、この CSV にはありません')
+  })
+
+  it('同じ銀行の CSV なら、列が増えたり入れ替わったりしても読む', () => {
+    const moved = '日付,摘要,摘要内容,預かり金額,支払い金額,取扱店,差引残高\n2026/5/19,振込,ミナト,"50,000",,渋谷,"149,000"\n2026/5/20,水道,,,"3,000",渋谷,"146,000"\n'
+    expect(parseBankUfj(moved).rows).toMatchObject([
+      { direction: 'in', amount: 50_000, balance: 149_000, description: '振込 ミナト' },
+      { direction: 'out', amount: 3000, balance: 146_000 },
+    ])
+  })
+})
+
+describe('マイナスの金額', () => {
+  it('銀行の訂正・組戻しは、向きを逆にして読む', () => {
+    const csv = ['日付,摘要,摘要内容,支払い金額,預かり金額,差引残高', '2026/5/2,訂正,手数料,"-500",,"1,000,000"', '2026/5/4,振込組戻,ミナト,,"-30,000","970,000"'].join('\n')
+    expect(parseBankUfj(csv).rows).toMatchObject([
+      { direction: 'in', amount: 500 },
+      { direction: 'out', amount: 30_000 },
+    ])
+  })
+
+  it('カードの返品は入金として読む', () => {
+    const csv = ['確定情報,お支払日,ご利用店名,ご利用日,支払回数,何回目,ご利用金額,現地通貨額', '確定,2026/6/10,ヨドバシカメラ 返品,2026/5/8,1,,"-33,000",'].join('\n')
+    expect(parseCardMufgVisa(csv).rows).toMatchObject([{ direction: 'in', amount: 33_000, description: 'ヨドバシカメラ 返品' }])
+  })
+})
+
+it('桁の多すぎる金額の行は取り込まず、理由を返す', () => {
+  const { rows, errors } = parseBankUfj('日付,摘要,摘要内容,支払い金額,預かり金額,差引残高\n2026/5/2,振込,,,9007199254740991,\n2026/5/3,振込,,,"999,999,999,999",\n')
+  expect(rows).toHaveLength(1)
+  expect(errors).toMatchObject([{ rowNo: 2, message: '金額の桁が多すぎます: 「9007199254740991」' }])
 })

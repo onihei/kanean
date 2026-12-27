@@ -28,6 +28,16 @@ describe('parseCsv（RFC4180）', () => {
     expect(parseCsv('\ufeffa,b\nc,d')).toEqual([['a', 'b'], ['c', 'd']])
   })
 
+  it('タブやセミコロンで区切ったものも読む。金額のカンマは区切りにしない', () => {
+    expect(parseCsv('日付\t摘要\t金額\n2026/5/1\tカード\t1,000')).toEqual([
+      ['日付', '摘要', '金額'],
+      ['2026/5/1', 'カード', '1,000'],
+    ])
+    expect(parseCsv('date;memo;amount\n2026/5/1;card;1000')[1]).toEqual(['2026/5/1', 'card', '1000'])
+    // 摘要の中のタブや、セミコロンの入った行が1つあるだけでは変えない
+    expect(parseCsv('a,b\nx\ty,1\nc;d,2')).toEqual([['a', 'b'], ['x\ty', '1'], ['c;d', '2']])
+  })
+
   it('toCsv とのラウンドトリップ（string[][] のみ・BOM は非対称なので片方向）', () => {
     // toCsv は BOM を付けない仕様・parseCsv は BOM を除去する仕様。null→'' 正規化があるため
     // ラウンドトリップが成立するのは string[][] に限る（issue #138 の注意）。

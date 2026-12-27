@@ -2,8 +2,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { BUNDLE_FILENAME, BundleMissingError, bundleStatus, bundledVersion, exportBundle } from '../mcpBundle.js'
+import { BUNDLE_FILENAME, BundleMissingError, bundleStatus, bundledVersion, exportBundle, type BundleEnv } from '../mcpBundle.js'
 import { desktopRoutes } from '../desktopRoutes.js'
+import { desktopEnv } from './env.js'
 
 /**
  * MCP バンドルの書き出し（mcp-server spec「1クリックで導入できる配布形態」）。
@@ -82,8 +83,10 @@ describe('書き出し', () => {
 })
 
 describe('デスクトップ専用ルート', () => {
+  const routes = (bundle: BundleEnv) => desktopRoutes(desktopEnv(bundle))
+
   it('状態を返す', async () => {
-    const app = desktopRoutes(envWithBundle())
+    const app = routes(envWithBundle())
     const res = await app.request('/desktop/mcp-bundle')
     expect(res.status).toBe(200)
     expect(await res.json()).toMatchObject({ available: true })
@@ -91,7 +94,7 @@ describe('デスクトップ専用ルート', () => {
 
   it('書き出して場所を返す', async () => {
     const env = envWithBundle()
-    const app = desktopRoutes(env)
+    const app = routes(env)
     const res = await app.request('/desktop/mcp-bundle/export', { method: 'POST' })
 
     expect(res.status).toBe(200)
@@ -100,7 +103,7 @@ describe('デスクトップ専用ルート', () => {
   })
 
   it('同梱物が無ければ理由を返す', async () => {
-    const app = desktopRoutes({
+    const app = routes({
       sourcePath: '/tmp/no-such.mcpb',
       destinationDir: tempDir(),
       reveal: vi.fn(),

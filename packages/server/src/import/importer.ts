@@ -4,7 +4,7 @@ import { SAMPLE_LIMIT } from './precondition.js'
 import { eq } from 'drizzle-orm'
 import type { DbRouter } from '../db/router.js'
 import { importBatches, rawTransactions } from '../db/data/schema.js'
-import { getOpenFiscalYear } from '../db/lookups.js'
+import { openFiscalPeriod } from '../db/lookups.js'
 import type { ParsedRow, ParseError } from './types.js'
 
 /**
@@ -25,16 +25,14 @@ export interface ImportArgs {
   parseErrors?: ParseError[]
 }
 
-/** duplicates/errors 明細の返却・保存上限（年度CSV再取込時に応答・DOM・列が肥大しないよう先頭のみ）。 */
-
 export function importRows(router: DbRouter, bookId: string, args: ImportArgs): ImportSummary {
   const db = router.bookDb(bookId)
 
-  const open = getOpenFiscalYear(db)
-  if (!open) {
+  const period = openFiscalPeriod(db)
+  if (!period) {
     throw new Error('開いている会計年度がありません（取込前に会計年度を作成してください）')
   }
-  const { startDate, endDate } = open
+  const { startDate, endDate } = period
   const now = new Date().toISOString()
 
   const batch = db
@@ -92,7 +90,7 @@ export function importRows(router: DbRouter, bookId: string, args: ImportArgs): 
       } else inserted++
     } catch (err) {
       // 想定外の挿入失敗（行単位）。正常行は止めず退避する。
-      errors.push({ rowNo: 0, raw: row.rawPayload, message: (err as Error).message })
+      errors.push({ rowNo: 0, raw: `${row.txnDate} ${row.description} ${row.amount}`, message: (err as Error).message })
     }
   }
 

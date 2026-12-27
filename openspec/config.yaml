@@ -2,15 +2,15 @@ schema: spec-driven
 
 context: |
   Kanean — 個人事業主向けの確定申告/会計システム（青色申告・簡易課税・固定資産・家事按分）。
-  ローカル単一ユーザーのアプリ。認証機構は持たず、127.0.0.1 限定バインドが唯一のアクセス境界。
-  配布形態は Electron デスクトップアプリ（packages/desktop）。アプリ起動中だけ生きる 1 プロセスで、
-  UI は カスタムプロトコル、ローカル連携（取込スキル・MCP ブリッジ）は unix socket。VPS 運用は終了。
+  ローカル単一ユーザーのアプリ。認証機構は持たず、到達できること自体がアクセス境界（[[local-access]]）。
+  配布形態は Electron デスクトップアプリ（packages/desktop）。アプリ起動中だけ生きる 1 プロセスで、TCP を開かない。
+  UI は カスタムプロトコル、ローカル連携（取込スキル・MCP ブリッジ）は unix socket。開発時だけ 127.0.0.1 に限って待ち受ける。
 
   技術: TypeScript(strict, ESM) / pnpm + turbo モノレポ。
     packages/shared 型＋純粋ユーティリティ（Yen 型・CSV・アプリリンク。Node 依存は ./node サブパス）
     packages/core   会計ドメインの純関数（税・償却・残高）。ゴールデンテスト対象。I/Oなし
     packages/server Hono + Drizzle + better-sqlite3（取込・仕訳・帳票・PDF）
-    packages/web    React 18 + Vite
+    packages/web    React + Vite
     packages/acquisition 巡回コア（sites/=巡回手順の唯一の実体 + playwright/electron の2実行殻）
     packages/desktop Electron シェル（createApp() を同一プロセスで動かす。TCP を開かない）
     packages/mcp    MCP ブリッジ（.mcpb 同梱配布。unix socket 経由で server の API を呼ぶ）

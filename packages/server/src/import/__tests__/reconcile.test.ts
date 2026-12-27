@@ -3,11 +3,17 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { DbRouter, type DataDb } from '../../db/router.js'
-import { fiscalYears, rawTransactions } from '../../db/data/schema.js'
+import { seedDataPlane } from '../../db/data/seed.js'
+import { accounts, fiscalYears, openingBalances, rawTransactions, subAccounts } from '../../db/data/schema.js'
+import { shiftOpening } from '../../closing/openingBalances.js'
+import { confirmEntry, listDrafts } from '../../journal/confirm.js'
+import { createManualEntry } from '../../journal/manualEntry.js'
+import { registerService } from '../../masters/services.js'
+import { bankImport } from '../bankImport.js'
 import { importRows } from '../importer.js'
+import { ignoreRawTransaction } from '../rawStatus.js'
 import { reconcileBalances } from '../reconcile.js'
-import { parseBankUfj } from '../parsers/bankUfj.js'
-import { parseBankShinsei } from '../parsers/bankShinsei.js'
+import { parseBankShinsei, parseBankUfj } from '../parsers/banks.js'
 import { parseCardMufgVisa } from '../parsers/cardMufgVisa.js'
 
 let tmp: string
@@ -26,6 +32,8 @@ function setup(): { db: DataDb; router: DbRouter } {
   return { db, router }
 }
 
+const YEAR = { id: 1, startDate: '2026-01-01', endDate: '2026-12-31' }
+
 const HEADER = '"日付","摘要","摘要内容","支払い金額","預かり金額","差引残高"'
 
 describe('残高同期・突合（reconcileBalances）', () => {
@@ -39,7 +47,7 @@ describe('残高同期・突合（reconcileBalances）', () => {
     ].join('\r\n')
     importRows(router, USER, { sourceType: 'bank_ufj', accountRef: 'ufj-1', rows: parseBankUfj(csv).rows })
 
-    const rep = reconcileBalances(db)
+    const rep = reconcileBalances(db, YEAR)
     expect(rep.accounts).toHaveLength(1)
     const acc = rep.accounts[0]
     expect(acc.accountRef).toBe('ufj-1')
@@ -55,7 +63,7 @@ describe('残高同期・突合（reconcileBalances）', () => {
     const csv = [HEADER, '"2026/5/1","A","","1000","","9000"', '"2026/5/3","C","","200","","9300"'].join('\r\n')
     importRows(router, USER, { sourceType: 'bank_ufj', accountRef: 'ufj-1', rows: parseBankUfj(csv).rows })
 
-    const acc = reconcileBalances(db).accounts[0]
+    const acc = reconcileBalances(db, YEAR).accounts[0]
     expect(acc.balanced).toBe(false)
     expect(acc.gaps).toHaveLength(1)
     const g = acc.gaps[0]
@@ -76,7 +84,7 @@ describe('残高同期・突合（reconcileBalances）', () => {
     ].join('\n')
     importRows(router, USER, { sourceType: 'bank_shinsei', accountRef: 'shinsei-1', rows: parseBankShinsei(csv).rows })
 
-    const acc = reconcileBalances(db).accounts[0]
+    const acc = reconcileBalances(db, YEAR).accounts[0]
     expect(acc.balanced).toBe(true) // 旧実装（id順チェーン）では正常データを差異と誤検知していた
     expect(acc.gaps).toHaveLength(0)
   })
@@ -90,7 +98,7 @@ describe('残高同期・突合（reconcileBalances）', () => {
     importRows(router, USER, { sourceType: 'bank_ufj', accountRef: 'ufj-x', rows: parseBankUfj(late).rows })
     importRows(router, USER, { sourceType: 'bank_ufj', accountRef: 'ufj-x', rows: parseBankUfj(early).rows })
 
-    const acc = reconcileBalances(db).accounts[0]
+    const acc = reconcileBalances(db, YEAR).accounts[0]
     expect(acc.rowCount).toBe(2)
     expect(acc.balanced).toBe(true) // id順に依存せず残高チェーンで連結＝誤検知なし
     expect(acc.gaps).toHaveLength(0)
@@ -105,7 +113,7 @@ describe('残高同期・突合（reconcileBalances）', () => {
     importRows(router, USER, { sourceType: 'bank_ufj', accountRef: 'ufj-z', rows: parseBankUfj(d1).rows })
     importRows(router, USER, { sourceType: 'bank_ufj', accountRef: 'ufj-z', rows: parseBankUfj(d2).rows })
 
-    const acc = reconcileBalances(db).accounts[0]
+    const acc = reconcileBalances(db, YEAR).accounts[0]
     expect(acc.balanced).toBe(false)
     expect(acc.gaps).toHaveLength(1)
     expect(acc.gaps[0].date).toBe('2026-05-02')
@@ -121,10 +129,114 @@ describe('残高同期・突合（reconcileBalances）', () => {
     importRows(router, USER, { sourceType: 'card_mufg_visa', accountRef: 'card-1', rows: parseCardMufgVisa(cardCsv).rows })
 
     // カード行は balance=null なので突合対象外＝口座が出ない。
-    expect(reconcileBalances(db).accounts).toHaveLength(0)
+    expect(reconcileBalances(db, YEAR).accounts).toHaveLength(0)
     // ただし行自体は取り込まれている（balance は null）。
     const stored = db.select().from(rawTransactions).all()
     expect(stored).toHaveLength(1)
     expect(stored[0].balance).toBeNull()
+  })
+})
+
+describe('明細の残高と帳簿の残高', () => {
+  const start = () => {
+    const { db, router } = setup()
+    seedDataPlane(db)
+    registerService(db, { serviceKey: 'bank_ufj' })
+    const sub = db.select().from(subAccounts).all().find((s) => s.linkedAccountRef === 'bank_ufj-1')!
+    const row = (txnDate: string, direction: 'in' | 'out', amount: number, balance: number, description = `${txnDate} ${amount}`) => ({ txnDate, direction, amount, balance, description })
+    const take = (...transactions: ReturnType<typeof row>[]) => bankImport(router, USER, { accountRef: 'bank_ufj-1', transactions })
+    const confirmAll = () => listDrafts(db, [1]).forEach((d) => confirmEntry(db, d.id))
+    const manual = (entryDate: string, side: 'debit' | 'credit', amount: number) => {
+      const other = accountId(db, '雑費')
+      return createManualEntry(db, {
+        entryDate,
+        description: '手入力',
+        lines: [
+          { side, accountId: sub.accountId, subAccountId: sub.id, amount },
+          { side: side === 'debit' ? 'credit' : 'debit', accountId: other, amount },
+        ],
+      })
+    }
+    const opening = (amount: number) => db.insert(openingBalances).values({ fiscalYearId: 1, accountId: sub.accountId, subAccountId: sub.id, side: 'debit', amount }).run()
+    return { db, sub, row, take, confirmAll, manual, opening, report: () => reconcileBalances(db, YEAR).accounts[0] }
+  }
+  const accountId = (db: DataDb, name: string) => db.select().from(accounts).all().find((a) => a.name === name)!.id
+
+  it('期首残高と全部の明細が帳簿に入っていれば、差が無い', () => {
+    const t = start()
+    t.opening(100000)
+    t.take(t.row('2026-02-01', 'in', 5000, 105000), t.row('2026-02-10', 'out', 2000, 103000))
+    // 確定前は、差がまるごと確認待ちの分だと分かる
+    expect(t.report()).toMatchObject({ label: '普通預金/三菱UFJ銀行', lastDate: '2026-02-10', lastBalance: 103000, bookBalance: 100000, draftAmount: 3000, differences: [] })
+    t.confirmAll()
+    expect(t.report()).toMatchObject({ bookBalance: 103000, draftAmount: 0, differences: [] })
+  })
+
+  it('期首残高が違えば、最初の明細より前からの差として出す', () => {
+    const t = start()
+    t.opening(80000)
+    t.take(t.row('2026-02-01', 'in', 5000, 105000), t.row('2026-02-10', 'out', 2000, 103000))
+    t.confirmAll()
+    // 最初の明細が2月なので、1月の明細を取り込んでいないだけかもしれない。開始残高を直すとは言わない
+    expect(t.report().differences).toEqual([{ date: null, amount: 20000, cause: { kind: 'opening', firstDate: '2026-02-01', books: 80000, statement: 100000, fix: null } }])
+  })
+
+  it('年のはじめからの明細なら、開始残高を明細に合わせられる', () => {
+    const t = start()
+    t.take(t.row('2026-01-05', 'in', 5000, 105000))
+    const [d] = t.report().differences
+    expect(d).toEqual({ date: null, amount: 100000, cause: { kind: 'opening', firstDate: '2026-01-05', books: 0, statement: 100000, fix: 'set' } })
+    shiftOpening(t.db, 1, [{ accountId: t.sub.accountId, subAccountId: t.sub.id, delta: d.amount }])
+    expect(t.report().differences).toEqual([])
+  })
+
+  it('口座をあとから足して、開始残高が補助科目なしに残っていれば、口座へ移すように言う', () => {
+    const t = start()
+    t.db.insert(openingBalances).values({ fiscalYearId: 1, accountId: t.sub.accountId, side: 'debit', amount: 100000 }).run()
+    t.take(t.row('2026-02-01', 'in', 5000, 105000))
+    expect(t.report().differences[0].cause).toMatchObject({ books: 0, statement: 100000, fix: 'unsplit' })
+  })
+
+  it('前の年度から引き継いだ開始残高は、明細と違っても合わせにいかない', () => {
+    const t = start()
+    t.db.insert(fiscalYears).values({ startDate: '2025-01-01', endDate: '2025-12-31', status: 'closed', createdAt: '2025-01-01T00:00:00Z' }).run()
+    t.opening(80000)
+    t.take(t.row('2026-01-05', 'in', 5000, 105000))
+    expect(t.report().differences[0].cause).toMatchObject({ fix: null })
+  })
+
+  it('手入力との二重記帳は、その日の差として出す（明細の無い日でも分かる）', () => {
+    const t = start()
+    t.opening(100000)
+    t.take(t.row('2026-02-01', 'out', 5000, 95000), t.row('2026-02-10', 'out', 2000, 93000), t.row('2026-02-20', 'out', 1000, 92000))
+    t.confirmAll()
+    const id = t.manual('2026-02-12', 'credit', 2000)
+    expect(t.report()).toMatchObject({ lastBalance: 92000, bookBalance: 90000 })
+    // 差とちょうど同じ額の、明細に無い仕訳を原因として名指しする
+    expect(t.report().differences).toEqual([{ date: '2026-02-12', amount: 2000, cause: { kind: 'entry', id, description: '手入力' } }])
+  })
+
+  it('除外した明細も差として出す（口座の動きが帳簿に無い）', () => {
+    const t = start()
+    t.opening(100000)
+    t.take(t.row('2026-02-01', 'out', 5000, 95000), t.row('2026-02-10', 'out', 2000, 93000))
+    ignoreRawTransaction(t.db, 2)
+    expect(t.report().differences).toEqual([{ date: '2026-02-10', amount: -2000, cause: { kind: 'raw', id: 2, description: '2026-02-10 2000' } }])
+  })
+
+  it('記帳日が数日ずれただけの取引は、差として数えない', () => {
+    const t = start()
+    t.opening(100000)
+    t.take(t.row('2026-02-01', 'out', 5000, 95000), t.row('2026-02-10', 'out', 2000, 93000), t.row('2026-02-20', 'out', 1000, 92000))
+    ignoreRawTransaction(t.db, 2)
+    t.manual('2026-02-08', 'credit', 2000)
+    expect(t.report().differences).toEqual([])
+  })
+
+  it('同じ日に動いて元に戻った日も、終わりの残高が決まる', () => {
+    const t = start()
+    t.opening(100000)
+    t.take(t.row('2026-02-01', 'out', 1000, 99000), t.row('2026-02-03', 'out', 500, 99000, '戻り後'), t.row('2026-02-03', 'in', 500, 99500, '入金'))
+    expect(t.report()).toMatchObject({ lastBalance: 99000, balanced: true, differences: [] })
   })
 })

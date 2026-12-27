@@ -1,10 +1,11 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { FILING_PART_LABELS, FILING_PARTS } from '@kanean/shared'
 import { z } from 'zod'
-import type { FilingInstructionSheet, FilingPrecheck, FilingRecord } from '../apiTypes.js'
+import type { FilingInstructionSheet, FilingPrecheck, FilingRecord, FilingSheetGroup } from '../apiTypes.js'
 import { ok, problem } from '../result.js'
-import { bookArg, defineTool, query, type ToolDeps } from './register.js'
+import { bookArg, defineTool, query, yearArg, type ToolDeps } from './register.js'
 
 /**
  * 申告の提出支援（filing spec / mcp-server spec「申告の準備」「申告の完了記録」）。
@@ -24,6 +25,27 @@ const CONTENT_TYPES: Record<string, string> = {
   '.heif': 'image/heif',
 }
 
+const screenName = ({ screen, subject }: FilingSheetGroup): string => (subject ? `${screen}（${subject}）` : screen)
+
+/** 始める前に見る全体。画面の一覧と、帳簿に無いので利用者に聞くこと。 */
+const overviewOf = ({ year, groups, checksum, consumptionApplicable, disclaimer }: FilingInstructionSheet) => ({
+  year,
+  parts: FILING_PARTS.map((part) => ({ part, label: FILING_PART_LABELS[part], screens: groups.filter((g) => g.part === part).map(screenName) })).filter((p) => p.screens.length > 0),
+  askFirst: groups.flatMap((g) => g.items.filter((i) => i.kind === 'ask').map((i) => ({ part: g.part, screen: screenName(g), field: i.field, note: i.note ?? undefined }))),
+  checksum,
+  consumptionApplicable,
+  disclaimer,
+})
+
+/** 転記に要ることだけの、画面1つ分。0円の欄はコーナーでも空欄のままでよいので出さない。 */
+const screenOf = (g: FilingSheetGroup) => ({
+  screen: screenName(g),
+  guide: g.guide ?? undefined,
+  items: g.items
+    .filter((i) => i.kind !== 'input' || i.amount !== 0)
+    .map(({ kind, field, value, note }) => ({ kind, field, value: kind === 'ask' ? undefined : value, note: note ?? undefined })),
+})
+
 export function registerFilingTools(server: McpServer, deps: ToolDeps): void {
   defineTool(
     server,
@@ -35,7 +57,7 @@ export function registerFilingTools(server: McpServer, deps: ToolDeps): void {
         '確定申告の前提（貸借の一致・青色申告特別控除の設定・消費税の事業区分・所得控除入力・' +
         '承認待ち仕訳）を点検し、不備（blocking）と注意（warning）に区分して返す。' +
         '不備が無くても「提出可能」を意味しない。',
-      inputSchema: { ...bookArg },
+      inputSchema: { ...yearArg, ...bookArg },
     },
     async (_args, call) => {
       const { precheck } = await call<{ precheck: FilingPrecheck | null }>('/api/filing/precheck')
@@ -57,7 +79,7 @@ export function registerFilingTools(server: McpServer, deps: ToolDeps): void {
         nextActions:
           blocking.length > 0
             ? ['不備（blocking）を解消してから転記に進む（各 issue の screen が該当画面）']
-            : ['kanean_get_filing_sheet で入力指示書を取得し、転記に進める'],
+            : ['kanean_get_filing_sheet で入力指示書の全体を見て、転記に進める'],
         openInApp: 'filing',
       })
     },
@@ -70,12 +92,18 @@ export function registerFilingTools(server: McpServer, deps: ToolDeps): void {
     {
       title: '入力指示書',
       description:
-        '確定申告書等作成コーナーへ転記すべき値の一覧を、コーナーの画面順（決算書→所得税→消費税）で返す。' +
-        '項目は input（入力）/ select（選択）/ verify（コーナーの自動計算欄＝入力せず一致を確認）の3種。' +
-        '末尾の checksum は送信前に画面の税額と1円単位で突き合わせる検算値。',
-      inputSchema: { ...bookArg },
+        '確定申告書等作成コーナーに入れる値を、コーナーの実際の画面の順に返す。' +
+        'part を省くと全体（画面の一覧・利用者に先に聞くこと askFirst・検算値 checksum）、' +
+        'part を指定するとその画面ごとの値を返す。' +
+        '項目は input（入力する）/ select（選ぶ）/ ask（帳簿に無いので利用者が答える）/ ' +
+        'verify（コーナーが計算する欄。入力せず、同じ値かを確かめる）の4種。0円の欄は省いてある（空欄のまま）。',
+      inputSchema: {
+        part: z.enum(FILING_PARTS).optional().describe('statement=決算書 / income_tax=所得税 / consumption=消費税。この順に進める'),
+        ...yearArg,
+        ...bookArg,
+      },
     },
-    async (_args, call) => {
+    async ({ part }, call) => {
       const { sheet } = await call<{ sheet: FilingInstructionSheet | null }>('/api/filing/instruction-sheet')
       if (!sheet) {
         return problem('開いている会計年度がありません。', {
@@ -84,14 +112,34 @@ export function registerFilingTools(server: McpServer, deps: ToolDeps): void {
           openInApp: 'home',
         })
       }
+      if (!part) {
+        const overview = overviewOf(sheet)
+        return ok({
+          data: overview,
+          counts: { screens: sheet.groups.length, askFirst: overview.askFirst.length },
+          nextActions: [
+            'askFirst を利用者にまとめて聞いてから始める。マイナンバー・暗証番号・口座番号は聞かず、利用者に画面へ入れてもらう',
+            `part を ${overview.parts.map((p) => p.part).join(' → ')} の順に指定して、画面ごとの値を取る`,
+            '送信前に checksum と作成コーナーの計算結果の一致を利用者に提示する',
+          ],
+        })
+      }
+      const groups = sheet.groups.filter((g) => g.part === part)
+      if (groups.length === 0) {
+        return problem(`${FILING_PART_LABELS[part]}の申告書は、この帳簿では作れません。`, {
+          code: 'part_not_applicable',
+          nextActions: ['免税か、計算に対応していない課税方式です。Kanean の「消費税」の画面で理由を確かめる'],
+          openInApp: 'tax',
+        })
+      }
       return ok({
-        data: sheet,
-        counts: { groups: sheet.groups.length },
+        data: { year: sheet.year, part, screens: groups.map(screenOf), checksum: part === 'statement' ? undefined : sheet.checksum },
+        counts: { screens: groups.length },
         nextActions: [
           '転記する数値・選択はこの指示書のみを源とする（計算・推測・補完で値を作らない）',
+          'verify の欄が一致しないときは入力を止め、欄名と両方の値を利用者に報告する',
           'ログイン・マイナンバーカードの認証（QR 読み取り）・送信の操作は利用者が行う',
-          'verify 欄が一致しないときは入力を止め、欄名と両方の値を利用者に報告する',
-          '送信前に checksum と作成コーナーの計算結果の一致を利用者に提示する',
+          'この part を終えたら、コーナーの［ここまでの入力内容を保存する］で保存してから次へ進む',
         ],
       })
     },
@@ -119,6 +167,7 @@ export function registerFilingTools(server: McpServer, deps: ToolDeps): void {
           .array(z.string())
           .optional()
           .describe('控えファイル（PDF 等）のローカルパス。受信通知・申告書控えのダウンロード先を指定する'),
+        ...yearArg,
         ...bookArg,
       },
       readOnly: false,

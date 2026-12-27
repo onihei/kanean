@@ -1,105 +1,199 @@
-import { useState, useEffect } from 'react'
-import { formatHash, useHashRoute, type Route } from '../nav/route.js'
-import { COLORS } from '../lib/styles.js'
-import { yen } from '../lib/format.js'
-import { useReport } from '../lib/hooks.js'
-import { BackLink, CsvButton } from '../components/common.js'
-import { api } from '../api.js'
-import type { LedgerRow, GeneralLedger, SubLedger, SubAccount } from '../api.js'
+import { NO_SUB_ID, STATEMENT_SECTIONS } from '@kanean/shared'
+import { useEffect, useRef, useState } from 'react'
+import { api, ledgerUrl, type GeneralLedger, type SubLedger, type TrialBalance } from '../api.js'
+import { CsvButton } from '../components/CsvButton.js'
+import { EntryDrawer } from '../components/EntryDrawer.js'
+import { commonSub, LedgerTable } from '../components/LedgerTable.js'
+import { MonthPicker } from '../components/MonthPicker.js'
+import { NoEntries } from '../components/NoEntries.js'
+import { monthBounds } from '../lib/format.js'
+import { matcher, searchTarget } from '../lib/kana.js'
+import { shortCompany } from '../lib/labels.js'
+import { ledgerPeriod } from '../lib/ledger.js'
+import { useMasters } from '../lib/masters.js'
+import { periodLabel, useReportPeriod } from '../lib/period.js'
+import { useKept, useQuery } from '../lib/query.js'
+import { useWorkspace } from '../lib/workspace.js'
+import { SCREENS } from '../nav/nav.js'
+import { formatHash, replaceRoute, useHashRoute } from '../nav/route.js'
+import { Icon } from '../ui/Icon.js'
+import { Loaded, Page } from '../ui/layout.js'
+import { Money } from '../ui/Money.js'
+import { attempt, Menu } from '../ui/overlay.js'
+import { PaperHead, printPaper } from '../ui/print.js'
 
-/** 元帳・補助元帳で共通の明細テーブル（時系列・累積残高）。 */
-function LedgerRowsTable({ rows }: { rows: LedgerRow[] }) {
+/** 元帳で見る月（null は通年）。帳票と同じ期間を使うが、元帳は1か月か通年なので、年初からの累計は通年として開く。 */
+function useLedgerMonth(): [string | null, (month: string | null) => void] {
+  const { period, setPeriod } = useReportPeriod()
+  return [period.upTo ? null : period.month, (month) => setPeriod({ month, upTo: false })]
+}
+
+/**
+ * 総勘定元帳・補助元帳。左で科目を選び、右に期首からの動きを月計・累計つきで出す。
+ * 試算表などの科目から開いたとき（accountId あり・別のタブ）は、上に戻る道を出す。
+ */
+export function LedgerView({ accountId, subId }: { accountId?: number; subId?: number }) {
+  const { tab } = useHashRoute()
+  const [last, setLast] = useKept<number | null>('ledger/account', null)
+  const balances = useQuery('trial', {}, () => api.trialBalance())
+  const [month] = useLedgerMonth()
+  const atMonth = useQuery('trial/month', { month }, async () => (month === null ? null : api.trialBalance({ to: monthBounds(month).to })))
+  const rows = (balances.data?.rows ?? []).toSorted((a, b) => SECTIONS.indexOf(a.section) - SECTIONS.indexOf(b.section))
+  const first = (rows.find((r) => r.debit + r.credit > 0) ?? rows[0])?.accountId
+
+  // 科目を指定せずに開いたら、前に見ていた科目（無ければ先頭）を出す。
+  useEffect(() => {
+    if (accountId != null) setLast(accountId)
+    else if (last ?? first) replaceRoute({ tab: 'ledger', ledgerAccountId: last ?? first })
+  }, [accountId, last, first, setLast])
+
+  if (balances.data && first == null) {
+    return (
+      <Page title="総勘定元帳">
+        <NoEntries icon="ledger">科目ごとに、日付順の動きと残高を出します。</NoEntries>
+      </Page>
+    )
+  }
+  const from = SCREENS.find((s) => s.key === tab)
   return (
-    <table className="tbl" style={{ width: '100%' }}>
-      <thead>
-        <tr>
-          <th>日付</th>
-          <th>摘要</th>
-          <th>相手科目</th>
-          <th className="num">借方</th>
-          <th className="num">貸方</th>
-          <th className="num">残高</th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((r, i) => (
-          <tr key={`${r.entryId}-${i}`}>
-            <td style={{ color: COLORS.sub }}>{r.entryDate}</td>
-            <td>{r.description}</td>
-            <td style={{ color: COLORS.muted }}>{r.counterAccount}</td>
-            <td className="num">{r.debit ? yen(r.debit) : ''}</td>
-            <td className="num">{r.credit ? yen(r.credit) : ''}</td>
-            <td className="num">{yen(r.balance)}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <>
+      {tab !== 'ledger' && from && (
+        <a className="back" href={formatHash({ tab })}>
+          <Icon name="left" size={14} />
+          {from.label}に戻る
+        </a>
+      )}
+      <div className="with-list">
+        <AccountList balances={rows} at={(month !== null && atMonth.data) || balances.data} accountId={accountId} subId={subId} />
+        <div className="grow">{accountId != null && <Ledger key={`${accountId}/${subId ?? ''}`} accountId={accountId} subId={subId} all={rows.map((r) => r.accountId)} />}</div>
+      </div>
+    </>
   )
 }
 
-export function LedgerView({
+const SECTIONS: readonly string[] = STATEMENT_SECTIONS
+
+/**
+ * @param balances 年度のうちに動きのある科目。月を替えても並びは変えない。
+ * @param at 添える残高。月を選んでいれば、その月の終わり（右の元帳の残高と同じ時点）。
+ */
+function AccountList({
+  balances,
+  at,
   accountId,
   subId,
 }: {
-  accountId: number
-  /** 補助元帳（URL の `/sub/<id>` セグメント・issue #136）。科目が変われば URL ごと消える。 */
+  balances: TrialBalance['rows']
+  at: TrialBalance | null | undefined
+  accountId?: number
   subId?: number
 }) {
   const { tab } = useHashRoute()
-  const { data, err, loading } = useReport<GeneralLedger>(() => api.ledger(accountId), [accountId])
-  const [subs, setSubs] = useState<SubAccount[]>([])
+  const { accounts } = useMasters()
+  const [q, setQ] = useState('')
+  const hit = matcher(q)
+  const readings = new Map(accounts.map((a) => [a.id, a.searchKey]))
+  const then = new Map(at?.rows.map((r) => [r.accountId, r]))
+  const shown = balances.filter((b) => !q || hit(searchTarget(b.accountName, readings.get(b.accountId))))
+  const current = useRef<HTMLAnchorElement>(null)
+  const loaded = balances.length > 0
   useEffect(() => {
-    // 無効化済みの補助科目も含める（過去明細を持つ補助元帳に到達できるように）。
-    api.subAccounts(accountId, true).then(setSubs).catch(() => setSubs([]))
-  }, [accountId])
-
-  if (subId != null)
-    return <SubLedgerView subAccountId={subId} backTo={{ tab, ledgerAccountId: accountId }} />
+    void current.current?.scrollIntoView({ block: 'nearest' })
+  }, [accountId, loaded])
 
   return (
-    <>
-      <BackLink to={{ tab }} />
-      {loading && <p>…</p>}
-      {err && <p style={{ color: COLORS.error }}>{err}</p>}
-      {data && (
-        <>
-          <h2>総勘定元帳：{data.accountName}<CsvButton path={`/api/reports/ledger/${accountId}/csv`} filename={`総勘定元帳_${data.accountName}.csv`} /></h2>
-          <p style={{ color: COLORS.muted }}>期首残高 {yen(data.openingBalance)} ／ 期末残高 {yen(data.closingBalance)}</p>
-          {subs.length > 0 && (
-            <p style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', margin: '0 0 8px' }}>
-              <span style={{ color: COLORS.sub, fontSize: 13 }}>補助元帳:</span>
+    <aside className="side-list">
+      <span className="search">
+        <Icon name="search" />
+        <input value={q} placeholder="科目を探す" aria-label="科目を探す" onChange={(e) => setQ(e.target.value)} />
+      </span>
+      <nav>
+        {shown.map((b, i) => {
+          const subs = b.accountId === accountId ? b.subs.map((s) => ({ ...s, id: s.subAccountId ?? NO_SUB_ID })) : []
+          return (
+            <div key={b.accountId}>
+              {b.section !== shown[i - 1]?.section && <div className="nav-group">{b.section}</div>}
+              <a
+                ref={b.accountId === accountId ? current : undefined}
+                className={b.accountId === accountId && subId == null ? 'active' : undefined}
+                href={formatHash({ tab, ledgerAccountId: b.accountId })}
+              >
+                <span className="ellipsis">{b.accountName}</span>
+                <Money v={then.get(b.accountId)?.balance ?? 0} />
+              </a>
               {subs.map((s) => (
-                <a
-                  key={s.id}
-                  href={formatHash({ tab, ledgerAccountId: accountId, ledgerSubId: s.id })}
-                  className="btn-link" style={{ padding: '0 6px', textDecoration: 'none', color: s.isActive ? COLORS.accent : COLORS.muted }}
-                >
-                  {s.name}{s.isActive ? '' : '（無効）'}
+                <a key={s.id} className={s.id === subId ? 'subitem active' : 'subitem'} href={formatHash({ tab, ledgerAccountId: b.accountId, ledgerSubId: s.id })} title={s.name}>
+                  <span className="ellipsis">{shortCompany(s.name)}</span>
+                  <Money v={then.get(b.accountId)?.subs.find((t) => t.subAccountId === s.subAccountId)?.balance ?? 0} />
                 </a>
               ))}
-            </p>
-          )}
-          <LedgerRowsTable rows={data.rows} />
-        </>
-      )}
-    </>
+            </div>
+          )
+        })}
+        {q && shown.length === 0 && <p className="muted small">当てはまる科目がありません。</p>}
+      </nav>
+    </aside>
   )
 }
 
-function SubLedgerView({ subAccountId, backTo }: { subAccountId: number; backTo: Route }) {
-  const { data, err, loading } = useReport<SubLedger>(() => api.subLedger(subAccountId), [subAccountId])
+/** @param all 帳簿に動きのある科目。元帳を全部刷るときの並び。 */
+function Ledger({ accountId, subId, all }: { accountId: number; subId?: number; all: readonly number[] }) {
+  const { year, book } = useWorkspace()
+  const [openId, setOpenId] = useState<number | null>(null)
+  const [month, setMonth] = useLedgerMonth()
+  const query = useQuery(`ledger/${accountId}/${subId ?? ''}`, null, () => api.ledger(accountId, subId))
+  const ledger = query.data
+  const title = ledger ? ('subAccountName' in ledger ? `${ledger.accountName} ／ ${ledger.subAccountName}` : ledger.accountName) : ''
+  const kind = subId != null ? '補助元帳' : '総勘定元帳'
+  const label = periodLabel({ month, upTo: false }, year.year)
+  const print = async (ledgers: readonly (GeneralLedger | SubLedger)[], paperTitle: string) =>
+    printPaper(
+      <>
+        <PaperHead title={paperTitle} book={book.name} caption={`${label}　（単位: 円）`} />
+        {ledgers.map((l) => (
+          <section key={l.accountId} className="print-section">
+            <LedgerTable ledger={l} month={month} paper={{ name: ledgers.length > 1 ? l.accountName : undefined }} />
+          </section>
+        ))}
+      </>,
+    )
   return (
-    <>
-      <BackLink to={backTo} />
-      {loading && <p>…</p>}
-      {err && <p style={{ color: COLORS.error }}>{err}</p>}
-      {data && (
-        <>
-          <h2>補助元帳：{data.accountName} ／ {data.subAccountName}<CsvButton path={`/api/reports/sub-ledger/${subAccountId}/csv`} filename={`補助元帳_${data.accountName}_${data.subAccountName}.csv`} /></h2>
-          <p style={{ color: COLORS.muted }}>期首残高 {yen(data.openingBalance)} ／ 期末残高 {yen(data.closingBalance)}</p>
-          <LedgerRowsTable rows={data.rows} />
-        </>
-      )}
-    </>
+    <Page
+      title={title || kind}
+      lead={ledger && (subId == null && commonSub(ledger) ? `${kind}　補助科目はどれも「${commonSub(ledger)}」` : kind)}
+      actions={
+        ledger && (
+          <>
+            <CsvButton path={ledgerUrl(accountId, subId, { file: '/csv', ...(month !== null && monthBounds(month)) })} filename={`${kind}_${title.replace(' ／ ', '_')}_${label}.csv`} />
+            <Menu
+              className="btn print-button"
+              align="right"
+              button={
+                <>
+                  <Icon name="print" />
+                  印刷
+                </>
+              }
+              items={[
+                { label: `${title}（${label}）`, onSelect: () => void attempt(() => print([ledger], `${kind}　${title}`)) },
+                { label: `すべての科目（${label}）`, onSelect: () => void attempt(async () => print(await Promise.all(all.map((id) => api.ledger(id).then((l) => l!))), '総勘定元帳')) },
+              ]}
+            />
+          </>
+        )
+      }
+      tabs={<MonthPicker value={month} onChange={setMonth} />}
+    >
+      <Loaded query={query}>
+        {(data) =>
+          data && (
+            <>
+              <LedgerTable ledger={data} month={month} selectedId={openId} onOpen={setOpenId} />
+              {openId != null && <EntryDrawer id={openId} ids={[...new Set(ledgerPeriod(data, month).months.flatMap((m) => m.rows.map((r) => r.entryId)))]} onMove={setOpenId} onClose={() => setOpenId(null)} />}
+            </>
+          )
+        }
+      </Loaded>
+    </Page>
   )
 }

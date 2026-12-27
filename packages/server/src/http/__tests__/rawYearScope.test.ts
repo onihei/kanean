@@ -126,7 +126,7 @@ describe('POST /raw-transactions/:id/restore — 会計期間ゲート', () => {
 
     const res = await app.request(`/raw-transactions/${rawId}/restore`, { method: 'POST' })
     expect(res.status).toBe(400)
-    expect((await res.json()) as { error: string }).toMatchObject({ error: expect.stringContaining('範囲外') })
+    expect((await res.json()) as { error: string }).toMatchObject({ error: expect.stringContaining('締めた2026年度の日付です') })
     expect(db.select().from(rawTransactions).where(eq(rawTransactions.id, rawId)).all()[0].status).toBe('ignored')
     expect(db.select().from(journalEntries).all()).toHaveLength(0)
   })

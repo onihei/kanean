@@ -20,13 +20,22 @@ export function toCsv(rows: ReadonlyArray<ReadonlyArray<CsvValue>>): string {
   return rows.map((row) => row.map(field).join(',')).join('\r\n')
 }
 
+/** 区切りの文字。金額の「1,000」がカンマを含むので、タブを先に見る。 */
+function delimiterOf(text: string): string {
+  const lines = text.slice(0, 20_000).split(/\r\n|\r|\n/).filter((l) => l.trim() !== '').slice(0, 20)
+  const most = (delimiter: string) => lines.filter((l) => l.includes(delimiter)).length > lines.length / 2
+  return ['\t', ',', ';'].find(most) ?? ','
+}
+
 /**
  * 最小の CSV パーサ（RFC4180 準拠）。
  * ダブルクォート囲み・クォート内カンマ/改行・"" エスケープ・CRLF を扱う。
+ * タブとセミコロンで区切ったものも読む（「CSV」として渡される明細に混ざっている）。
  */
 export function parseCsv(input: string): string[][] {
   // 先頭 BOM を除去（UTF-8 BOM 付きCSV対策）。
   const text = input.charCodeAt(0) === 0xfeff ? input.slice(1) : input
+  const delimiter = delimiterOf(text)
   const rows: string[][] = []
   let row: string[] = []
   let field = ''
@@ -65,7 +74,7 @@ export function parseCsv(input: string): string[][] {
       i++
       continue
     }
-    if (ch === ',') {
+    if (ch === delimiter) {
       pushField()
       i++
       continue

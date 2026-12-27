@@ -65,50 +65,24 @@ export function dedupHash(parts: Array<string | number>): string {
   return crypto.createHash('sha256').update(parts.join(SEP)).digest('hex')
 }
 
-/** dedup レシピが見る内容列（出現カウント・ハッシュ合成の入力）。 */
-export interface DedupContent {
-  txnDate: string
-  amount: number
-  direction: string
-  description: string
-}
-
 /**
- * 出現カウント用の内容キー。scope（口座 account_ref 等）を先頭に付けてグループ化できる。
- * Map キーとしての単射性のみが要件（ハッシュ本体には使われない）。
- */
-export function dedupContentKey(row: DedupContent, scope?: string): string {
-  const parts = [row.txnDate, row.amount, row.direction, row.description]
-  return (scope == null ? parts : [scope, ...parts]).join(SEP)
-}
-
-/**
- * 内容＋出現インデックス n から dedup_hash を合成する**レシピの単一真実源**。
- * 取込（withDedupHashes）と移行（dedupBackfill）の両方がこれを呼ぶ。
- * 列・順序・区切り子を変えると保存済みハッシュと再取込が一致しなくなり二重計上に直結するため、
- * 変更時は backfillDedupHashes 側の移行設計とゴールデンテストを必ず併せて見直すこと。
- */
-export function occurrenceDedupHash(row: DedupContent, n: number): string {
-  return dedupHash([row.txnDate, row.amount, row.direction, row.description, n])
-}
-
-/**
- * 解析行に出現インデックス付き dedup_hash を一括付与する（csv-format C-6 / roadmap Phase3 重複検知の堅牢化）。
+ * 解析した行に、同じ明細を見分ける値（dedup_hash）を付ける（csv-format C-6）。
  *
- *   dedup_hash = sha256(取引日, 金額, 方向, 摘要, 出現インデックス)
+ *   sha256(取引日, 金額, 向き, 摘要, 同じ内容の何件目か)
  *
- * 同一(取引日,金額,方向,摘要)が同一取込内に複数あれば 0,1,2… の出現インデックスで識別する。
- * - 同日・同額・同摘要の「別取引」を取りこぼさない（全件が distinct な hash を持つ）。
- * - 同一データの再取込はグループ内の出現順が安定なので同じ hash になり冪等。
- * - 残高列・支払回数（何回目）には依存しない（欠落/同一値で衝突する脆さを解消）。
- *   残高・回数は raw_payload に保持され、残高同期・突合（後続項目）で利用する。
+ * 同じ日・額・摘要の取引が1つのファイルにいくつあっても取りこぼさず、同じファイルを入れ直しても増えない。
+ * 残高や支払回数は使わない（空や同じ値になることがあり、別の取引を同じとみなしてしまう）。
+ *
+ * 作り方を変えると、保存済みの明細と一致しなくなり二重に取り込む。変えるなら、保存済みの行を
+ * 計算し直すマイグレーションも足すこと（0028 がその例）。
  */
 export function withDedupHashes(rows: ParsedRowDraft[]): ParsedRow[] {
-  const occurrence = new Map<string, number>()
+  const seen = new Map<string, number>()
   return rows.map((r) => {
-    const key = dedupContentKey(r)
-    const n = occurrence.get(key) ?? 0
-    occurrence.set(key, n + 1)
-    return { ...r, dedupHash: occurrenceDedupHash(r, n) }
+    const content = [r.txnDate, r.amount, r.direction, r.description]
+    const key = content.join(SEP)
+    const n = seen.get(key) ?? 0
+    seen.set(key, n + 1)
+    return { ...r, dedupHash: dedupHash([...content, n]) }
   })
 }

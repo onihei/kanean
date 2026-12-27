@@ -8,7 +8,7 @@ import { seedDataPlane } from '../../db/data/seed.js'
 import { accounts, fiscalYears, subAccounts } from '../../db/data/schema.js'
 import { eq } from 'drizzle-orm'
 import { importRows } from '../../import/importer.js'
-import { parseBankUfj } from '../../import/parsers/bankUfj.js'
+import { parseBankUfj } from '../../import/parsers/banks.js'
 import { journalizeBatch } from '../../journal/journalize.js'
 import { listDrafts } from '../../journal/confirm.js'
 import { apiRoutes } from '../api.js'
@@ -67,7 +67,7 @@ function importTwoDrafts(router: DbRouter, db: DataDb, fyId: number): number[] {
   ].join('\r\n')
   const batch = importRows(router, BOOK, { sourceType: 'bank_ufj', accountRef: 'ufj-1234', rows: parseBankUfj(csv).rows })
   journalizeBatch(db, batch.batchId)
-  return listDrafts(db, fyId).map((d) => d.id)
+  return listDrafts(db, [fyId]).map((d) => d.id)
 }
 
 const postJson = (app: Hono<{ Variables: BookVariables }>, p: string, body: unknown) =>

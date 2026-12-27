@@ -21,6 +21,8 @@ export interface FilingIssue {
   message: string
   /** 該当画面（アプリ内導線）。無ければ null。 */
   screen: OpenableTab | null
+  /** 元帳で確かめるもの。 */
+  ledger?: { accountId: number; subAccountId: number | null }
 }
 
 /**
@@ -40,27 +42,52 @@ export interface FilingPrecheck {
 // --- 入力指示書（GET /filing/instruction-sheet） -----------------------------
 
 /**
- * input=転記者が入力する欄 / select=選択肢を選ぶ欄 /
- * verify=作成コーナーが自動計算する欄（入力せず一致を確認する）。
+ * input=値を入力する欄 / select=選択肢を選ぶ欄 /
+ * ask=帳簿に無いので、本人が決めるか入力する欄（value は空）/
+ * verify=作成コーナーが計算する欄（入力せずに見比べる）。
  */
-export type FilingItemKind = 'input' | 'select' | 'verify'
+export type FilingItemKind = 'input' | 'select' | 'ask' | 'verify'
 
 export interface FilingSheetItem {
   kind: FilingItemKind
-  /** 作成コーナーの欄ラベル。 */
+  /** 作成コーナーの欄の名前。表の中の欄は、どの行のものかも含む。 */
   field: string
-  /** 転記値（金額は円整数の数字列、選択肢は選択肢名）。 */
+  /** 表の中の欄（月別の売上など）の位置。表でなければ null。 */
+  cell: FilingSheetCell | null
+  /** 入れる値（金額は円整数の数字列、選択肢は選択肢の文字、文字数や全角の決まりがある欄はそれに合わせた文字）。 */
   value: string
   /** 金額の場合の円整数（コピー・突合用）。金額以外は null。 */
   amount: Yen | null
   note: string | null
 }
 
+export interface FilingSheetCell {
+  table: string
+  row: string
+  column: string
+}
+
+/** 作成コーナーで作るもの。この順に進む。 */
+export const FILING_PARTS = ['statement', 'income_tax', 'consumption'] as const
+export type FilingPart = (typeof FILING_PARTS)[number]
+
+export const FILING_PART_LABELS: Readonly<Record<FilingPart, string>> = {
+  statement: '決算書',
+  income_tax: '所得税',
+  consumption: '消費税',
+}
+
+/** 作成コーナーの画面1つ分。 */
 export interface FilingSheetGroup {
-  /** docs/filing-corner-mapping.md の節 ID（A2 など）。 */
+  /** 変わらない識別子（statement/sales・statement/asset/3 など）。 */
   id: string
-  /** 画面名。 */
+  part: FilingPart
+  /** 画面の名前。 */
   screen: string
+  /** 同じ画面を何度も使うときの、対象（資産の名前や事業区分）。1度だけの画面は null。 */
+  subject: string | null
+  /** 画面の開き方と、終え方。 */
+  guide: string | null
   items: FilingSheetItem[]
 }
 
@@ -70,6 +97,8 @@ export interface FilingChecksum {
   incomeTaxPayable: Yen
   /** 所得税の還付される税金（納付の場合 0）。 */
   incomeTaxRefund: Yen
+  /** 年金・株式など、帳簿に無い所得がある。作成コーナーで足すので、所得税の額はこの検算と合わない。 */
+  incomeTaxPartial: boolean
   /** 消費税 差引税額（国税）。 */
   consumptionNational: Yen
   /** 地方消費税額。 */
@@ -84,7 +113,7 @@ export interface FilingInstructionSheet {
   year: number
   groups: FilingSheetGroup[]
   checksum: FilingChecksum
-  /** 消費税申告（簡易課税）の前提が成立し C 群を含むか。 */
+  /** 消費税の申告額を計算でき、消費税の部を含むか。 */
   consumptionApplicable: boolean
   /** 参考値・税理士確認前の免責（UI 必須表示）。 */
   disclaimer: string
@@ -118,9 +147,17 @@ export interface FilingRecord {
   submittedOn: string
   receiptNumber: string | null
   memo: string | null
+  /** 記録したときの帳簿で計算した税額（戻るときは負）。計算できない設定か、古い記録なら null。 */
+  amount: Yen | null
   createdAt: string
   /** 控え（受信通知・申告書控え PDF 等）のメタ。[[attachments]] と同一形式。 */
   attachments: AttachmentMeta[]
+}
+
+/** 提出したときの税額と、いまの帳簿で計算した税額（戻るときは負）。 */
+export interface FiledDifference {
+  filed: Yen
+  now: Yen
 }
 
 // --- 貸借対照表 固定行の様式ラベル（青色決算書4ページ目） ---------------------

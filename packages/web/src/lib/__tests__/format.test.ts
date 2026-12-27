@@ -1,60 +1,46 @@
-/** 一覧行の日付整形（会計年度の内外で年の要否が変わる）の境界値テスト。 */
 import { describe, expect, it } from 'vitest'
-import { inScope, listDate, monthBounds } from '../format.js'
+import { fmtSize, monthBounds, parseMoney, yen, yenText } from '../format.js'
 
-const FY2026 = { startDate: '2026-01-01', endDate: '2026-12-31' }
-
-describe('listDate', () => {
-  it('会計年度の範囲内は年を省く', () => {
-    expect(listDate('2026-08-14', FY2026)).toBe('08-14')
-  })
-
-  it('期首・期末ちょうどは範囲内（境界を含む）', () => {
-    expect(listDate('2026-01-01', FY2026)).toBe('01-01')
-    expect(listDate('2026-12-31', FY2026)).toBe('12-31')
-  })
-
-  it('範囲外は年付きで出す（過年度・翌期とも）', () => {
-    expect(listDate('2025-12-31', FY2026)).toBe('2025-12-31')
-    expect(listDate('2027-01-01', FY2026)).toBe('2027-01-01')
-  })
-
-  it('会計年度が未取得なら省略しない', () => {
-    expect(listDate('2026-08-14', null)).toBe('2026-08-14')
-  })
-
-  it('暦年でない会計年度でも範囲で判定する', () => {
-    const fy = { startDate: '2026-04-01', endDate: '2027-03-31' }
-    expect(listDate('2027-03-31', fy)).toBe('03-31')
-    expect(listDate('2026-03-31', fy)).toBe('2026-03-31')
+describe('金額の文字', () => {
+  it('負の数は △ を付け、文の中では円を付ける', () => {
+    expect(yenText(1234567)).toBe('1,234,567')
+    expect(yenText(-1234)).toBe('△1,234')
+    expect(yen(0)).toBe('0円')
   })
 })
 
-describe('inScope（表示と操作可否が共有する判定）', () => {
-  it('範囲内・境界は真', () => {
-    expect(inScope('2026-08-14', FY2026)).toBe(true)
-    expect(inScope('2026-01-01', FY2026)).toBe(true)
-    expect(inScope('2026-12-31', FY2026)).toBe(true)
+describe('打たれた金額', () => {
+  it('全角・区切り・円記号・貼り付けた文字をそのまま受ける', () => {
+    for (const t of ['1234', '1,234', '￥1,234', '１，２３４円', ' 1 234 ', '1,234.56']) expect(parseMoney(t), t).toBe(1234)
   })
 
-  it('過年度・翌期は偽（復帰を無効にする行）', () => {
-    expect(inScope('2025-12-31', FY2026)).toBe(false)
-    expect(inScope('2027-01-01', FY2026)).toBe(false)
+  it('数字が無ければ null', () => {
+    for (const t of ['', '円', 'abc', '-', '.5']) expect(parseMoney(t), t).toBeNull()
   })
 
-  it('会計年度が未取得なら偽（属すると言い切らない）', () => {
-    expect(inScope('2026-08-14', null)).toBe(false)
+  it('負の数は、許した欄でだけ受ける', () => {
+    for (const t of ['-1,234', '−1234', '△1,234', '▲1234', 'ー1234']) {
+      expect(parseMoney(t, true), t).toBe(-1234)
+      expect(parseMoney(t), t).toBe(1234)
+    }
+  })
+
+  it('長すぎる数は12桁で切る（1兆円未満）', () => {
+    expect(parseMoney('9'.repeat(20))).toBe(999_999_999_999)
   })
 })
 
-describe('monthBounds', () => {
-  it('月初〜月末（大の月・小の月）', () => {
+describe('月の初日と末日', () => {
+  it('大の月・小の月・うるう年', () => {
     expect(monthBounds('2026-01')).toEqual({ from: '2026-01-01', to: '2026-01-31' })
     expect(monthBounds('2026-04')).toEqual({ from: '2026-04-01', to: '2026-04-30' })
-  })
-
-  it('2月はうるう年で末日が変わる', () => {
     expect(monthBounds('2024-02').to).toBe('2024-02-29')
     expect(monthBounds('2026-02').to).toBe('2026-02-28')
+  })
+})
+
+describe('ファイルの大きさ', () => {
+  it('読みやすい単位にする', () => {
+    expect([fmtSize(null), fmtSize(500), fmtSize(2048), fmtSize(5 * 1024 * 1024)]).toEqual(['', '500B', '2.0KB', '5.0MB'])
   })
 })

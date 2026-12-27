@@ -1,0 +1,1 @@
+ALTER TABLE `fiscal_years` ADD `closing_checks` text DEFAULT '[]' NOT NULL;

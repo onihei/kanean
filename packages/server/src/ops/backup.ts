@@ -77,19 +77,23 @@ export function checkSqliteIntegrity(file: string): string {
   }
 }
 
+/** 写し取った SQLite が壊れている（＝元のデータが壊れている）。 */
+export class BrokenDbError extends Error {}
+
 /**
  * 1つの SQLite をオンラインバックアップ（WAL整合）で dest へコピーし、コピー結果を
  * integrity_check で検証する。失敗時は破損した dest を残さない。
  * `.backup()` はページ単位の生コピーで、元DBが静かに破損していても「成功」してしまうため、
  * 検証なしでは破損スナップショットが世代保持枠を埋めて健全な旧世代を追い出しかねない。
  */
-async function backupOne(srcFile: string, destFile: string): Promise<void> {
+export async function snapshotDb(srcFile: string, destFile: string): Promise<void> {
   let src: Database.Database | undefined
   try {
-    src = new Database(srcFile)
+    // 無いファイルを開くと空の DB ができ、空の写しが「成功」になる。
+    src = new Database(srcFile, { fileMustExist: true })
     await src.backup(destFile)
     const integrity = checkSqliteIntegrity(destFile)
-    if (integrity !== 'ok') throw new Error(`integrity_check: ${integrity}`)
+    if (integrity !== 'ok') throw new BrokenDbError(`integrity_check: ${integrity}`)
   } catch (e) {
     // 途中失敗・不正DB等で生じた中途半端な出力を残さない（後続の prune が壊れたファイルを温存しない）。
     try {
@@ -170,7 +174,7 @@ export async function backupAllDatabases(
       const outcome: BackupOutcome = { ok: true }
       let dbSnapshotOk = false
       try {
-        await backupOne(file, path.join(backupDir, 'books', `${bookId}.sqlite`))
+        await snapshotDb(file, path.join(backupDir, 'books', `${bookId}.sqlite`))
         dbSnapshotOk = true
         // 証憑（attachments）は DB スナップショット完了の**後**にコピーする:
         // スナップショットDBの attachments 行（sha256/storage_path）が指す実ファイルは
@@ -195,7 +199,7 @@ export async function backupAllDatabases(
     }
     // 2) control を**最後に**バックアップ（この run の backup_status を含むスナップショットにする）。
     try {
-      await backupOne(controlDbPath(), path.join(backupDir, 'control.sqlite'))
+      await snapshotDb(controlDbPath(), path.join(backupDir, 'control.sqlite'))
     } catch (e) {
       control = { ok: false, error: (e as Error).message }
     }

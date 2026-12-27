@@ -1,13 +1,13 @@
 import { eq } from 'drizzle-orm'
 import type { DbRouter, DataDb } from '../db/router.js'
 import { importBatches, rawTransactions, subAccounts } from '../db/data/schema.js'
-import { findAccountIdByName as accountIdByName } from '../db/lookups.js'
+import { findAccountIdByName as accountIdByName, requireOpenYearOn } from '../db/lookups.js'
 import { resolveLineTax } from '../journal/lineTax.js'
 import { createTwoLineDraftEntry } from '../journal/draftEntry.js'
-import { assertInFiscalPeriod } from '../journal/fiscalPeriod.js'
+import { counterGuesser, guesserForRaw, proposalJson, type Guesser } from '../journal/counterAccount.js'
 import { withDedupHashes } from './types.js'
 import { ingestRow } from './ingest.js'
-import { requireLinkedSubAccount, requireOpenFiscalYear, requireSuspenseAccount, SAMPLE_LIMIT } from './precondition.js'
+import { requireLinkedSubAccount, requireOpenPeriod, requireSuspenseAccount, SAMPLE_LIMIT } from './precondition.js'
 import {
   bankRowToParsedRow,
   bankCounterAccountName,
@@ -21,7 +21,8 @@ import {
 /**
  * 銀行（普通預金）仕訳候補の取込（[bank-import-api.md] POST /skill/bank/journal-candidates）。
  *
- * スキルトラック専用。AIの仕訳候補をそのまま draft 化する（auto_journal_rules/institution は通さない・[acquisition-skill-spec §7.1]）。
+ * 科目の候補（proposedAccount/treatment）が付いていればそのまま draft 化し、付いていない明細は CSV 取込と同じ推測
+ * （[journal/counterAccount.ts]）で決める（[acquisition-skill-spec §7.1]）。
  * 普通預金が一脚で、direction が貸借を決める:
  *   入金(in):  借) 普通預金(口座補助・line_no=1) / 貸) 相手科目(line_no=2)
  *   出金(out): 借) 相手科目(line_no=2)         / 貸) 普通預金(口座補助・line_no=1)
@@ -95,19 +96,20 @@ export function isBankSkillRaw(raw: BankRawRow): boolean {
 
 /**
  * 1件の銀行 raw を draft 仕訳化する（取込時と、ignored→restore の再仕訳の双方で共有）。
- * 相手科目は raw_payload のAI仕訳候補（proposed_account/treatment）から決める＝suggest/institution は通さない（§7.1）。
+ * 相手科目は raw_payload の候補（proposed_account/treatment）を優先し、無ければ guess で推測する（§7.1）。
  * 普通預金が一脚で direction が貸借を決める。
  */
-export function journalizeBankRow(db: DataDb, raw: BankRawRow): { entryId: number; counterId: number; flag: BankCounterFlag; wantName: string } {
-  const open = requireOpenFiscalYear(db)
-  // 会計期間ゲート（[[journal]]）。取込時は登録前に弾いているが、restore はここが唯一の壁になる。
-  assertInFiscalPeriod(open, raw.txnDate, '取込明細の日付')
+export function journalizeBankRow(db: DataDb, raw: BankRawRow, guesser: Guesser = guesserForRaw(db, raw)): { entryId: number; counterId: number; flag: BankCounterFlag; wantName: string } {
+  // 会計期間ゲート（[[journal]]）を兼ねる。取込時は登録前に弾いているが、restore はここが唯一の壁になる。
+  const open = requireOpenYearOn(db, raw.txnDate, '取込明細の日付')
   const deposit = requireLinkedSubAccount(db, raw.accountRef, `account_ref "${raw.accountRef}" に対応する口座が未登録`)
   const suspense = requireSuspenseAccount(db)
 
   const proposal = parseBankProposal(raw.rawPayload)
   const wantName = bankCounterAccountName(proposal)
-  let counterId = accountIdByName(db, wantName)
+  const undecided = proposal.treatment == null && !proposal.proposedAccount?.trim()
+  const guess = undecided ? guesser({ ...raw, direction: raw.direction as 'in' | 'out' }) : null
+  let counterId = guess?.accountId ?? accountIdByName(db, wantName)
   let flag: BankCounterFlag = null
   if (counterId == null) {
     counterId = suspense
@@ -121,7 +123,7 @@ export function journalizeBankRow(db: DataDb, raw: BankRawRow): { entryId: numbe
   }
 
   // 相手科目の補助科目（settlement の未払金カードチャネル等）。親勘定が一致する場合のみ採用（別勘定の補助混入を防ぐ）。
-  let counterSubId: number | null = null
+  let counterSubId: number | null = guess?.subAccountId ?? null
   if (proposal.counterSubAccountRef) {
     const cs = subByRef(db, proposal.counterSubAccountRef)
     if (cs && cs.accountId === counterId) counterSubId = cs.id
@@ -131,23 +133,22 @@ export function journalizeBankRow(db: DataDb, raw: BankRawRow): { entryId: numbe
   // 普通預金(line_no=1)＝口座補助 / 相手科目(line_no=2)。side は direction で決める（in=普通預金が借方）。
   const depositSide: 'debit' | 'credit' = raw.direction === 'in' ? 'debit' : 'credit'
   const counterSide: 'debit' | 'credit' = raw.direction === 'in' ? 'credit' : 'debit'
-  const depositTax = resolveLineTax(db, { accountId: deposit.accountId, subAccountId: deposit.id, amount })
-  const counterTax = resolveLineTax(db, { accountId: counterId, subAccountId: counterSubId, amount })
+  const depositTax = resolveLineTax(db, { accountId: deposit.accountId, subAccountId: deposit.id, amount, date: raw.txnDate })
+  const counterTax = resolveLineTax(db, { accountId: counterId, subAccountId: counterSubId, suggestedTaxCategoryId: guess?.taxCategoryId, amount, date: raw.txnDate })
   const entryId = createTwoLineDraftEntry(
     db,
-    { fiscalYearId: open.id, entryDate: raw.txnDate, description: raw.description, source: 'import', sourceRef: String(raw.id) },
+    { fiscalYearId: open.id, entryDate: raw.txnDate, description: raw.description, source: guess?.source ?? 'import', sourceRef: String(raw.id) },
     { side: depositSide, accountId: deposit.accountId, subAccountId: deposit.id, tax: depositTax, amount },
     { side: counterSide, accountId: counterId, subAccountId: counterSubId, tax: counterTax, amount },
   )
-  db.update(rawTransactions).set({ status: 'journalized', journalEntryId: entryId, suggestedAccountId: counterId, suggestedSubAccountId: counterSubId }).where(eq(rawTransactions.id, raw.id)).run()
+  db.update(rawTransactions).set({ status: 'journalized', journalEntryId: entryId, suggestedAccountId: counterId, suggestedSubAccountId: counterSubId, proposalJson: guess && proposalJson(guess) }).where(eq(rawTransactions.id, raw.id)).run()
   return { entryId, counterId, flag, wantName }
 }
 
 export function bankImport(router: DbRouter, bookId: string, args: BankImportArgs): BankImportSummary {
   const db = router.bookDb(bookId)
 
-  const open = requireOpenFiscalYear(db, '取込前に会計年度を作成してください')
-  const { startDate, endDate } = open
+  const { startDate, endDate } = requireOpenPeriod(db, '取込前に会計年度を作成してください')
 
   // 普通預金の口座補助（account_ref=linked_account_ref に紐づく補助科目）。未登録なら明示エラー。
   const deposit = requireLinkedSubAccount(db, args.accountRef, `account_ref "${args.accountRef}" に対応する口座が未登録（連携サービスで銀行口座を登録してください）`)
@@ -180,6 +181,9 @@ export function bankImport(router: DbRouter, bookId: string, args: BankImportArg
   // 期間外も出現インデックスを消費するため UI parser（whole-file dedup→importer 期間ゲート）と byte 互換。
   const rows = withDedupHashes(args.transactions.map((t) => bankRowToParsedRow(t)))
 
+  const interestDates = args.transactions.filter((t) => t.direction === 'in' && t.description?.includes('税引前利息')).map((t) => t.txnDate)
+  const guesser = counterGuesser(db, sourceType, args.accountRef, { interestDates })
+
   rows.forEach((row, index) => {
     // 会計期間ゲート（txn_date。ISO辞書順比較）。範囲外（翌期等）は登録しない（繰越後に取込）。
     const inPeriod = row.txnDate >= startDate && row.txnDate <= endDate
@@ -194,7 +198,7 @@ export function bankImport(router: DbRouter, bookId: string, args: BankImportArg
       outcome = ingestRow(
         db,
         { batchId: batch.id, txnDate: row.txnDate, amount: row.amount, direction: row.direction, balance: row.balance ?? null, description: row.description, rawPayload: row.rawPayload, dedupHash: row.dedupHash, accountRef: args.accountRef, status: 'pending' },
-        journalizeBankRow,
+        (tx, raw) => journalizeBankRow(tx, raw, guesser),
       )
     } catch (err) {
       if (summary.warnings.length < SAMPLE_LIMIT) summary.warnings.push({ index, message: `行 ${index}「${row.description}」の取込に失敗: ${(err as Error).message}` })

@@ -148,6 +148,9 @@ describe('importBookData（エクスポートの取り込み）', () => {
     expect(result.outcome).toBe('new-id')
     expect(result.bookId).not.toBe(BOOK_ID)
     expect(result.sourceBookId).toBe(BOOK_ID)
+    // 同じ名前が2つ並ばないように、いつの控えかを名前に付ける。
+    const today = new Date()
+    expect(result.bookName).toBe(`マツダ商店（${today.getFullYear()}年${today.getMonth() + 1}月${today.getDate()}日の控え）`)
     expect(listBooks(dst).map((b) => b.id).sort()).toEqual([BOOK_ID, result.bookId].sort())
     // 中身は独立した2冊（別ファイル）。
     expect(dst.bookDb(result.bookId).select().from(fixedAssets).all()).toHaveLength(1)
@@ -288,7 +291,7 @@ describe('importBookData（エクスポートの取り込み）', () => {
     )
 
     const dst = new DbRouter()
-    await expect(importBookData(dst, tampered)).rejects.toThrow(/sha256/)
+    await expect(importBookData(dst, tampered)).rejects.toThrow(/もとの内容と違います/)
     // 既存の帳簿構成は増えても減ってもいない（mode=new で足した1冊ぶんのみ）。
     expect(listBooks(dst)).toHaveLength(before.length + 1)
     expect(fs.existsSync(bookDbPath(BOOK_ID))).toBe(false)
@@ -301,7 +304,21 @@ describe('importBookData（エクスポートの取り込み）', () => {
     fs.writeFileSync(bogus, createZip([{ name: 'readme.txt', data: Buffer.from('hello') }]))
 
     await expect(importBookData(dst, bogus)).rejects.toThrow(ImportValidationError)
-    await expect(importBookData(dst, bogus)).rejects.toThrow(/manifest\.json/)
+    await expect(importBookData(dst, bogus)).rejects.toThrow('Kanean の「すべて書き出す」で作った zip ではありません')
+    expect(listBooks(dst)).toHaveLength(1)
+  })
+
+  it('途中が壊れた zip は、壊れていると伝えて取り込まない', async () => {
+    const zipPath = await makeExport()
+    const bytes = fs.readFileSync(zipPath)
+    // 帳簿のデータが入っているあたりの1バイトを変える（目録と終わりの索引は読める）。
+    bytes[Math.floor(bytes.length / 2)] ^= 0xff
+    const dst = openEnv(dstDir)
+    ensureAtLeastOneBook(dst)
+    const bent = path.join(dstDir, 'bent.zip')
+    fs.writeFileSync(bent, bytes)
+    await expect(importBookData(dst, bent)).rejects.toThrow(ImportValidationError)
+    await expect(importBookData(dst, bent)).rejects.toThrow(/壊れている/)
     expect(listBooks(dst)).toHaveLength(1)
   })
 
@@ -355,7 +372,7 @@ describe('importBookData（エクスポートの取り込み）', () => {
     fs.mkdirSync(path.dirname(bookDbPath(BOOK_ID)), { recursive: true })
     fs.writeFileSync(bookDbPath(BOOK_ID), 'placeholder')
 
-    await expect(importBookData(dst, zipPath)).rejects.toThrow(/既に存在します/)
+    await expect(importBookData(dst, zipPath)).rejects.toThrow(/データのフォルダに残っています/)
     expect(fs.readFileSync(bookDbPath(BOOK_ID), 'utf8')).toBe('placeholder')
   })
 

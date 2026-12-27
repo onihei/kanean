@@ -85,7 +85,7 @@ describe('手入力・複合仕訳の起票（createManualEntry）', () => {
           { side: 'credit', accountId: accId(db, '売上高'), amount: 49999 },
         ],
       }),
-    ).toThrow(/貸借不一致/)
+    ).toThrow(/借方と貸方の合計が合っていません/)
     expect(db.select().from(journalEntries).all()).toHaveLength(0)
   })
 
@@ -96,10 +96,10 @@ describe('手入力・複合仕訳の起票（createManualEntry）', () => {
     expect(() => createManualEntry(db, { fiscalYearId: fyId, entryDate: '2026-05-01', lines: [{ side: 'debit', accountId: cash, amount: 100 }] })).toThrow(/2明細以上/)
     expect(() =>
       createManualEntry(db, { fiscalYearId: fyId, entryDate: '2026-05-01', lines: [{ side: 'debit', accountId: cash, amount: 0 }, { side: 'credit', accountId: sales, amount: 0 }] }),
-    ).toThrow(/正の整数/)
+    ).toThrow(/1円以上/)
     expect(() =>
       createManualEntry(db, { fiscalYearId: fyId, entryDate: '2026-05-01', lines: [{ side: 'debit', accountId: cash, amount: -100 }, { side: 'credit', accountId: sales, amount: -100 }] }),
-    ).toThrow(/正の整数/)
+    ).toThrow(/1円以上/)
   })
 
   it('会計期間外の日付は拒否（期間ゲート）', () => {
@@ -113,7 +113,7 @@ describe('手入力・複合仕訳の起票（createManualEntry）', () => {
           { side: 'credit', accountId: accId(db, '売上高'), amount: 100 },
         ],
       }),
-    ).toThrow(/範囲外/)
+    ).toThrow(/年度の日付/)
   })
 
   it('補助科目が勘定科目に属さない場合は拒否', () => {
@@ -171,18 +171,18 @@ describe('手入力・複合仕訳の起票（createManualEntry）', () => {
     ).toThrow(/closed/)
   })
 
-  it('安全整数域外の金額は拒否（精度破壊の防止）', () => {
+  it('桁の多すぎる金額は拒否（合計したときに円の整数で表せなくなる）', () => {
     const { db, fyId } = setup()
     expect(() =>
       createManualEntry(db, {
         fiscalYearId: fyId,
         entryDate: '2026-05-01',
         lines: [
-          { side: 'debit', accountId: accId(db, '普通預金'), amount: 1e21 },
-          { side: 'credit', accountId: accId(db, '売上高'), amount: 1e21 },
+          { side: 'debit', accountId: accId(db, '普通預金'), amount: 1_000_000_000_000 },
+          { side: 'credit', accountId: accId(db, '売上高'), amount: 1_000_000_000_000 },
         ],
       }),
-    ).toThrow(/安全な整数/)
+    ).toThrow(/12桁まで/)
   })
 
   it('税額が負・金額超過は拒否', () => {
@@ -198,7 +198,7 @@ describe('手入力・複合仕訳の起票（createManualEntry）', () => {
           { side: 'credit', accountId: sales, taxAmount: -100, amount: 1100 },
         ],
       }),
-    ).toThrow(/税額は0以上/)
+    ).toThrow(/税額は0円以上/)
     expect(() =>
       createManualEntry(db, {
         fiscalYearId: fyId,
@@ -267,7 +267,7 @@ describe('手入力・複合仕訳の起票（createManualEntry）', () => {
         { side: 'credit', accountId: accId(db, '売上高'), amount: 100 },
       ],
     })
-    expect(listDrafts(db, fyId)).toHaveLength(1)
+    expect(listDrafts(db, [fyId])).toHaveLength(1)
     expect(trialBalance(db, fyId).rows).toHaveLength(0) // confirmed のみ集計
   })
 })

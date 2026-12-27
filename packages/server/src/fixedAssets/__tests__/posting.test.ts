@@ -1,266 +1,143 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import fs from 'node:fs'
-import os from 'node:os'
-import path from 'node:path'
-import { and, eq, sql } from 'drizzle-orm'
-import { DbRouter, type DataDb } from '../../db/router.js'
-import { seedDataPlane } from '../../db/data/seed.js'
-import { fiscalYears, journalEntries, journalLines, depreciationEntries, accounts, businessSettings, fixedAssets } from '../../db/data/schema.js'
-import { createFixedAsset } from '../register.js'
-import { postDepreciation } from '../posting.js'
-import { retireFixedAsset, sellFixedAsset } from '../retirement.js'
+import { eq, sql } from 'drizzle-orm'
+import { describe, expect, it } from 'vitest'
+import { depreciationEntries, fixedAssets, journalEntries } from '../../db/data/schema.js'
 import { deleteEntry } from '../../journal/entries.js'
-import { trialBalance, profitAndLoss } from '../../reports/reports.js'
+import { profitAndLoss, trialBalance } from '../../reports/reports.js'
+import { disposeFixedAsset } from '../disposal.js'
+import { depreciationState, postDepreciation } from '../posting.js'
+import { createFixedAsset } from '../register.js'
+import { addYear, asset, closeYear, entriesBy, mazda, useBook, useDirectMethod, yearId } from './book.js'
 
-let tmp: string
-const USER = 'u_dep_post'
+const book = useBook()
 
-beforeEach(() => {
-  tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kanean-deppost-'))
-  process.env.DATA_DIR = tmp
-})
-afterEach(() => fs.rmSync(tmp, { recursive: true, force: true }))
-
-function accId(db: DataDb, name: string): number {
-  return db.select().from(accounts).where(eq(accounts.name, name)).all()[0].id
-}
-
-function setup(year: number): { db: DataDb; fyId: number } {
-  const db = new DbRouter().bookDb(USER)
-  seedDataPlane(db)
-  const fy = db
-    .insert(fiscalYears)
-    .values({ startDate: `${year}-01-01`, endDate: `${year}-12-31`, status: 'open', createdAt: '2021-01-01T00:00:00Z' })
-    .returning()
-    .all()[0]
-  return { db, fyId: fy.id }
-}
-
-// マツダ2 最終年(2023): 償却439,919 / 経費219,960 / 家事219,959 / 残高1
-function mazda(db: DataDb): number {
-  return createFixedAsset(db, {
-    name: 'マツダ2',
-    acquisitionCost: 1_508_300,
-    businessStartDate: '2021-08-10',
-    usefulLife: 2,
-    businessUseRatio: 50,
-  })
-}
-
-describe('減価償却の仕訳起票（間接法・按分・洗い替え）', () => {
-  it('間接法: 借)減価償却費219,960 + 借)事業主貸219,959 / 貸)累計額439,919', () => {
-    const { db, fyId } = setup(2023)
-    const assetId = mazda(db)
-    const r = postDepreciation(db, fyId)
-    expect(r).toMatchObject({ recordMethod: 'indirect', posted: 1, totalDepreciation: 439919, totalBusinessAmount: 219960 })
-
-    const entry = db.select().from(journalEntries).where(eq(journalEntries.source, 'depreciation')).all()[0]
-    expect(entry.status).toBe('confirmed')
-    expect(entry.entryDate).toBe('2023-12-31')
-
-    const lines = db.select().from(journalLines).where(eq(journalLines.entryId, entry.id)).all()
-    const byAcc = (name: string) => lines.find((l) => l.accountId === accId(db, name))
-    expect(byAcc('減価償却費')).toMatchObject({ side: 'debit', amount: 219960 })
-    expect(byAcc('事業主貸')).toMatchObject({ side: 'debit', amount: 219959 })
-    expect(byAcc('減価償却累計額')).toMatchObject({ side: 'credit', amount: 439919 })
-
-    // depreciation_entries 永続化。
-    const de = db.select().from(depreciationEntries).where(eq(depreciationEntries.fixedAssetId, assetId)).all()[0]
-    expect(de).toMatchObject({ depreciationAmount: 439919, businessAmount: 219960, closingBookValue: 1, journalEntryId: entry.id })
+describe('減価償却の仕訳', () => {
+  it('ゴールデン: 間接法で、マツダ2 の最終年（経費219,960・家事219,959）', () => {
+    const db = book(2023)
+    const fy = yearId(db, 2023)
+    createFixedAsset(db, mazda(db))
+    expect(postDepreciation(db, fy)).toMatchObject({ recordMethod: 'indirect', posted: 1, totalDepreciation: 439_919, totalBusinessAmount: 219_960, skipped: [] })
+    expect(entriesBy(db, 'depreciation')).toEqual([{ date: '2023-12-31', description: '減価償却 マツダ2', lines: ['借 減価償却費 219960', '借 事業主貸 219959', '貸 減価償却累計額 439919'] }])
+    expect(db.select().from(depreciationEntries).all()).toMatchObject([{ openingBookValue: 439_920, depreciationAmount: 439_919, businessAmount: 219_960, closingBookValue: 1, businessUseRatio: 50 }])
+    expect(trialBalance(db, fy).balanced).toBe(true)
+    expect(profitAndLoss(db, fy).expenses.rows.find((r) => r.accountName === '減価償却費')?.balance).toBe(219_960)
   })
 
-  it('仕訳は貸借一致し、P/L 経費に必要経費分だけ載る', () => {
-    const { db, fyId } = setup(2023)
-    mazda(db)
-    postDepreciation(db, fyId)
-    const tb = trialBalance(db, fyId)
-    expect(tb.balanced).toBe(true)
-    const pl = profitAndLoss(db, fyId)
-    expect(pl.expenses.rows.find((r) => r.accountName === '減価償却費')!.balance).toBe(219960)
+  it('直接法は資産の科目から引く', () => {
+    const db = book(2024)
+    useDirectMethod(db)
+    createFixedAsset(db, asset(db))
+    expect(postDepreciation(db, yearId(db, 2024)).recordMethod).toBe('direct')
+    expect(entriesBy(db, 'depreciation')[0].lines).toEqual(['借 減価償却費 200000', '貸 工具器具備品 200000'])
   })
 
-  it('再実行で洗い替え（重複しない）', () => {
-    const { db, fyId } = setup(2023)
-    mazda(db)
-    postDepreciation(db, fyId)
-    postDepreciation(db, fyId)
-    expect(db.select().from(journalEntries).where(eq(journalEntries.source, 'depreciation')).all()).toHaveLength(1)
+  it('間接法でも、ソフトウェアと一括償却資産は科目から直接引く', () => {
+    const db = book(2024)
+    createFixedAsset(db, asset(db, { name: 'ソフト', account: 'ソフトウェア', acquisitionCost: 600_000 }))
+    createFixedAsset(db, asset(db, { name: '椅子', account: '一括償却資産', acquisitionCost: 180_000, depreciationMethod: 'lump_sum' }))
+    postDepreciation(db, yearId(db, 2024))
+    expect(entriesBy(db, 'depreciation').map((e) => e.lines[1])).toEqual(['貸 ソフトウェア 120000', '貸 一括償却資産 60000'])
+  })
+
+  it('前の版が一括償却を累計額に溜めていたら、次の仕訳で資産の科目へ振り替える', () => {
+    const db = book(2024, 2025)
+    const id = createFixedAsset(db, asset(db, { name: '椅子', account: '一括償却資産', acquisitionCost: 180_000, depreciationMethod: 'lump_sum' }))
+    db.update(fixedAssets).set({ accountId: null }).run()
+    postDepreciation(db, yearId(db, 2024))
+    expect(entriesBy(db, 'depreciation')[0].lines[1]).toBe('貸 減価償却累計額 60000')
+    db.update(fixedAssets).set({ accountId: asset(db, { account: '一括償却資産' }).accountId }).where(eq(fixedAssets.id, id)).run()
+    closeYear(db, 2024)
+    postDepreciation(db, yearId(db, 2025))
+    expect(entriesBy(db, 'depreciation')[1].lines).toEqual(['借 減価償却費 60000', '貸 一括償却資産 60000', '借 減価償却累計額 60000', '貸 一括償却資産 60000'])
+    expect(depreciationState(db, yearId(db, 2025)).upToDate).toBe(true)
+  })
+
+  it('入れ直しても重複せず、途中で失敗したら前の仕訳が残る', () => {
+    const db = book(2024)
+    const fy = yearId(db, 2024)
+    createFixedAsset(db, asset(db, { name: 'A' }))
+    createFixedAsset(db, asset(db, { name: 'B' }))
+    postDepreciation(db, fy)
+    postDepreciation(db, fy)
+    const count = () => [journalEntries, depreciationEntries].map((t) => db.select().from(t).all().length)
+    expect(count()).toEqual([2, 2])
+    db.run(sql`CREATE TRIGGER fail_mid AFTER INSERT ON journal_entries WHEN NEW.description = '減価償却 B' BEGIN SELECT RAISE(ABORT, 'simulated'); END`)
+    expect(() => postDepreciation(db, fy)).toThrow()
+    expect(count()).toEqual([2, 2])
+  })
+
+  it('仕訳を手で消してから入れ直しても、償却の記録は1年に1つ', () => {
+    const db = book(2024)
+    createFixedAsset(db, asset(db))
+    postDepreciation(db, yearId(db, 2024))
+    deleteEntry(db, db.select().from(journalEntries).all()[0].id)
+    expect(db.select().from(depreciationEntries).all()).toMatchObject([{ journalEntryId: null }])
+    postDepreciation(db, yearId(db, 2024))
     expect(db.select().from(depreciationEntries).all()).toHaveLength(1)
   })
 
-  it('事業100%なら事業主貸の行は無く減価償却費=全額', () => {
-    const { db, fyId } = setup(2023)
-    createFixedAsset(db, { name: '備品', acquisitionCost: 1_508_300, businessStartDate: '2021-08-10', usefulLife: 2, businessUseRatio: 100 })
-    postDepreciation(db, fyId)
-    const entry = db.select().from(journalEntries).where(eq(journalEntries.source, 'depreciation')).all()[0]
-    const lines = db.select().from(journalLines).where(eq(journalLines.entryId, entry.id)).all()
-    expect(lines).toHaveLength(2)
-    expect(lines.find((l) => l.accountId === accId(db, '事業主貸'))).toBeUndefined()
-    expect(lines.find((l) => l.accountId === accId(db, '減価償却費'))!.amount).toBe(439919)
+  it('手放した年の償却は処分と一緒に入っているので、入れ直しても重ならない', () => {
+    const db = book(2024)
+    const id = createFixedAsset(db, asset(db))
+    disposeFixedAsset(db, id, { kind: 'retirement', date: '2024-09-30' })
+    expect(postDepreciation(db, yearId(db, 2024)).posted).toBe(0)
+    expect(db.select().from(depreciationEntries).all()).toMatchObject([{ depreciationAmount: 150_000 }])
   })
 
-  it('償却対象年度でなければ起票0件', () => {
-    const { db, fyId } = setup(2030)
-    mazda(db)
-    expect(postDepreciation(db, fyId).posted).toBe(0)
+  it('翌年に手放した資産も、前の年度の償却は入れられる', () => {
+    const db = book(2024, 2025)
+    const id = createFixedAsset(db, asset(db))
+    disposeFixedAsset(db, id, { kind: 'retirement', date: '2025-01-31' })
+    expect(postDepreciation(db, yearId(db, 2024))).toMatchObject({ posted: 1, totalDepreciation: 200_000 })
   })
 
-  it('直接法: 資産科目が貸方、未設定なら skip', () => {
-    const { db, fyId } = setup(2023)
-    db.insert(businessSettings)
-      .values({ depreciationRecordMethod: 'direct', createdAt: '2021-01-01T00:00:00Z', updatedAt: '2021-01-01T00:00:00Z' })
-      .run()
-    // 資産科目あり（車両運搬具）。
-    createFixedAsset(db, { name: '車', acquisitionCost: 1_508_300, businessStartDate: '2021-08-10', usefulLife: 2, businessUseRatio: 50, accountId: accId(db, '車両運搬具') })
-    // 資産科目なし → skip。
-    mazda(db)
-    const r = postDepreciation(db, fyId)
-    expect(r.recordMethod).toBe('direct')
-    expect(r.posted).toBe(1)
-    expect(r.skipped).toHaveLength(1)
-    expect(r.skipped[0].name).toBe('マツダ2')
-
-    const entry = db
-      .select()
-      .from(journalEntries)
-      .where(and(eq(journalEntries.source, 'depreciation')))
-      .all()[0]
-    const lines = db.select().from(journalLines).where(eq(journalLines.entryId, entry.id)).all()
-    expect(lines.find((l) => l.side === 'credit')!.accountId).toBe(accId(db, '車両運搬具'))
-  })
-})
-
-describe('clearExisting の洗い替え（孤立行・除却起票分の保護）', () => {
-  it('減価償却仕訳を手動削除→再起票しても depreciation_entries は二重化しない（孤立行も洗い替え）', () => {
-    const { db, fyId } = setup(2024)
-    const id = createFixedAsset(db, { name: '機械', acquisitionCost: 1_000_000, businessStartDate: '2024-01-01', usefulLife: 5, businessUseRatio: 100, accountId: accId(db, '機械装置') })
-    postDepreciation(db, fyId)
-    // 減価償却仕訳を手動削除（deleteEntry は depreciation_entries.journalEntryId を null 化＝孤立行が残る）。
-    const depEntryId = db.select().from(journalEntries).where(eq(journalEntries.source, 'depreciation')).all()[0].id
-    deleteEntry(db, depEntryId)
-    // 再起票。孤立行を洗い替えできないと 2行に二重化する（本リグレッションの再現）。
-    postDepreciation(db, fyId)
-    const entries = db.select().from(depreciationEntries).where(eq(depreciationEntries.fixedAssetId, id)).all()
-    expect(entries).toHaveLength(1)
-    expect(entries[0].depreciationAmount).toBe(200_000)
-    // 除却損も正しい残高で算定される（accumulated=200,000 / bookValue=800,000）。
-    const r = retireFixedAsset(db, fyId, id, '2024-12-31')
-    expect(r.accumulated).toBe(200_000)
-    expect(r.bookValue).toBe(800_000)
+  it('一括償却は手放しても3年続き、4年目は無い', () => {
+    const db = book(2024)
+    const id = createFixedAsset(db, asset(db, { account: '一括償却資産', acquisitionCost: 180_000, depreciationMethod: 'lump_sum' }))
+    postDepreciation(db, yearId(db, 2024))
+    disposeFixedAsset(db, id, { kind: 'retirement', date: '2024-06-30' })
+    expect([2025, 2026, 2027].map((y) => postDepreciation(db, addYear(db, y)).totalDepreciation)).toEqual([60_000, 60_000, 0])
+    expect(db.select().from(depreciationEntries).all().map((d) => d.closingBookValue)).toEqual([120_000, 60_000, 0])
   })
 
-  it('除却処理が起票した月割償却（source=retirement）は postDepreciation の洗い替えで消えない', () => {
-    const { db, fyId } = setup(2024)
-    const id = createFixedAsset(db, { name: '器具', acquisitionCost: 250_000, acquiredDate: '2024-06-01', businessStartDate: '2024-06-01', usefulLife: 5, businessUseRatio: 100, accountId: accId(db, '工具器具備品') })
-    const r = retireFixedAsset(db, fyId, id, '2024-09-01') // 4ヶ月の月割償却を source='retirement' で起票
-    expect(r.depreciationEntryId).not.toBeNull()
-    // 期末に postDepreciation（retired 資産は skip。除却起票の depreciation_entries を消さないこと）。
-    postDepreciation(db, fyId)
-    const entries = db.select().from(depreciationEntries).where(eq(depreciationEntries.fixedAssetId, id)).all()
-    expect(entries).toHaveLength(1)
-    expect(entries[0].journalEntryId).toBe(r.depreciationEntryId)
+  it('同じ年に使い始めた一括償却資産は、合計を3で割った額（切上げ）に合わせて償却する', () => {
+    const db = book(2024)
+    const lump = (name: string, acquisitionCost: number) => createFixedAsset(db, asset(db, { name, account: '一括償却資産', acquisitionCost, depreciationMethod: 'lump_sum' }))
+    lump('椅子', 100_000)
+    lump('棚', 130_000)
+    // (100,000 + 130,000) ÷ 3 = 76,666.6… → 76,667。3年目は残りの 76,666。
+    expect([postDepreciation(db, yearId(db, 2024)), ...[2025, 2026].map((y) => postDepreciation(db, addYear(db, y)))].map((r) => r.totalDepreciation)).toEqual([76_667, 76_667, 76_666])
+    expect(db.select().from(depreciationEntries).all().map((d) => d.closingBookValue)).toEqual([66_666, 86_667, 33_332, 43_334, 0, 0])
+  })
+
+  it('前から超えている少額特例は、枠に入る分だけ入れて、残りを知らせる', () => {
+    const db = book(2024)
+    const input = asset(db, { acquisitionCost: 250_000, acquiredDate: '2024-04-01', depreciationMethod: 'minor_special' })
+    const ids = Array.from({ length: 12 }, () => createFixedAsset(db, input))
+    db.insert(fixedAssets).values({ ...input, name: '13件目', createdAt: 'x', updatedAt: 'x' }).run()
+    expect(postDepreciation(db, yearId(db, 2024))).toMatchObject({ posted: ids.length, totalDepreciation: 3_000_000, skipped: [{ name: '13件目' }] })
   })
 })
 
-describe('一括償却資産は除却後も3年均等償却を継続する（§5・slice6）', () => {
-  it('期中除却後も翌年・翌々年に1/3を起票し、3年で残高0・4年目以降は起票しない', () => {
-    const { db, fyId } = setup(2024)
-    const id = createFixedAsset(db, {
-      name: '一括備品',
-      acquisitionCost: 180_000, // 3年均等＝各60,000
-      acquiredDate: '2024-01-01',
-      businessStartDate: '2024-01-01',
-      depreciationMethod: 'lump_sum',
-      businessUseRatio: 100,
-      accountId: accId(db, '工具器具備品'),
-    })
-    // 2024: 起票（60,000）→ 6/30 に除却（除却損なし・status=retired）。
-    expect(postDepreciation(db, fyId).posted).toBe(1)
-    retireFixedAsset(db, fyId, id, '2024-06-30')
-    expect(db.select().from(fixedAssets).where(eq(fixedAssets.id, id)).all()[0].status).toBe('retired')
-
-    const postYear = (year: number) => {
-      const fy = db
-        .insert(fiscalYears)
-        .values({ startDate: `${year}-01-01`, endDate: `${year}-12-31`, status: 'open', createdAt: '2021-01-01T00:00:00Z' })
-        .returning()
-        .all()[0]
-      return { fy, r: postDepreciation(db, fy.id) }
-    }
-
-    // 2025・2026: 除却済みでも継続起票（各60,000）。
-    const y2025 = postYear(2025)
-    expect(y2025.r).toMatchObject({ posted: 1, totalDepreciation: 60_000 })
-    const y2026 = postYear(2026)
-    expect(y2026.r.posted).toBe(1)
-    // 4年目（2027）は schedule 終端のため起票なし。
-    expect(postYear(2027).r.posted).toBe(0)
-
-    // depreciation_entries は 2024/2025/2026 の3件、累計180,000・期末残高0。
-    const des = db.select().from(depreciationEntries).where(eq(depreciationEntries.fixedAssetId, id)).all()
-    expect(des).toHaveLength(3)
-    expect(des.reduce((s, e) => s + e.depreciationAmount, 0)).toBe(180_000)
-    expect(des.find((e) => e.fiscalYearId === y2026.fy.id)!.closingBookValue).toBe(0)
+describe('仕訳が台帳どおりか', () => {
+  it('入れる前・台帳を直したあとは、最新ではない', () => {
+    const db = book(2024)
+    const fy = yearId(db, 2024)
+    expect(depreciationState(db, fy)).toEqual({ count: 0, amount: 0, bookedAmount: null, upToDate: true, skipped: [], outside: { matched: { count: 0, amount: 0 }, others: [] } })
+    createFixedAsset(db, asset(db))
+    expect(depreciationState(db, fy)).toMatchObject({ count: 1, amount: 200_000, bookedAmount: null, upToDate: false })
+    postDepreciation(db, fy)
+    expect(depreciationState(db, fy)).toMatchObject({ bookedAmount: 200_000, upToDate: true })
+    db.update(fixedAssets).set({ businessUseRatio: 80 }).run()
+    expect(depreciationState(db, fy)).toMatchObject({ amount: 160_000, bookedAmount: 200_000, upToDate: false })
   })
 
-  it('除却済みでも straight_line は継続起票しない（lump_sum 限定）', () => {
-    const { db, fyId } = setup(2024)
-    const id = createFixedAsset(db, { name: '機械', acquisitionCost: 600_000, businessStartDate: '2024-01-01', usefulLife: 5, businessUseRatio: 100, accountId: accId(db, '機械装置') })
-    postDepreciation(db, fyId)
-    retireFixedAsset(db, fyId, id, '2024-12-31')
-    const fy2025 = db.insert(fiscalYears).values({ startDate: '2025-01-01', endDate: '2025-12-31', status: 'open', createdAt: '2021-01-01T00:00:00Z' }).returning().all()[0]
-    expect(postDepreciation(db, fy2025.id).posted).toBe(0)
-  })
-
-  it('売却済み（status=sold）の lump_sum も翌年継続起票する（所令§139）', () => {
-    const { db, fyId } = setup(2024)
-    const id = createFixedAsset(db, { name: '一括', acquisitionCost: 180_000, businessStartDate: '2024-01-01', depreciationMethod: 'lump_sum', businessUseRatio: 100, accountId: accId(db, '工具器具備品') })
-    expect(postDepreciation(db, fyId).posted).toBe(1) // 2024: 60,000
-    sellFixedAsset(db, fyId, id, '2024-06-30')
-    expect(db.select().from(fixedAssets).where(eq(fixedAssets.id, id)).all()[0].status).toBe('sold')
-    const fy2025 = db.insert(fiscalYears).values({ startDate: '2025-01-01', endDate: '2025-12-31', status: 'open', createdAt: '2021-01-01T00:00:00Z' }).returning().all()[0]
-    expect(postDepreciation(db, fy2025.id)).toMatchObject({ posted: 1, totalDepreciation: 60_000 })
-  })
-})
-
-describe('洗い替えの原子性', () => {
-  it('再起票が途中で失敗したら全体がロールバックされ、既存の起票が無傷で残る', () => {
-    const { db, fyId } = setup(2023)
-    mazda(db)
-    createFixedAsset(db, { name: '備品B', acquisitionCost: 1_508_300, businessStartDate: '2021-08-10', usefulLife: 2, businessUseRatio: 100 })
-    postDepreciation(db, fyId)
-    expect(db.select().from(journalEntries).where(eq(journalEntries.source, 'depreciation')).all()).toHaveLength(2)
-
-    // 2件目（備品B）の起票で失敗させ、「既存削除済み・新規は一部だけ」の途中失敗を再現する。
-    db.run(
-      sql`CREATE TRIGGER fail_mid AFTER INSERT ON journal_entries WHEN NEW.description = '減価償却 備品B' BEGIN SELECT RAISE(ABORT, 'simulated failure'); END`,
-    )
-    expect(() => postDepreciation(db, fyId)).toThrow()
-    db.run(sql`DROP TRIGGER fail_mid`)
-
-    // 洗い替えの削除ごとロールバックされ、起票済み2件と depreciation_entries が残る。
-    expect(db.select().from(journalEntries).where(eq(journalEntries.source, 'depreciation')).all()).toHaveLength(2)
-    expect(db.select().from(depreciationEntries).all()).toHaveLength(2)
-  })
-})
-
-describe('少額減価償却資産特例の年間300万円上限', () => {
-  it('25万×13件（計325万）→ 12件起票（300万）・13件目は上限超過でスキップ', () => {
-    const { db, fyId } = setup(2024)
-    for (let i = 1; i <= 13; i++) {
-      createFixedAsset(db, {
-        name: `少額資産${String(i).padStart(2, '0')}`,
-        acquisitionCost: 250_000, // 各30万円未満（適格）
-        acquiredDate: '2024-04-01',
-        businessStartDate: '2024-04-01',
-        depreciationMethod: 'minor_special',
-        businessUseRatio: 100,
-      })
-    }
-    const r = postDepreciation(db, fyId)
-    expect(r.posted).toBe(12) // 250,000 × 12 = 3,000,000 まで
-    expect(r.totalDepreciation).toBe(3_000_000)
-    expect(r.skipped).toHaveLength(1)
-    expect(r.skipped[0].reason).toMatch(/300万円上限/)
+  it('締めた年度は、あとで台帳が変わっても入っている仕訳が正', () => {
+    const db = book(2024)
+    createFixedAsset(db, asset(db))
+    postDepreciation(db, yearId(db, 2024))
+    closeYear(db, 2024)
+    useDirectMethod(db)
+    db.update(fixedAssets).set({ businessUseRatio: 80 }).run()
+    expect(depreciationState(db, yearId(db, 2024))).toMatchObject({ amount: 200_000, bookedAmount: 200_000, upToDate: true })
   })
 })

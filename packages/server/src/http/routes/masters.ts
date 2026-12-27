@@ -1,18 +1,21 @@
-import type { Account, TaxCategory, FiscalYearView } from '@kanean/shared'
-import { Hono } from 'hono'
-import { asc, eq } from 'drizzle-orm'
+import type { AccountInput, CounterpartyInput, CsvReading, FiscalYearView, RegisteredService, RuleInput, RulePreviewInput, TaxCategory } from '@kanean/shared'
+import { Hono, type Context } from 'hono'
+import { eq } from 'drizzle-orm'
+import { z } from 'zod'
 import type { DbRouter, DataDb } from '../../db/router.js'
 import type { BookVariables } from '../../books/middleware.js'
-import { fiscalYears, accounts, taxCategories, statementItems, accountCategories } from '../../db/data/schema.js'
-import { suggestInitialFiscalYear, createInitialFiscalYear } from '../../fiscalYear/setup.js'
+import { taxCategories } from '../../db/data/schema.js'
+import { taxCategoryRank } from '../../db/data/seed.js'
+import { openNextFiscalYear } from '../../closing/rollover.js'
+import { createInitialFiscalYear, listFiscalYears, suggestInitialFiscalYear } from '../../fiscalYear/setup.js'
 import { SERVICE_CATALOG } from '../../services/catalog.js'
-import { registerService, listServices } from '../../masters/services.js'
+import { createAccount, listAccounts, listStatementItems, setAccountActive, updateAccount } from '../../masters/accounts.js'
+import { listServices, registerCsvService, registerService, type LinkedService } from '../../masters/services.js'
 import {
   listCounterparties,
   createCounterparty,
   updateCounterparty,
   setCounterpartyActive,
-  type CounterpartyInput,
 } from '../../masters/counterparties.js'
 import {
   listSubAccounts,
@@ -20,17 +23,12 @@ import {
   getOrCreateCounterpartySubAccount,
   updateSubAccount,
   setSubAccountActive,
-  listImportAccounts,
-  createImportAccount,
   type SubAccountInput,
   type SubAccountPatch,
 } from '../../masters/subAccounts.js'
-import {
-  listImportFormats,
-  createImportFormat,
-  updateImportFormat,
-  setImportFormatActive,
-} from '../../masters/importFormats.js'
+import { listImportFormats, updateImportFormat } from '../../masters/importFormats.js'
+import { readCsv } from '../../import/detect.js'
+import { layoutFrom } from '../../import/layout.js'
 import {
   listDepartments,
   createDepartment,
@@ -39,9 +37,15 @@ import {
 } from '../../masters/departments.js'
 import { listItems, createItem, updateItem, setItemActive, type ItemInput } from '../../masters/items.js'
 import { listTags, createTag, deleteTag } from '../../masters/tags.js'
-import { listRules, createRule, updateRule, setRuleActive, deleteRule, type RuleInput } from '../../journal/rules.js'
+import { applyRule, createRule, deleteRule, listRules, orderRules, previewRule, setRuleActive, updateRule } from '../../journal/rules.js'
+import { assignPayments } from '../../journal/reguess.js'
 import { getBusinessSettings, updateBusinessSettings, type BusinessSettingsPatch } from '../../masters/businessSettings.js'
 import { bookHelpers, intParam } from '../helpers.js'
+
+/** 続きにする補助科目。null なら新しく作り、省くと同じ名前の補助科目を探す。 */
+const continues = z.number().int().positive().nullish()
+const serviceSchema = z.object({ serviceKey: z.string(), name: z.string().nullish(), subAccountId: continues })
+const csvServiceSchema = z.object({ name: z.string(), kind: z.enum(['bank', 'card']), layout: z.unknown(), institution: z.string().nullish(), subAccountId: continues })
 
 /**
  * マスタ系ルート（科目・年度・税区分・事業者設定・連携サービス・各種マスタ CRUD）。
@@ -94,24 +98,16 @@ export function mastersRoutes(router: DbRouter): Hono<{ Variables: BookVariables
     activeRoute(`${spec.path}/:id/active`, spec.setActive)
   }
 
-  app.get('/accounts', (c) => {
-    // category（分類: 現金及び預金/経費 等）と reportType（BS/PL）は web のかんたん入力が
-    // 科目候補（支出科目・収入科目・決済口座）を絞り込むのに使う。
-    const rows = dbOf(c)
-      .select({
-        id: accounts.id,
-        name: accounts.name,
-        normalBalance: accounts.normalBalance,
-        category: accountCategories.name,
-        reportType: accountCategories.reportType,
-      })
-      .from(accounts)
-      .innerJoin(statementItems, eq(accounts.statementItemId, statementItems.id))
-      .innerJoin(accountCategories, eq(statementItems.categoryId, accountCategories.id))
-      .where(eq(accounts.isActive, true))
-      .all()
-    return c.json({ accounts: rows } satisfies { accounts: Account[] })
+  // 勘定科目（標準の科目は名前と集計先を変えられない）。
+  masterCrud<AccountInput>({
+    path: '/accounts',
+    listKey: 'accounts',
+    list: listAccounts,
+    create: createAccount,
+    update: updateAccount,
+    setActive: setAccountActive,
   })
+  app.get('/statement-items', (c) => c.json({ statementItems: listStatementItems(dbOf(c)) }))
 
   // --- 事業者設定（business_settings 単一行。roadmap Phase4 各種設定） -----------
   app.get('/business-settings', (c) => c.json({ settings: getBusinessSettings(dbOf(c)) }))
@@ -122,11 +118,7 @@ export function mastersRoutes(router: DbRouter): Hono<{ Variables: BookVariables
     return c.json({ settings: getBusinessSettings(dbOf(c)) })
   })
 
-  app.get('/fiscal-years', (c) =>
-    c.json({
-      fiscalYears: dbOf(c).select().from(fiscalYears).orderBy(asc(fiscalYears.startDate)).all(),
-    } satisfies { fiscalYears: FiscalYearView[] }),
-  )
+  app.get('/fiscal-years', (c) => c.json({ fiscalYears: listFiscalYears(dbOf(c)) } satisfies { fiscalYears: FiscalYearView[] }))
 
   // 初回セットアップの推奨年度（1〜4月は前年・それ以外は当年）。サーバ時刻を正とする。
   app.get('/fiscal-years/suggested', (c) => c.json({ year: suggestInitialFiscalYear(new Date()) }))
@@ -135,26 +127,53 @@ export function mastersRoutes(router: DbRouter): Hono<{ Variables: BookVariables
   app.post('/fiscal-years', async (c) => {
     const body = (await c.req.json().catch(() => null)) as { year?: number } | null
     if (!body || typeof body.year !== 'number') return c.json({ error: 'year（西暦）が必要' }, 400)
-    return c.json({ fiscalYear: createInitialFiscalYear(dbOf(c), body.year) })
+    const { id } = createInitialFiscalYear(dbOf(c), body.year)
+    return c.json({ fiscalYear: listFiscalYears(dbOf(c)).find((y) => y.id === id) })
+  })
+  // 次の会計年度を始める（直前の年度は締めなくてよい。開始残高は締めるまで暫定値）。
+  app.post('/fiscal-years/next', (c) => {
+    const { id } = openNextFiscalYear(dbOf(c))
+    return c.json({ fiscalYear: listFiscalYears(dbOf(c)).find((y) => y.id === id) })
   })
 
   app.get('/tax-categories', (c) => {
     const rows = dbOf(c)
-      .select({ id: taxCategories.id, code: taxCategories.code, label: taxCategories.label, taxability: taxCategories.taxability, direction: taxCategories.direction, rate: taxCategories.rate })
+      .select({
+        id: taxCategories.id,
+        code: taxCategories.code,
+        label: taxCategories.label,
+        taxability: taxCategories.taxability,
+        direction: taxCategories.direction,
+        rate: taxCategories.rate,
+        adjustment: taxCategories.adjustment,
+        simplifiedCategory: taxCategories.simplifiedCategory,
+      })
       .from(taxCategories)
       .where(eq(taxCategories.isActive, true))
       .all()
+      .sort((a, b) => taxCategoryRank(a.code) - taxCategoryRank(b.code))
     return c.json({ taxCategories: rows } satisfies { taxCategories: TaxCategory[] })
   })
 
   // 連携サービス（口座マスタをカタログ駆動に拡張）。登録で補助科目を自動作成し、取込・仕訳確認をサービス毎に行う。
   app.get('/services/catalog', (c) => c.json({ catalog: SERVICE_CATALOG }))
-  app.get('/services', (c) => c.json({ services: listServices(dbOf(c)) }))
+  app.get('/services', (c) => c.json({ services: listServices(dbOf(c), c.req.query('includeInactive') === '1') }))
+  /** 口座を足す。前に取り込んだ明細にこの口座への支払いがあれば、科目を入れる。 */
+  const addService = (db: DataDb, register: (db: DataDb) => LinkedService): RegisteredService => {
+    const before = new Set(listSubAccounts(db, { includeInactive: true }).map((s) => s.id))
+    const service = register(db)
+    return { service, continued: before.has(service.subAccountId), assigned: assignPayments(db, service.subAccountId) }
+  }
   app.post('/services', async (c) => {
-    const body = (await c.req.json().catch(() => null)) as { serviceKey?: string; name?: string | null } | null
-    if (!body || typeof body.serviceKey !== 'string') return c.json({ error: 'serviceKey が必要' }, 400)
-    const service = registerService(dbOf(c), { serviceKey: body.serviceKey, name: body.name ?? null })
-    return c.json({ service }, 201)
+    const body = serviceSchema.safeParse(await c.req.json().catch(() => null))
+    if (!body.success) return c.json({ error: 'serviceKey が必要' }, 400)
+    return c.json(addService(dbOf(c), (db) => registerService(db, body.data)), 201)
+  })
+  // アプリが読み方を持たない銀行・カードを、CSV の読み方と一緒に登録する。
+  app.post('/services/csv', async (c) => {
+    const body = csvServiceSchema.safeParse(await c.req.json().catch(() => null))
+    if (!body.success) return c.json({ error: 'name と kind（bank / card）が必要' }, 400)
+    return c.json(addService(dbOf(c), (db) => registerCsvService(db, body.data)), 201)
   })
 
   // --- マスタ管理（取引先・補助科目・部門・品目・タグ。roadmap Phase1） -------
@@ -191,41 +210,29 @@ export function mastersRoutes(router: DbRouter): Hono<{ Variables: BookVariables
     if (!body?.accountId || !body?.counterpartyId) return c.json({ error: 'accountId と counterpartyId が必要' }, 400)
     return c.json({ id: getOrCreateCounterpartySubAccount(dbOf(c), body.accountId, body.counterpartyId) })
   })
-  app.put('/sub-accounts/:id', async (c) => {
+  app.patch('/sub-accounts/:id', async (c) => {
     const id = intParam(c)
     if (id == null) return c.json({ error: 'id が不正' }, 400)
     const body = (await c.req.json().catch(() => null)) as SubAccountPatch | null
-    if (!body?.name) return c.json({ error: 'name が必要' }, 400)
+    if (!body || typeof body !== 'object') return c.json({ error: 'JSON body が必要' }, 400)
     updateSubAccount(dbOf(c), id, body)
     return c.json({ ok: true })
   })
   activeRoute('/sub-accounts/:id/active', setSubAccountActive)
 
-  // 口座マスタ（取込口座 = linked_account_ref を持つ補助科目。F-IMP-8・account_ref 手入力廃止）。
-  app.get('/import-accounts', (c) => c.json({ accounts: listImportAccounts(dbOf(c)) }))
-  app.post('/import-accounts', async (c) => {
-    const body = (await c.req.json().catch(() => null)) as { sourceType?: string; accountRef?: string; accountId?: number; name?: string | null } | null
-    if (!body?.sourceType || !body?.accountRef || !body?.accountId) return c.json({ error: 'sourceType・accountRef・accountId が必要' }, 400)
-    return c.json({ id: createImportAccount(dbOf(c), { sourceType: body.sourceType, accountRef: body.accountRef, accountId: body.accountId, name: body.name ?? null }) }, 201)
-  })
-
-  // 取込フォーマット定義（汎用列マッピング・ユーザー定義の新フォーマット。Phase3「対応フォーマット拡充」）。
-  app.get('/import-formats', (c) => c.json({ formats: listImportFormats(dbOf(c), c.req.query('includeInactive') === '1') }))
-  app.post('/import-formats', async (c) => {
-    const body = (await c.req.json().catch(() => null)) as { name?: string; config?: unknown } | null
-    if (!body?.name || body.config == null) return c.json({ error: 'name・config が必要' }, 400)
-    return c.json({ id: createImportFormat(dbOf(c), { name: body.name, config: body.config }) }, 201)
+  // 一覧に無い銀行・カードの CSV の読み方（csv-format §8）。登録は POST /services/csv。
+  app.get('/import-formats', (c) => c.json({ formats: listImportFormats(dbOf(c)) }))
+  // CSV（body）を試しに読む。?layout= に読み方の JSON を渡さなければ、中身から推測する。
+  app.post('/import-formats/read', async (c) => {
+    const layout = c.req.query('layout')
+    return c.json(readCsv(Buffer.from(await c.req.arrayBuffer()), layout === undefined ? null : layoutFrom(JSON.parse(layout))) satisfies CsvReading)
   })
   app.patch('/import-formats/:id', async (c) => {
     const id = intParam(c)
     if (id == null) return c.json({ error: 'id が不正' }, 400)
-    const body = (await c.req.json().catch(() => null)) as { name?: string; config?: unknown; isActive?: boolean } | null
+    const body = (await c.req.json().catch(() => null)) as { name?: string; layout?: unknown } | null
     if (!body || typeof body !== 'object') return c.json({ error: 'JSON body が必要' }, 400)
-    // name/config いずれかがあれば内容更新（未指定フィールドは既存値を保持＝部分更新）。isActive があれば切替。
-    if (body.name !== undefined || body.config !== undefined) {
-      updateImportFormat(dbOf(c), id, { name: body.name, config: body.config })
-    }
-    if (body.isActive !== undefined) setImportFormatActive(dbOf(c), id, body.isActive)
+    updateImportFormat(dbOf(c), id, { name: body.name, layout: body.layout })
     return c.json({ ok: true })
   })
 
@@ -263,24 +270,40 @@ export function mastersRoutes(router: DbRouter): Hono<{ Variables: BookVariables
     return c.json({ ok: true })
   })
 
-  // 自動仕訳ルール（auto_journal_rules）。取込時の相手科目を自動付与する設定。
-  app.get('/rules', (c) => c.json({ rules: listRules(dbOf(c), c.req.query('includeInactive') === '1') }))
-  app.post('/rules', async (c) => {
+  // 自動仕訳ルール（auto_journal_rules）。取込明細の相手科目を決める条件。
+  const ruleBody = async (c: Context): Promise<RuleInput | null> => {
     const body = (await c.req.json().catch(() => null)) as RuleInput | null
-    if (!body?.name || !body?.matchValue || !body?.resultAccountId) {
-      return c.json({ error: 'name / matchValue / resultAccountId が必要' }, 400)
-    }
+    return typeof body?.resultAccountId === 'number' ? body : null
+  }
+  app.get('/rules', (c) => c.json({ rules: listRules(dbOf(c)) }))
+  app.post('/rules', async (c) => {
+    const body = await ruleBody(c)
+    if (!body) return c.json({ error: 'resultAccountId が必要' }, 400)
     return c.json({ id: createRule(dbOf(c), body) }, 201)
+  })
+  app.post('/rules/preview', async (c) => {
+    const body = (await c.req.json().catch(() => null)) as RulePreviewInput | null
+    if (!body) return c.json({ error: '条件が必要' }, 400)
+    return c.json({ preview: previewRule(dbOf(c), body) })
+  })
+  app.put('/rules/order', async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { ids?: number[] } | null
+    if (!Array.isArray(body?.ids)) return c.json({ error: 'ids が必要' }, 400)
+    orderRules(dbOf(c), body.ids)
+    return c.json({ ok: true })
   })
   app.put('/rules/:id', async (c) => {
     const id = intParam(c)
     if (id == null) return c.json({ error: 'id が不正' }, 400)
-    const body = (await c.req.json().catch(() => null)) as RuleInput | null
-    if (!body?.name || !body?.matchValue || !body?.resultAccountId) {
-      return c.json({ error: 'name / matchValue / resultAccountId が必要' }, 400)
-    }
+    const body = await ruleBody(c)
+    if (!body) return c.json({ error: 'resultAccountId が必要' }, 400)
     updateRule(dbOf(c), id, body)
     return c.json({ ok: true })
+  })
+  app.post('/rules/:id/apply', (c) => {
+    const id = intParam(c)
+    if (id == null) return c.json({ error: 'id が不正' }, 400)
+    return c.json({ applied: applyRule(dbOf(c), id) })
   })
   activeRoute('/rules/:id/active', setRuleActive)
   app.delete('/rules/:id', (c) => {

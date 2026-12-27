@@ -5,8 +5,7 @@ import path from 'node:path'
 import { DbRouter } from '../../db/router.js'
 import { fiscalYears, importBatches, rawTransactions } from '../../db/data/schema.js'
 import { importRows } from '../importer.js'
-import { backfillDedupHashes } from '../dedupBackfill.js'
-import { parseBankUfj } from '../parsers/bankUfj.js'
+import { parseBankUfj } from '../parsers/banks.js'
 
 let tmp: string
 const USER = 'u_import'
@@ -85,92 +84,6 @@ describe('importRows（dedup + 会計期間ゲート）', () => {
     expect(again.duplicates).toHaveLength(2) // 黙って落とさず内訳を返す
     expect(again.duplicates[0]).toMatchObject({ txnDate: '2026-05-11', amount: 150, direction: 'out', description: '自販機' })
     expect(router.bookDb(USER).select().from(rawTransactions).all()).toHaveLength(2)
-  })
-
-  it('dedup_hash 移行バックフィル: 旧スキーム取込済みでも再ハッシュ後は同一CSV再取込が冪等（二重計上しない）', () => {
-    const router = new DbRouter()
-    setupOpenYear(router)
-    const db = router.bookDb(USER)
-    const rows = parseBankUfj(csv).rows.filter((r) => r.txnDate <= '2026-12-31') // 期間内2件
-
-    // 旧スキーム相当で取込済みの行を直接投入（dedup_hash は新方式と一致しない任意値）。
-    const batch = db
-      .insert(importBatches)
-      .values({ sourceType: 'bank_ufj', accountRef: 'ufj-1234', importedAt: 'x', rowCount: rows.length, status: 'done' })
-      .returning()
-      .all()[0]
-    rows.forEach((r, i) =>
-      db
-        .insert(rawTransactions)
-        .values({
-          batchId: batch.id,
-          txnDate: r.txnDate,
-          amount: r.amount,
-          direction: r.direction,
-          description: r.description,
-          rawPayload: r.rawPayload,
-          dedupHash: `OLD_SCHEME_${i}`, // 旧方式のダミー hash（新方式と不一致）
-          accountRef: 'ufj-1234',
-          status: 'pending',
-        })
-        .run(),
-    )
-    expect(db.select().from(rawTransactions).all()).toHaveLength(2)
-
-    // バックフィルで新方式 hash に揃える（冪等）。
-    expect(backfillDedupHashes(db)).toBe(2)
-    // 移行後、同一CSVの再取込は新方式 hash が一致＝衝突で二重計上しない。
-    const again = importRows(router, USER, { sourceType: 'bank_ufj', accountRef: 'ufj-1234', rows })
-    expect(again.inserted).toBe(0)
-    expect(again.skippedDup).toBe(2)
-    expect(db.select().from(rawTransactions).all()).toHaveLength(2)
-    // 再度バックフィルしても更新0（冪等）。
-    expect(backfillDedupHashes(db)).toBe(0)
-  })
-
-  it('dedup_hash 移行バックフィル: 同日同額同摘要の重複行も出現インデックスまで取込時と一致する', () => {
-    const router = new DbRouter()
-    setupOpenYear(router)
-    const db = router.bookDb(USER)
-    // 出現インデックス次元の乖離を検出する fixture（内容が完全同一の2行 → n=0,1 で distinct hash）。
-    const dupCsv = [
-      '"日付","摘要","摘要内容","支払い金額","預かり金額","差引残高"',
-      '"2026/5/11","自販機","","150","","1000"',
-      '"2026/5/11","自販機","","150","","1000"',
-    ].join('\r\n')
-    const rows = parseBankUfj(dupCsv).rows
-
-    const batch = db
-      .insert(importBatches)
-      .values({ sourceType: 'bank_ufj', accountRef: 'ufj-1234', importedAt: 'x', rowCount: rows.length, status: 'done' })
-      .returning()
-      .all()[0]
-    rows.forEach((r, i) =>
-      db
-        .insert(rawTransactions)
-        .values({
-          batchId: batch.id,
-          txnDate: r.txnDate,
-          amount: r.amount,
-          direction: r.direction,
-          description: r.description,
-          rawPayload: r.rawPayload,
-          dedupHash: `OLD_SCHEME_${i}`,
-          accountRef: 'ufj-1234',
-          status: 'pending',
-        })
-        .run(),
-    )
-
-    expect(backfillDedupHashes(db)).toBe(2)
-    // 出現インデックス（0,1）まで取込時のレシピと一致 → 全行 distinct かつ再取込で全件衝突。
-    const hashes = db.select().from(rawTransactions).all().map((r) => r.dedupHash)
-    expect(new Set(hashes).size).toBe(2)
-    const again = importRows(router, USER, { sourceType: 'bank_ufj', accountRef: 'ufj-1234', rows })
-    expect(again.inserted).toBe(0)
-    expect(again.skippedDup).toBe(2)
-    expect(db.select().from(rawTransactions).all()).toHaveLength(2)
-    expect(backfillDedupHashes(db)).toBe(0)
   })
 
   it('会計年度が無ければ例外', () => {

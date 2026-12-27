@@ -22,6 +22,15 @@ export const bookArg = {
     .describe('対象帳簿の id。帳簿が1冊なら省略する。2冊以上で省略すると選択肢が返る'),
 }
 
+/** 数字を読む・申告を扱うツールに効く引数（対象の会計年度の指定）。 */
+export const yearArg = {
+  fiscalYear: z
+    .number()
+    .int()
+    .optional()
+    .describe('対象の会計年度（西暦）。省略時は既定の年度（kanean_get_context で分かる）。申告するときは申告する年分を指定する'),
+}
+
 export interface ToolDeps {
   /** 呼び出しごとに接続文脈を作る（server 参照を含む）。 */
   context: () => CallContext
@@ -61,9 +70,9 @@ export function defineTool<S extends z.ZodRawShape>(
     // 引数の型付けは body 側（ShapeOutput<S>）で効いているので、境界で1回だけ均す。
     (async (args: ShapeOutput<S>) => {
       const ctx = deps.context()
-      const bookId = (args as { bookId?: string }).bookId
+      const { bookId, fiscalYear } = args as { bookId?: string; fiscalYear?: number }
       const call = <T>(urlPath: string, options: RequestOptions = {}) =>
-        callApp<T>(ctx, urlPath, { bookId, ...options })
+        callApp<T>(ctx, urlPath, { bookId, fiscalYear, ...options })
       try {
         return await body(args, call)
       } catch (err) {

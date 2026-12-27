@@ -5,8 +5,9 @@ import path from 'node:path'
 import { eq } from 'drizzle-orm'
 import { DbRouter, type DataDb } from '../../db/router.js'
 import { seedDataPlane } from '../../db/data/seed.js'
-import { fiscalYears, journalEntries, journalLines, accounts, businessSettings } from '../../db/data/schema.js'
-import { buildBlueReturnSummary, setBlueDeductionETax } from '../blueReturn.js'
+import { fiscalYears, journalEntries, journalLines, accounts } from '../../db/data/schema.js'
+import { buildBlueReturnSummary } from '../blueReturn.js'
+import { updateTaxProfile } from '../profile.js'
 
 let tmp: string
 const USER = 'u_aoiro'
@@ -44,29 +45,28 @@ function addSale(db: DataDb, fyId: number, amount: number) {
 }
 
 describe('青色申告特別控除㊹・所得金額㊺ 組成', () => {
-  it('既定（business_settings 行なし）＝青色・複式・電子要件なし → 55万円', () => {
+  it('既定＝青色・複式・電子要件なし → 55万円', () => {
     const { db, fyId } = setup()
     addSale(db, fyId, 3_000_000) // 控除前所得 300万
     const r = buildBlueReturnSummary(db, fyId)
     expect(r.incomeBeforeDeduction).toBe(3_000_000)
     expect(r.filingType).toBe('blue')
-    expect(r.qualifiesFor65).toBe(false)
+    expect(r.eTax).toBe(false)
+    expect(r.upgrade).toMatchObject({ limit: 650_000 })
     expect(r.deductionLimit).toBe(550_000)
     expect(r.deduction).toBe(550_000)
     expect(r.income).toBe(2_450_000)
   })
 
-  it('setBlueDeductionETax(true) で65万円控除（行が無ければ作成）', () => {
+  it('e-Tax 提出にすると65万円控除', () => {
     const { db, fyId } = setup()
     addSale(db, fyId, 3_000_000)
-    setBlueDeductionETax(db, true)
+    updateTaxProfile(db, fyId, { blueDeductionETax: true })
     const r = buildBlueReturnSummary(db, fyId)
-    expect(r.qualifiesFor65).toBe(true)
+    expect(r.eTax).toBe(true)
     expect(r.deduction).toBe(650_000)
     expect(r.income).toBe(2_350_000)
-    // business_settings 行が1件だけ作られている（重複しない）。
-    setBlueDeductionETax(db, false)
-    expect(db.select().from(businessSettings).all()).toHaveLength(1)
+    updateTaxProfile(db, fyId, { blueDeductionETax: false })
     expect(buildBlueReturnSummary(db, fyId).deduction).toBe(550_000)
   })
 
@@ -81,7 +81,7 @@ describe('青色申告特別控除㊹・所得金額㊺ 組成', () => {
   it('白色設定 → 控除0', () => {
     const { db, fyId } = setup()
     addSale(db, fyId, 3_000_000)
-    db.insert(businessSettings).values({ filingType: 'white', createdAt: 'x', updatedAt: 'x' }).run()
+    updateTaxProfile(db, fyId, { filingType: 'white' })
     const r = buildBlueReturnSummary(db, fyId)
     expect(r.filingType).toBe('white')
     expect(r.deduction).toBe(0)

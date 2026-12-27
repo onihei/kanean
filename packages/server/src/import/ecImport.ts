@@ -1,12 +1,12 @@
 import { ingestRow } from './ingest.js'
-import { requireLinkedSubAccount, requireOpenFiscalYear, requireSuspenseAccount, SAMPLE_LIMIT } from './precondition.js'
+import { requireLinkedSubAccount, requireOpenPeriod, requireSuspenseAccount, SAMPLE_LIMIT } from './precondition.js'
 import { eq } from 'drizzle-orm'
 import type { DbRouter, DataDb } from '../db/router.js'
 import { importBatches, rawTransactions } from '../db/data/schema.js'
-import { findAccountIdByName as accountIdByName } from '../db/lookups.js'
+import { findAccountIdByName as accountIdByName, requireOpenYearOn } from '../db/lookups.js'
 import { resolveLineTax } from '../journal/lineTax.js'
 import { createTwoLineDraftEntry } from '../journal/draftEntry.js'
-import { assertInFiscalPeriod } from '../journal/fiscalPeriod.js'
+import { counterGuesser, guesserForRaw, proposalJson, type Guesser } from '../journal/counterAccount.js'
 import { catalogBySourceType } from '../services/catalog.js'
 import {
   ecLineToParsedRow,
@@ -37,7 +37,6 @@ import {
  * 「黙って落とさない」: 期間外・重複・未解決は件数＋明細で返す。
  */
 
-// PreconditionError は import/precondition.ts へ移設（B4=#117）。
 export {} from './precondition.js'
 
 export type EcRawRow = typeof rawTransactions.$inferSelect
@@ -170,8 +169,8 @@ function journalizeEcAdjustment(
     line1 = { side: 'debit', accountId: draw.id } // 事業主貸
     line2 = { side: 'credit', accountId: inc.id } // 雑収入
   }
-  const tax1 = resolveLineTax(db, { accountId: line1.accountId, subAccountId: line1.subAccountId, amount })
-  const tax2 = resolveLineTax(db, { accountId: line2.accountId, amount })
+  const tax1 = resolveLineTax(db, { accountId: line1.accountId, subAccountId: line1.subAccountId, amount, date: raw.txnDate })
+  const tax2 = resolveLineTax(db, { accountId: line2.accountId, amount, date: raw.txnDate })
   const entryId = createTwoLineDraftEntry(
     db,
     { fiscalYearId, entryDate: raw.txnDate, description: raw.description, source: 'import', sourceRef: String(raw.id) },
@@ -184,14 +183,13 @@ function journalizeEcAdjustment(
 
 /**
  * 1件の EC raw を draft 仕訳化する（ecImport の取込時と、ignored→restore の再仕訳の双方で共有）。
- * 借方科目は raw_payload のAI仕訳候補（proposed_account/treatment）から決める＝銀行トラックの
- * suggest/institution は通さない（§7.1）。借)費用(line_no=2) / 貸)未払金(line_no=1)。
+ * 借方科目は raw_payload の候補（proposed_account/treatment）を優先し、無ければ過去の仕訳と自動仕訳ルールから推測する
+ * （§7.1）。借)費用(line_no=2) / 貸)未払金(line_no=1)。
  * raw_payload に `adjustment` があれば注文レベル調整として journalizeEcAdjustment に委譲。
  */
-export function journalizeEcRow(db: DataDb, raw: EcRawRow): { entryId: number; counterId: number; flag: EcCounterFlag; wantName: string } {
-  const open = requireOpenFiscalYear(db)
-  // 会計期間ゲート（[[journal]]）。取込時は登録前に弾いているが、restore はここが唯一の壁になる。
-  assertInFiscalPeriod(open, raw.txnDate, '取込明細の日付')
+export function journalizeEcRow(db: DataDb, raw: EcRawRow, guesser: Guesser = guesserForRaw(db, raw)): { entryId: number; counterId: number; flag: EcCounterFlag; wantName: string } {
+  // 会計期間ゲート（[[journal]]）を兼ねる。取込時は登録前に弾いているが、restore はここが唯一の壁になる。
+  const open = requireOpenYearOn(db, raw.txnDate, '取込明細の日付')
   const sub = requireLinkedSubAccount(db, raw.accountRef, `account_ref "${raw.accountRef}" に対応する連携サービスが未登録`)
   const suspense = requireSuspenseAccount(db)
   const payable = { accountId: sub.accountId, subAccountId: sub.id }
@@ -200,8 +198,10 @@ export function journalizeEcRow(db: DataDb, raw: EcRawRow): { entryId: number; c
   const adjustment = parseAdjustmentKind(raw.rawPayload)
   if (adjustment) return journalizeEcAdjustment(db, raw, adjustment, open.id, payable, suspense)
 
-  const wantName = targetAccountName(parseProposal(raw.rawPayload))
-  let counterId = accountIdByName(db, wantName)
+  const proposal = parseProposal(raw.rawPayload)
+  const wantName = targetAccountName(proposal)
+  const guess = proposal.treatment == null && !proposal.proposedAccount?.trim() ? guesser({ ...raw, direction: 'out' }) : null
+  let counterId = guess?.accountId ?? accountIdByName(db, wantName)
   let flag: EcCounterFlag = null
   if (counterId == null) {
     counterId = suspense
@@ -213,24 +213,26 @@ export function journalizeEcRow(db: DataDb, raw: EcRawRow): { entryId: number; c
   }
 
   const amount = raw.amount
-  const counterTax = resolveLineTax(db, { accountId: counterId, amount })
-  const payableTax = resolveLineTax(db, { accountId: payable.accountId, subAccountId: payable.subAccountId, amount })
+  const counterTax = resolveLineTax(db, { accountId: counterId, subAccountId: guess?.subAccountId ?? null, suggestedTaxCategoryId: guess?.taxCategoryId, amount, date: raw.txnDate })
+  const payableTax = resolveLineTax(db, { accountId: payable.accountId, subAccountId: payable.subAccountId, amount, date: raw.txnDate })
   // line_no=1: 貸)未払金(チャネル) / line_no=2: 借)費用（学習対象＝recordMappingFromEntry）。
   const entryId = createTwoLineDraftEntry(
     db,
-    { fiscalYearId: open.id, entryDate: raw.txnDate, description: raw.description, source: 'import', sourceRef: String(raw.id) },
+    { fiscalYearId: open.id, entryDate: raw.txnDate, description: raw.description, source: guess?.source ?? 'import', sourceRef: String(raw.id) },
     { side: 'credit', accountId: payable.accountId, subAccountId: payable.subAccountId, tax: payableTax, amount },
-    { side: 'debit', accountId: counterId, tax: counterTax, amount },
+    { side: 'debit', accountId: counterId, subAccountId: guess?.subAccountId, tax: counterTax, amount },
   )
-  db.update(rawTransactions).set({ status: 'journalized', journalEntryId: entryId, suggestedAccountId: counterId }).where(eq(rawTransactions.id, raw.id)).run()
+  db.update(rawTransactions)
+    .set({ status: 'journalized', journalEntryId: entryId, suggestedAccountId: counterId, suggestedSubAccountId: guess?.subAccountId, proposalJson: guess && proposalJson(guess) })
+    .where(eq(rawTransactions.id, raw.id))
+    .run()
   return { entryId, counterId, flag, wantName }
 }
 
 export function ecImport(router: DbRouter, bookId: string, args: EcImportArgs): EcImportSummary {
   const db = router.bookDb(bookId)
 
-  const open = requireOpenFiscalYear(db, '取込前に会計年度を作成してください')
-  const { startDate, endDate } = open
+  const { startDate, endDate } = requireOpenPeriod(db, '取込前に会計年度を作成してください')
 
   // 貸方の未払金チャネル（account_ref=linked_account_ref に紐づく補助科目）。未登録なら明示エラー。
   const sub = requireLinkedSubAccount(db, args.accountRef, `account_ref "${args.accountRef}" に対応する連携サービスが未登録（連携サービスを登録してください）`)
@@ -268,7 +270,7 @@ export function ecImport(router: DbRouter, bookId: string, args: EcImportArgs): 
       outcome = ingestRow(
         db,
         { batchId: batch.id, txnDate: row.txnDate, amount: row.amount, direction: row.direction, description: row.description, rawPayload: row.rawPayload, dedupHash: row.dedupHash, accountRef: args.accountRef, status: 'pending' },
-        journalizeEcRow,
+        (tx, raw) => journalizeEcRow(tx, raw, guesser),
       )
     } catch (err) {
       if (summary.warnings.length < SAMPLE_LIMIT) summary.warnings.push({ orderId: order.orderId, message: `行 ${reportLineNo}「${reportItemName}」の取込に失敗: ${(err as Error).message}` })
@@ -288,6 +290,7 @@ export function ecImport(router: DbRouter, bookId: string, args: EcImportArgs): 
     }
   }
 
+  const guesser = counterGuesser(db, sourceType, args.accountRef)
   const ADJ_REPORT: Record<EcAdjustmentKind, string> = { shipping: '送料・手数料', pointsUsed: 'ポイント利用', pointsEarned: 'ポイント付与' }
 
   for (const order of args.orders) {

@@ -48,7 +48,7 @@ function addSale(db: DataDb, gross: number, tax: number) {
     .values({ fiscalYearId: fy.id, entryDate: '2026-02-01', description: '売上', source: 'manual', status: 'confirmed', createdAt: 'x', updatedAt: 'x' })
     .returning()
     .all()[0]
-  const saleTaxId = db.select().from(taxCategories).where(eq(taxCategories.code, 'SALE_10_C5')).all()[0].id
+  const saleTaxId = db.select().from(taxCategories).where(eq(taxCategories.code, 'SALE_10')).all()[0].id
   db.insert(journalLines).values({ entryId: e.id, lineNo: 1, side: 'debit', accountId: accId(db, '普通預金'), amount: gross }).run()
   db.insert(journalLines)
     .values({ entryId: e.id, lineNo: 2, side: 'credit', accountId: accId(db, '売上高'), amount: gross, taxCategoryId: saleTaxId, taxAmount: tax })

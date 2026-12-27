@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { yen } from '@kanean/shared'
-import { ownerCapitalRollforward, blueSpecialDeduction, toOpeningSide, rolloverOpeningBalances } from '../closing.js'
+import { ownerCapitalRollforward, blueSpecialDeduction, familyWorkerDeduction, toOpeningSide, rolloverOpeningBalances } from '../closing.js'
 
 describe('ownerCapitalRollforward — 期末元入金振替（accounting-spec §1.3）', () => {
   it('翌期首元入金 = 前期末元入金 + 当期所得 + 事業主借 − 事業主貸', () => {
@@ -59,20 +59,42 @@ describe('ownerCapitalRollforward — 期末元入金振替（accounting-spec §
 })
 
 describe('blueSpecialDeduction — 青色申告特別控除㊹・所得金額㊺', () => {
-  const base = { incomeBeforeDeduction: yen(3_000_000), filingType: 'blue', bookkeeping: 'double_entry', qualifiesFor65: true } as const
+  const base = { incomeBeforeDeduction: yen(3_000_000), filingType: 'blue', bookkeeping: 'double_entry', year: 2026, eTax: true, qualifiedBooks: false } as const
 
-  it('青色・複式・e-Tax/優良電子帳簿 → 65万円', () => {
+  it('令和8年分まで: 青色・複式・e-Tax または優良な電子帳簿 → 65万円', () => {
+    expect(blueSpecialDeduction({ ...base, eTax: false, qualifiedBooks: true }).limit).toBe(650_000)
     const r = blueSpecialDeduction(base)
     expect(r.limit).toBe(650_000)
+    expect(r.upgrade).toBeNull()
     expect(r.deduction).toBe(650_000)
     expect(r.incomeAfter).toBe(2_350_000)
   })
 
-  it('青色・複式・電子要件なし → 55万円', () => {
-    const r = blueSpecialDeduction({ ...base, qualifiesFor65: false })
+  it('紙で出したときの限度額: 優良な電子帳簿なら令和8年分までは変わらず、令和9年分からは10万円', () => {
+    const paper = (year: number, qualifiedBooks: boolean) => blueSpecialDeduction({ ...base, year, qualifiedBooks }).paperLimit
+    expect([paper(2026, false), paper(2026, true), paper(2027, true)]).toEqual([550_000, 650_000, 100_000])
+  })
+
+  it('令和8年分まで: 電子要件なし → 55万円（e-Tax で65万円になると案内）', () => {
+    const r = blueSpecialDeduction({ ...base, eTax: false })
     expect(r.limit).toBe(550_000)
+    expect(r.upgrade).toEqual({ limit: 650_000, condition: '期限内にe-Taxで提出する' })
     expect(r.deduction).toBe(550_000)
     expect(r.incomeAfter).toBe(2_450_000)
+  })
+
+  it('令和9年分から: e-Tax＋優良な電子帳簿 75万円 / e-Tax 65万円 / 書面提出 10万円', () => {
+    const y2027 = { ...base, year: 2027 }
+    expect(blueSpecialDeduction({ ...y2027, qualifiedBooks: true }).limit).toBe(750_000)
+    expect(blueSpecialDeduction(y2027)).toMatchObject({
+      limit: 650_000,
+      upgrade: { limit: 750_000, condition: '優良な電子帳簿の要件を満たす' },
+    })
+    expect(blueSpecialDeduction({ ...y2027, eTax: false }).limit).toBe(100_000)
+    expect(blueSpecialDeduction({ ...y2027, eTax: false, qualifiedBooks: true })).toMatchObject({
+      limit: 100_000,
+      upgrade: { limit: 750_000, condition: '期限内にe-Taxで提出する' },
+    })
   })
 
   it('青色・簡易簿記 → 10万円', () => {
@@ -97,6 +119,25 @@ describe('blueSpecialDeduction — 青色申告特別控除㊹・所得金額㊺
     const r = blueSpecialDeduction({ ...base, incomeBeforeDeduction: yen(-500_000) })
     expect(r.deduction).toBe(0)
     expect(r.incomeAfter).toBe(-500_000)
+  })
+})
+
+describe('familyWorkerDeduction — 白色申告の事業専従者控除', () => {
+  const of = (income: number, spouse: boolean, others = 0) => familyWorkerDeduction(yen(income), { spouse, others })
+
+  it('配偶者は86万円、そのほかの家族は1人50万円まで', () => {
+    expect(of(5_000_000, true)).toBe(860_000)
+    expect(of(5_000_000, false, 2)).toBe(1_000_000)
+    expect(of(5_000_000, true, 1)).toBe(1_360_000)
+  })
+  it('控除前の所得 ÷（専従者の人数 ＋ 1）が上限より低ければ、その額', () => {
+    expect(of(1_200_000, true)).toBe(600_000) // 120万円 ÷ 2
+    expect(of(1_800_000, true, 1)).toBe(1_100_000) // 180万円 ÷ 3 ＝ 60万円。配偶者60万円＋そのほか50万円
+    expect(of(1_000_000, false, 2)).toBe(666_666) // 100万円 ÷ 3 の1円未満は切り捨て
+  })
+  it('専従者がいない年と赤字の年は0', () => {
+    expect(of(5_000_000, false)).toBe(0)
+    expect(of(-300_000, true)).toBe(0)
   })
 })
 

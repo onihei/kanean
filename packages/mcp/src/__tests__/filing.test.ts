@@ -91,8 +91,29 @@ const SHEET_OK = {
   sheet: {
     fiscalYearId: 1,
     year: 2026,
-    groups: [{ id: 'A1', screen: '種類選択', items: [] }],
-    checksum: { incomeTaxPayable: 822000, incomeTaxRefund: 0, consumptionNational: 390000, consumptionLocal: 110000, consumptionTotal: 500000 },
+    groups: [
+      {
+        id: 'statement/asset/3',
+        part: 'statement',
+        screen: '減価償却費の入力',
+        subject: 'ノートPC',
+        guide: '［入力］で開く',
+        items: [
+          { kind: 'input', field: '取得価額', cell: null, value: '240000', amount: 240000, note: null },
+          { kind: 'input', field: '前年末未償却残高', cell: null, value: '0', amount: 0, note: null },
+          { kind: 'verify', field: '本年の減価償却費', cell: null, value: '60000', amount: 60000, note: '同じになる' },
+        ],
+      },
+      {
+        id: 'income_tax/start',
+        part: 'income_tax',
+        screen: '申告する所得の選択等',
+        subject: null,
+        guide: null,
+        items: [{ kind: 'ask', field: '本人の生年月日', cell: null, value: '', amount: null, note: null }],
+      },
+    ],
+    checksum: { incomeTaxPayable: 822000, incomeTaxRefund: 0, incomeTaxPartial: false, consumptionNational: 390000, consumptionLocal: 110000, consumptionTotal: 500000 },
     consumptionApplicable: true,
     disclaimer: 'x',
   },
@@ -128,14 +149,48 @@ describe('kanean_get_filing_precheck', () => {
 })
 
 describe('kanean_get_filing_sheet', () => {
-  it('指示書と転記の規約（指示書のみ・認証と送信は利用者・検算）を返す', async () => {
+  const sheet = async (args: Record<string, unknown>) => {
     const { client } = await connectWithFakeApp({ 'GET /api/filing/instruction-sheet': SHEET_OK })
-    const body = bodyOf(await client.callTool({ name: 'kanean_get_filing_sheet', arguments: {} }))
-    expect((body.data as { checksum: { consumptionTotal: number } }).checksum.consumptionTotal).toBe(500000)
+    return bodyOf(await client.callTool({ name: 'kanean_get_filing_sheet', arguments: args }))
+  }
+
+  it('part を省くと、画面の一覧・先に聞くこと・検算値を返す', async () => {
+    const body = await sheet({})
+    expect(body.data).toMatchObject({
+      parts: [
+        { part: 'statement', label: '決算書', screens: ['減価償却費の入力（ノートPC）'] },
+        { part: 'income_tax', label: '所得税', screens: ['申告する所得の選択等'] },
+      ],
+      askFirst: [{ part: 'income_tax', screen: '申告する所得の選択等', field: '本人の生年月日' }],
+      checksum: { consumptionTotal: 500000 },
+    })
+    const actions = JSON.stringify(body.nextActions)
+    expect(actions).toContain('statement → income_tax の順')
+    expect(actions).toContain('マイナンバー・暗証番号・口座番号は聞かず')
+    expect(actions).toContain('checksum')
+  })
+
+  it('part を指定すると、その画面の値だけを返し、0円の入力欄は省く', async () => {
+    const body = await sheet({ part: 'statement' })
+    expect((body.data as { screens: unknown[] }).screens).toEqual([
+      {
+        screen: '減価償却費の入力（ノートPC）',
+        guide: '［入力］で開く',
+        items: [
+          { kind: 'input', field: '取得価額', value: '240000' },
+          { kind: 'verify', field: '本年の減価償却費', value: '60000', note: '同じになる' },
+        ],
+      },
+    ])
     const actions = JSON.stringify(body.nextActions)
     expect(actions).toContain('指示書のみを源とする')
     expect(actions).toContain('利用者が行う')
-    expect(actions).toContain('checksum')
+  })
+
+  it('消費税の申告書を作れない帳簿では、理由を確かめる画面へ案内する', async () => {
+    const body = await sheet({ part: 'consumption' })
+    expect((body.error as { code: string }).code).toBe('part_not_applicable')
+    expect(String(body.openInApp)).toContain('#tax')
   })
 })
 
@@ -207,5 +262,7 @@ describe('定型手順「確定申告の転記」', () => {
     expect(text).toContain('一致した場合のみ')
     expect(text).toContain('「提出可能」を宣言しない')
     expect(text).toContain('途中保存')
+    expect(text).toContain('まとめて1度で')
+    expect(text).toContain('口座番号は聞かない')
   })
 })

@@ -6,7 +6,10 @@ import { Hono } from 'hono'
 import { tmpDir } from '../config.js'
 import type { DbRouter } from '../db/router.js'
 import type { BookVariables } from '../books/middleware.js'
+import { findBook } from '../books/resolve.js'
+import { localToday } from '../db/lookups.js'
 import { exportBookData } from '../ops/exportBook.js'
+import { safeFileName } from '../ops/fsops.js'
 import { rfc5987 } from './helpers.js'
 
 /**
@@ -28,8 +31,7 @@ export function exportRoutes(router: DbRouter): Hono<{ Variables: BookVariables 
     const tmpZip = path.join(tmpDir(), `export-${randomUUID()}.zip`)
     try {
       const { byteSize } = await exportBookData(router, bookId, tmpZip)
-      const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '')
-      const filename = `kanean-export-${stamp}.zip`
+      const filename = `Kanean_${safeFileName(findBook(router, bookId)!.name)}_${localToday()}.zip`
       c.header('Content-Type', 'application/zip')
       c.header('Content-Disposition', `attachment; filename*=UTF-8''${rfc5987(filename)}`)
       c.header('Content-Length', String(byteSize))

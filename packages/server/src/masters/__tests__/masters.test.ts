@@ -5,7 +5,7 @@ import path from 'node:path'
 import { eq } from 'drizzle-orm'
 import { DbRouter, type DataDb } from '../../db/router.js'
 import { seedDataPlane } from '../../db/data/seed.js'
-import { accounts, entryTags, fiscalYears, importFormats, taxCategories } from '../../db/data/schema.js'
+import { accounts, entryTags, fiscalYears, taxCategories } from '../../db/data/schema.js'
 import { createManualEntry } from '../../journal/manualEntry.js'
 import { getEntry, deleteEntry } from '../../journal/entries.js'
 import {
@@ -21,20 +21,10 @@ import {
   getOrCreateCounterpartySubAccount,
   updateSubAccount,
   setSubAccountActive,
-  listImportAccounts,
-  createImportAccount,
 } from '../subAccounts.js'
 import { listDepartments, createDepartment, updateDepartment, setDepartmentActive } from '../departments.js'
 import { listItems, createItem, updateItem, setItemActive } from '../items.js'
 import { listTags, createTag, deleteTag } from '../tags.js'
-import {
-  listImportFormats,
-  getImportFormat,
-  createImportFormat,
-  updateImportFormat,
-  setImportFormatActive,
-} from '../importFormats.js'
-import { customSourceType } from '../../import/types.js'
 import { getBusinessSettings, updateBusinessSettings } from '../businessSettings.js'
 
 let tmp: string
@@ -64,13 +54,13 @@ function setup(): { db: DataDb; fyId: number } {
 describe('取引先（counterparties）CRUD', () => {
   it('作成・一覧（有効のみ）・更新・登録番号検証', () => {
     const { db } = setup()
-    const id = createCounterparty(db, { name: 'トイウェア株式会社', invoiceRegNo: 'T1234567890123', honorific: '御中' })
+    const id = createCounterparty(db, { name: '青葉商事株式会社', invoiceRegNo: 'T1234567890123', honorific: '御中' })
     expect(getCounterparty(db, id).invoiceRegNo).toBe('T1234567890123')
-    expect(listCounterparties(db).map((c) => c.name)).toEqual(['トイウェア株式会社'])
+    expect(listCounterparties(db).map((c) => c.name)).toEqual(['青葉商事株式会社'])
 
     // 部分更新: name と invoiceRegNo のみ送る → honorific は維持（消失しない）。
-    updateCounterparty(db, id, { name: 'トイウェア（株）', invoiceRegNo: null })
-    expect(getCounterparty(db, id).name).toBe('トイウェア（株）')
+    updateCounterparty(db, id, { name: '青葉商事（株）', invoiceRegNo: null })
+    expect(getCounterparty(db, id).name).toBe('青葉商事（株）')
     expect(getCounterparty(db, id).invoiceRegNo).toBeNull()
     expect(getCounterparty(db, id).honorific).toBe('御中')
   })
@@ -78,8 +68,15 @@ describe('取引先（counterparties）CRUD', () => {
   it('名称必須・登録番号フォーマット不正は拒否', () => {
     const { db } = setup()
     expect(() => createCounterparty(db, { name: '  ' })).toThrow(/取引先名/)
-    expect(() => createCounterparty(db, { name: 'A', invoiceRegNo: '1234567890123' })).toThrow(/登録番号/)
     expect(() => createCounterparty(db, { name: 'A', invoiceRegNo: 'T123' })).toThrow(/登録番号/)
+  })
+
+  it('登録番号と郵便番号は書き方を揃える。支払条件は月と日の数だけ受け付ける', () => {
+    const { db } = setup()
+    const id = createCounterparty(db, { name: 'A', invoiceRegNo: 'Ｔ1234-567890123', zip: '２２０００１２', paymentTermMonth: '1', paymentTermDay: '31' })
+    expect(getCounterparty(db, id)).toMatchObject({ invoiceRegNo: 'T1234567890123', zip: '220-0012', paymentTermMonth: '1', paymentTermDay: '31' })
+    expect(() => updateCounterparty(db, id, { name: 'A', zip: '22' })).toThrow(/郵便番号/)
+    expect(() => updateCounterparty(db, id, { name: 'A', paymentTermDay: '月末' })).toThrow(/支払条件の日/)
   })
 
   it('論理削除（無効化）で既定一覧から外れ、includeInactive で復活可能', () => {
@@ -117,7 +114,8 @@ describe('補助科目（sub_accounts）CRUD', () => {
     const tc = db.select().from(taxCategories).all()[0].id
     const cp = createCounterparty(db, { name: '取引先X' })
     const sub = createSubAccount(db, { accountId: bank, name: '取引先X補助', defaultTaxCategoryId: tc, counterpartyId: cp })
-    expect(listSubAccounts(db, { accountId: bank }).find((s) => s.id === sub)?.counterpartyId).toBe(cp)
+    updateSubAccount(db, sub, { name: '改名' }) // 名前だけを直しても、税区分と取引先は残る
+    expect(listSubAccounts(db, { accountId: bank }).find((s) => s.id === sub)).toMatchObject({ name: '改名', counterpartyId: cp, defaultTaxCategoryId: tc })
 
     expect(() => createSubAccount(db, { accountId: bank, name: 'NG', defaultTaxCategoryId: 99999 })).toThrow(/税区分/)
     expect(() => createSubAccount(db, { accountId: bank, name: 'NG', counterpartyId: 99999 })).toThrow(/取引先/)
@@ -126,129 +124,6 @@ describe('補助科目（sub_accounts）CRUD', () => {
     setSubAccountActive(db, sub, false)
     expect(listSubAccounts(db, { accountId: bank }).some((s) => s.id === sub)).toBe(false)
     expect(listSubAccounts(db, { accountId: bank, includeInactive: true }).some((s) => s.id === sub)).toBe(true)
-  })
-})
-
-describe('口座マスタ（import accounts・F-IMP-8）', () => {
-  it('登録した取込口座が親勘定名・source_type 付きで一覧に出る', () => {
-    const { db } = setup()
-    const id = createImportAccount(db, { sourceType: 'bank_ufj', accountRef: 'ufj-1234', accountId: accId(db, '普通預金'), name: 'UFJ普通' })
-    expect(id).toBeGreaterThan(0)
-    const list = listImportAccounts(db)
-    const acc = list.find((a) => a.accountRef === 'ufj-1234')!
-    expect(acc).toMatchObject({ name: 'UFJ普通', accountName: '普通預金', sourceType: 'bank_ufj', isActive: true })
-    expect(acc.accountId).toBe(accId(db, '普通預金'))
-  })
-
-  it('表示名省略時は account_ref が名称になる', () => {
-    const { db } = setup()
-    createImportAccount(db, { sourceType: 'card_mufg_visa', accountRef: 'card-9', accountId: accId(db, '未払金') })
-    expect(listImportAccounts(db).find((a) => a.accountRef === 'card-9')!.name).toBe('card-9')
-  })
-
-  it('account_ref の重複登録は拒否（取込時の口座解決を一意に保つ）', () => {
-    const { db } = setup()
-    createImportAccount(db, { sourceType: 'bank_ufj', accountRef: 'ufj-1', accountId: accId(db, '普通預金') })
-    expect(() => createImportAccount(db, { sourceType: 'bank_ufj', accountRef: 'ufj-1', accountId: accId(db, '普通預金') })).toThrow(/既に登録/)
-  })
-
-  it('未対応の取込形式・空 account_ref は拒否', () => {
-    const { db } = setup()
-    expect(() => createImportAccount(db, { sourceType: 'bogus', accountRef: 'x', accountId: accId(db, '普通預金') })).toThrow(/取込形式/)
-    expect(() => createImportAccount(db, { sourceType: 'bank_ufj', accountRef: '  ', accountId: accId(db, '普通預金') })).toThrow(/account_ref/)
-  })
-
-  it('無効化（アーカイブ）した取込口座は口座マスタの選択肢に出ない', () => {
-    const { db } = setup()
-    const id = createImportAccount(db, { sourceType: 'bank_ufj', accountRef: 'ufj-old', accountId: accId(db, '普通預金') })
-    createImportAccount(db, { sourceType: 'bank_ufj', accountRef: 'ufj-active', accountId: accId(db, '普通預金') })
-    expect(listImportAccounts(db).map((a) => a.accountRef)).toEqual(expect.arrayContaining(['ufj-old', 'ufj-active']))
-    setSubAccountActive(db, id, false)
-    const refs = listImportAccounts(db).map((a) => a.accountRef)
-    expect(refs).toContain('ufj-active')
-    expect(refs).not.toContain('ufj-old') // 無効化済みは除外
-  })
-
-  it('linked_account_ref を持たない通常の補助科目は口座マスタに出ない', () => {
-    const { db } = setup()
-    createSubAccount(db, { accountId: accId(db, '普通預金'), name: '通常補助' }) // linkedAccountRef なし
-    createImportAccount(db, { sourceType: 'bank_ufj', accountRef: 'ufj-only', accountId: accId(db, '普通預金') })
-    const refs = listImportAccounts(db).map((a) => a.accountRef)
-    expect(refs).toContain('ufj-only')
-    expect(listImportAccounts(db).every((a) => a.accountRef && a.accountRef.length > 0)).toBe(true)
-  })
-})
-
-describe('取込フォーマット定義（汎用列マッピング・Phase3 対応フォーマット拡充）', () => {
-  const config = {
-    encoding: 'utf8' as const,
-    headerRows: 1,
-    dateCol: 0,
-    descCols: [1],
-    amount: { mode: 'split' as const, paidCol: 2, receivedCol: 3 },
-    balanceCol: 4,
-  }
-
-  it('作成・一覧（有効のみ）・取得（config パース済み）', () => {
-    const { db } = setup()
-    const id = createImportFormat(db, { name: '住信SBI 普通', config })
-    expect(id).toBeGreaterThan(0)
-    expect(listImportFormats(db).map((f) => f.name)).toEqual(['住信SBI 普通'])
-    const f = getImportFormat(db, id)
-    expect(f.config!.amount).toMatchObject({ mode: 'split', paidCol: 2, receivedCol: 3 })
-    expect(f.config!.headerRows).toBe(1)
-  })
-
-  it('不正な config は弾かれる（保存されない）', () => {
-    const { db } = setup()
-    expect(() => createImportFormat(db, { name: 'bad', config: { ...config, encoding: 'utf16' } })).toThrow(/encoding/)
-    expect(() => createImportFormat(db, { name: '', config })).toThrow(/フォーマット名/)
-    expect(listImportFormats(db)).toEqual([])
-  })
-
-  it('更新・論理削除（無効は既定一覧に出ない／includeInactive で出る）', () => {
-    const { db } = setup()
-    const id = createImportFormat(db, { name: '旧名', config })
-    updateImportFormat(db, id, { name: '新名', config: { ...config, headerRows: 2 } })
-    expect(getImportFormat(db, id)).toMatchObject({ name: '新名' })
-    expect(getImportFormat(db, id).config!.headerRows).toBe(2)
-    setImportFormatActive(db, id, false)
-    expect(listImportFormats(db)).toEqual([])
-    expect(listImportFormats(db, true).map((f) => f.id)).toEqual([id])
-  })
-
-  it('口座マスタは format:{id}（実在）を取込形式として受理し、存在しない id は拒否', () => {
-    const { db } = setup()
-    const fid = createImportFormat(db, { name: '汎用銀行', config })
-    const id = createImportAccount(db, { sourceType: customSourceType(fid), accountRef: 'sbi-1', accountId: accId(db, '普通預金') })
-    expect(id).toBeGreaterThan(0)
-    expect(listImportAccounts(db).find((a) => a.accountRef === 'sbi-1')!.sourceType).toBe(customSourceType(fid))
-    expect(() => createImportAccount(db, { sourceType: customSourceType(9999), accountRef: 'sbi-2', accountId: accId(db, '普通預金') })).toThrow(/フォーマット/)
-  })
-
-  it('部分更新: config 単独で name を保持、name 単独で config を保持', () => {
-    const { db } = setup()
-    const id = createImportFormat(db, { name: '元名', config })
-    updateImportFormat(db, id, { config: { ...config, headerRows: 3 } }) // name 未指定
-    expect(getImportFormat(db, id).name).toBe('元名')
-    expect(getImportFormat(db, id).config!.headerRows).toBe(3)
-    updateImportFormat(db, id, { name: '改名' }) // config 未指定
-    expect(getImportFormat(db, id).name).toBe('改名')
-    expect(getImportFormat(db, id).config!.headerRows).toBe(3) // 保持
-  })
-
-  it('保存済み config が壊れても list は行隔離し全滅しない（configError 付き・get は厳格に throw）', () => {
-    const { db } = setup()
-    const okId = createImportFormat(db, { name: '正常', config })
-    // 異常系（手動DB編集・スキーマドリフト相当）: 不正 JSON を直挿入。
-    db.insert(importFormats).values({ name: '破損', config: '{not json', isActive: true, createdAt: 'x', updatedAt: 'x' }).run()
-    const list = listImportFormats(db)
-    expect(list.map((f) => f.name).sort()).toEqual(['正常', '破損'].sort())
-    const broken = list.find((f) => f.name === '破損')!
-    expect(broken.config).toBeNull()
-    expect(broken.configError).toBeTruthy()
-    expect(list.find((f) => f.id === okId)!.config).not.toBeNull()
-    expect(() => getImportFormat(db, broken.id)).toThrow()
   })
 })
 
@@ -328,7 +203,7 @@ describe('仕訳明細への配線（補助科目・取引先・部門が書き�
     const { db, fyId } = setup()
     const bank = accId(db, '普通預金')
     const sub = createSubAccount(db, { accountId: bank, name: 'UFJ普通' })
-    const cp = createCounterparty(db, { name: 'トイウェア株式会社' })
+    const cp = createCounterparty(db, { name: '青葉商事株式会社' })
     const dep = createDepartment(db, '営業部')
 
     const id = createManualEntry(db, {
@@ -344,10 +219,10 @@ describe('仕訳明細への配線（補助科目・取引先・部門が書き�
     const e = getEntry(db, id)
     const debit = e.lines.find((l) => l.side === 'debit')!
     expect(debit.subAccountName).toBe('UFJ普通')
-    expect(debit.counterpartyName).toBe('トイウェア株式会社')
+    expect(debit.counterpartyName).toBe('青葉商事株式会社')
     expect(debit.departmentName).toBe('営業部')
     const credit = e.lines.find((l) => l.side === 'credit')!
-    expect(credit.counterpartyName).toBe('トイウェア株式会社')
+    expect(credit.counterpartyName).toBe('青葉商事株式会社')
     expect(credit.departmentName).toBeNull()
   })
 })
@@ -358,11 +233,20 @@ describe('事業者設定（business settings）configured', () => {
     // 1行も無い初期状態。
     expect(getBusinessSettings(db).configured).toBe(false)
 
-    // 屋号なし（businessName を送らない）で申告区分だけ保存 → 行が作られ configured=true。
-    updateBusinessSettings(db, { filingType: 'blue' })
+    // 屋号なし（businessName を送らない）で業種だけ保存 → 行が作られ configured=true。
+    updateBusinessSettings(db, { industry: 'ソフトウェア開発' })
     const s = getBusinessSettings(db)
     expect(s.configured).toBe(true)
     expect(s.businessName).toBeNull()
+  })
+
+  it('開業日は、実在する日付だけを受け付ける。空にすると消える', () => {
+    const { db } = setup()
+    updateBusinessSettings(db, { openedOn: '2026-10-05' })
+    expect(getBusinessSettings(db).openedOn).toBe('2026-10-05')
+    expect(() => updateBusinessSettings(db, { openedOn: '2026-02-30' })).toThrow('実在する日付')
+    updateBusinessSettings(db, { openedOn: '' })
+    expect(getBusinessSettings(db).openedOn).toBeNull()
   })
 
   it('evidenceCapture（電帳法・証憑保存）は既定 false で、更新でトグルできる', () => {
@@ -378,11 +262,11 @@ describe('事業者設定（business settings）configured', () => {
 describe('取引先別補助科目（get-or-create・重複ガード）', () => {
   it('getOrCreateCounterpartySubAccount は取引先名で作成し、再呼び出しは同じ補助科目を返す', () => {
     const { db } = setup()
-    const cpId = createCounterparty(db, { name: 'トイウェア株式会社' })
+    const cpId = createCounterparty(db, { name: '青葉商事株式会社' })
     const arId = accId(db, '売掛金')
     const first = getOrCreateCounterpartySubAccount(db, arId, cpId)
     const sub = listSubAccounts(db, { accountId: arId }).find((s) => s.id === first)
-    expect(sub).toMatchObject({ name: 'トイウェア株式会社', counterpartyId: cpId })
+    expect(sub).toMatchObject({ name: '青葉商事株式会社', counterpartyId: cpId })
     // 2回目は新規作成せず同一 id。
     expect(getOrCreateCounterpartySubAccount(db, arId, cpId)).toBe(first)
     expect(listSubAccounts(db, { accountId: arId })).toHaveLength(1)
@@ -390,7 +274,7 @@ describe('取引先別補助科目（get-or-create・重複ガード）', () => 
 
   it('createSubAccount は同一(勘定, 取引先)の二重作成を拒否（手動作成が自動作成と重複しない）', () => {
     const { db } = setup()
-    const cpId = createCounterparty(db, { name: 'トイウェア株式会社' })
+    const cpId = createCounterparty(db, { name: '青葉商事株式会社' })
     const arId = accId(db, '売掛金')
     getOrCreateCounterpartySubAccount(db, arId, cpId)
     expect(() => createSubAccount(db, { accountId: arId, name: '別名でも不可', counterpartyId: cpId })).toThrow(/同じ取引先の補助科目/)

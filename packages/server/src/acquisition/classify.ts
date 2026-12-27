@@ -104,7 +104,7 @@ function suspenseAccountId(db: DataDb): number {
  * スキル形式（オブジェクト）の場合は従来どおり相乗りも続ける — ignored→restore の再仕訳が
  * payload の proposedAccount を読むため（[import/ecImport.ts] / [import/bankImport.ts]）。
  */
-function recordProposal(db: DataDb | DataTx, entryId: number, answer: ClassifyAnswer): void {
+function recordProposal(db: DataDb | DataTx, entryId: number, accountId: number, answer: ClassifyAnswer): void {
   const raw = db
     .select({ id: rawTransactions.id, rawPayload: rawTransactions.rawPayload })
     .from(rawTransactions)
@@ -133,6 +133,8 @@ function recordProposal(db: DataDb | DataTx, entryId: number, answer: ClassifyAn
   db.update(rawTransactions)
     .set({
       proposalJson: JSON.stringify(proposal),
+      suggestedAccountId: accountId,
+      suggestedSubAccountId: null,
       ...(mergedPayload !== undefined ? { rawPayload: mergedPayload } : {}),
     })
     .where(eq(rawTransactions.id, raw.id))
@@ -141,7 +143,7 @@ function recordProposal(db: DataDb | DataTx, entryId: number, answer: ClassifyAn
 
 function unclassifiedLines(
   db: DataDb,
-  fiscalYearId: number,
+  fiscalYearIds: readonly number[],
   source?: string,
 ): { lineId: number; entryId: number; text: string; source: string | null }[] {
   const suspenseId = suspenseAccountId(db)
@@ -156,7 +158,7 @@ function unclassifiedLines(
     .innerJoin(journalEntries, eq(journalLines.entryId, journalEntries.id))
     .where(
       and(
-        eq(journalEntries.fiscalYearId, fiscalYearId),
+        inArray(journalEntries.fiscalYearId, [...fiscalYearIds]),
         eq(journalEntries.status, 'draft'),
         eq(journalLines.accountId, suspenseId),
       ),
@@ -185,10 +187,10 @@ function unclassifiedLines(
  */
 export function listUnclassified(
   db: DataDb,
-  fiscalYearId: number,
+  fiscalYearIds: readonly number[],
   opts: { source?: string; limit?: number } = {},
 ): UnclassifiedResult {
-  const lines = unclassifiedLines(db, fiscalYearId, opts.source)
+  const lines = unclassifiedLines(db, fiscalYearIds, opts.source)
 
   const byText = new Map<string, { count: number; sources: Set<string> }>()
   for (const l of lines) {
@@ -232,11 +234,11 @@ export function listUnclassified(
  */
 export function applyClassification(
   db: DataDb,
-  fiscalYearId: number,
+  fiscalYearIds: readonly number[],
   answers: ClassifyAnswer[],
   opts: { source?: string } = {},
 ): ClassifyResult {
-  const lines = unclassifiedLines(db, fiscalYearId, opts.source)
+  const lines = unclassifiedLines(db, fiscalYearIds, opts.source)
   const byId = new Map<string, { lineId: number; entryId: number }[]>()
   for (const l of lines) {
     const id = itemId(l.text)
@@ -270,7 +272,7 @@ export function applyClassification(
       for (const target of targets) {
         // draft 限定・科目変更時の税区分再解決の権威は updateLineAccount にある
         updateLineAccount(tx, target.lineId, { accountId: account.id })
-        recordProposal(tx, target.entryId, answer)
+        recordProposal(tx, target.entryId, account.id, answer)
         applied++
       }
       byId.delete(answer.id)
@@ -281,6 +283,6 @@ export function applyClassification(
     applied,
     unmatched,
     unknownAccounts: [...unknownAccounts],
-    remaining: unclassifiedLines(db, fiscalYearId, opts.source).length,
+    remaining: unclassifiedLines(db, fiscalYearIds, opts.source).length,
   }
 }

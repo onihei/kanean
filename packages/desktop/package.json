@@ -17,19 +17,19 @@
     "package": "electron-builder --mac --config electron-builder.yml"
   },
   "dependencies": {
-    "@hono/node-server": "^2.1.1",
+    "@hono/node-server": "^2.2.0",
     "@kanean/acquisition": "workspace:*",
     "@kanean/server": "workspace:*",
     "@kanean/shared": "workspace:*",
     "@pdf-lib/fontkit": "^1.1.1",
-    "better-sqlite3": "^13.0.3",
-    "hono": "^4.13.5",
+    "better-sqlite3": "^13.2.0",
+    "hono": "^5.0.6",
     "pdf-lib": "^1.17.1"
   },
   "devDependencies": {
-    "@types/node": "^24.13.3",
-    "electron": "^44.0.0",
-    "electron-builder": "^26.15.3",
-    "vitest": "^4.1.11"
+    "@types/node": "^24.19.5",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "vitest": "^5.1.2"
   }
 }

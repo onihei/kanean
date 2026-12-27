@@ -1,13 +1,12 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
-import Database from 'better-sqlite3'
 import { eq } from 'drizzle-orm'
-import { tmpDir, bookDbPath, attachmentDir } from '../config.js'
+import { attachmentDir, bookDbPath, tmpDir } from '../config.js'
 import type { DbRouter } from '../db/router.js'
 import { books } from '../db/control/schema.js'
-import { checkSqliteIntegrity } from './backup.js'
-import { sha256File } from './fsops.js'
+import { snapshotDb } from './backup.js'
+import { countEntriesIn, sha256File } from './fsops.js'
 import { assertValidBookId } from '../db/ids.js'
 import { writeZip, type ZipEntry } from './zip.js'
 
@@ -37,7 +36,7 @@ export interface ExportBookResult {
  * attachments/ を再帰列挙する。symlink は辿らない（ディレクトリ外への脱出を防ぐ）。
  * パス脱出（'..' 等）を含む名前は除外する（通常の FS では作れないが多層防御）。
  */
-function listAttachmentFiles(root: string): { abs: string; rel: string }[] {
+export function listAttachmentFiles(root: string): { abs: string; rel: string }[] {
   if (!fs.existsSync(root)) return []
   const out: { abs: string; rel: string }[] = []
   const walk = (dir: string, rel: string): void => {
@@ -70,20 +69,9 @@ export async function exportBookData(
   fs.mkdirSync(tmp, { recursive: true })
   const tmpDb = path.join(tmp, `export-${bookId}-${randomUUID()}.sqlite`)
   try {
-    // ① 帳簿 DB を WAL 整合のオンラインバックアップで一時ファイルへ（ops/backup.ts と同パターン）。
-    let src: Database.Database | undefined
-    try {
-      src = new Database(bookDbPath(bookId))
-      await src.backup(tmpDb)
-    } finally {
-      src?.close()
-    }
-    // `.backup()` はページ単位の生コピーで、元 DB が静かに破損していても成功してしまう。
-    // 破損スナップショットを zip に固めると取り込み先で初めて 400 になり、元環境ではもう原因を
-    // 追えない。backup と同じくここで検証し、'ok' 以外は zip を作らず失敗させる。
-    const integrity = checkSqliteIntegrity(tmpDb)
-    if (integrity !== 'ok')
-      throw new Error(`帳簿DBの整合性検査に失敗しました（integrity_check: ${integrity}）`)
+    // ① 帳簿 DB を WAL 整合のオンラインバックアップで一時ファイルへ。壊れていれば、ここで失敗する
+    // （壊れた写しを zip に固めると、取り込み先で初めて分かり、元の環境ではもう原因を追えない）。
+    await snapshotDb(bookDbPath(bookId), tmpDb)
 
     // ② 証憑を再帰列挙（symlink・パス脱出は除外）。列挙後に消えたファイル（別タブでの削除・
     // 再取込の置換）は stat で検出してスキップし、1ファイルの消失で数百件のエクスポート全体を
@@ -112,6 +100,7 @@ export async function exportBookData(
       exportedAt: new Date().toISOString(),
       bookId,
       bookName,
+      entryCount: countEntriesIn(tmpDb),
       database: {
         path: dbEntryName,
         sha256: sha256File(tmpDb),

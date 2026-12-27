@@ -3,12 +3,10 @@
  * departments / comparative へ分割した（B3=#116）。ここはコードを持たない再エクスポート専用
  * （基盤コードを残すと comparative との循環 import になるため）。公開名は分割前と同一。
  */
-export { accountAggregates, type AccountBalanceRow, type Period, type ReportType } from './base.js'
+export { accountAggregates, signed, type AccountBalanceRow, type Period, type ReportType } from './base.js'
 export {
   balanceSheet,
   monthlyTrend,
-  plSectionNaturalSide,
-  plSignedBalance,
   profitAndLoss,
   trialBalance,
   type BalanceSheet,
@@ -19,7 +17,7 @@ export {
   type TrendRow,
   type TrialBalance,
 } from './statements.js'
-export { generalLedger, subLedger, type GeneralLedger, type LedgerRow, type SubLedger } from './ledgers.js'
+export { generalLedger, ledgerWithoutSub, subLedger, type GeneralLedger, type LedgerRow, type SubLedger } from './ledgers.js'
 export {
   taxExcludedProfitAndLoss,
   taxSalesSummary,

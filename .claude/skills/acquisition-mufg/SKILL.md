@@ -58,7 +58,7 @@ description: 三菱UFJ銀行（三菱UFJダイレクト bk.mufg.jp）の入出�
 |---|---|---|---|
 | 預金利息（`税引前利息` 等・入金） | （不要） | `owner_contribution` | 借)普通預金 / 貸)事業主借（§5.1・損益外） |
 | 利息の源泉（`国税`/`地方税`・出金。**同日利息とペア**） | （不要） | `owner_draw` | 借)事業主貸 / 貸)普通預金（§5.1・⚠️消費税でない） |
-| 消費税納付（`税金 シヨウヒゼイ`・出金） | `租税公課` | `expense` | 借)租税公課 / 貸)普通預金（§5.1） |
+| 消費税納付（`税金 シヨウヒゼイ`・出金） | `租税公課`（前の年の決算で未払計上していれば `未払消費税`） | `expense`（未払計上していれば `settlement`） | 借)租税公課 または 未払消費税 / 貸)普通預金（§5.1） |
 | 報酬の振込入金（取引先＝振込依頼人名） | `売掛金`（または `売上`） | `revenue` | 借)普通預金 / 貸)売掛金（売上回収） |
 | 電気/ガス/水道の引落 | `水道光熱費` | `expense` | 借)水道光熱費 / 貸)普通預金（家事按分要は reason で明示） |
 | 通信（携帯/回線/サーバ/ドメイン）の引落 | `通信費` | `expense` | 借)通信費 / 貸)普通預金 |
@@ -71,7 +71,7 @@ description: 三菱UFJ銀行（三菱UFJダイレクト bk.mufg.jp）の入出�
 | 固定資産税（`…コテイシサンゼイ…`・出金） | `租税公課`（事業分） | `expense`／自宅は `unresolved` | 事業利用は租税公課、自宅は家事按分。割合不明は `unresolved`＋`reason` |
 | 本当に判別不能 | （不要） | `unresolved` | 借)未確定勘定 / 貸)普通預金（要確認） |
 
-- 各行に: `proposedAccount`（settlement/expense/revenue で使う科目名）/ `treatment` / `reason`（1行）/ `confidence` / `policyRef`（現行 `ec-classify@v3`）。
+- 各行に: `proposedAccount`（settlement/expense/revenue で使う科目名）/ `treatment` / `reason`（1行）/ `confidence` / `policyRef`（現行 `ec-classify@v4`）。
 - **§5.1（利息/源泉/消費税）は決定的**＝`unresolved` に逃がさず正解を確信提案。`unresolved` は「**本当に情報不足で決まらない**」時だけ。
 - 高額・私用疑い・判別不能は安全側（`unresolved` または `事業主貸`）＋ `reason`。**勝手に経費にしない**。
 

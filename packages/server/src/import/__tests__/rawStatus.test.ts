@@ -7,9 +7,10 @@ import { DbRouter, type DataDb } from '../../db/router.js'
 import { seedDataPlane } from '../../db/data/seed.js'
 import { fiscalYears, accounts, subAccounts, journalEntries, rawTransactions } from '../../db/data/schema.js'
 import { importRows } from '../importer.js'
-import { parseBankUfj } from '../parsers/bankUfj.js'
+import { parseBankUfj } from '../parsers/banks.js'
 import { journalizeBatch } from '../../journal/journalize.js'
 import { confirmEntry } from '../../journal/confirm.js'
+import { deleteEntry } from '../../journal/entries.js'
 import { listRawTransactions, ignoreRawTransaction, restoreRawTransaction } from '../rawStatus.js'
 
 let tmp: string
@@ -80,7 +81,7 @@ describe('取込明細の状態ライフサイクル（ignored 退避・Phase3�
     const { db } = setup()
     const raw = rawByAmount(db, 8000)
     confirmEntry(db, raw.journalEntryId!)
-    expect(() => ignoreRawTransaction(db, raw.id)).toThrow(/確定済み/)
+    expect(() => ignoreRawTransaction(db, raw.id)).toThrow(/確定した仕訳がある明細/)
     expect(rawByAmount(db, 8000).status).toBe('journalized') // 変わらない
   })
 
@@ -96,10 +97,42 @@ describe('取込明細の状態ライフサイクル（ignored 退避・Phase3�
     expect(e.status).toBe('draft')
   })
 
-  it('restore は ignored 以外を拒否', () => {
+  it('仕訳のある明細は restore できない', () => {
     const { db } = setup()
     const raw = rawByAmount(db, 8000)
-    expect(() => restoreRawTransaction(db, raw.id)).toThrow(/除外/)
+    expect(() => restoreRawTransaction(db, raw.id)).toThrow(/仕訳のある明細/)
+  })
+
+  it('仕訳を削除して仕訳の無くなった明細は、restore で仕訳に戻せる', () => {
+    const { db } = setup()
+    const raw = rawByAmount(db, 8000)
+    deleteEntry(db, raw.journalEntryId!)
+    expect(rawByAmount(db, 8000).status).toBe('pending')
+    restoreRawTransaction(db, raw.id)
+    expect(rawByAmount(db, 8000).status).toBe('journalized')
+  })
+
+  it('一覧: 仕訳の相手科目・残高・口座の名前を添える', () => {
+    const { db } = setup()
+    const [sale] = listRawTransactions(db, { q: '330,000' }).rawTransactions
+    expect(sale).toMatchObject({ balance: 430000, accountLabel: 'UFJ普通', entryStatus: 'draft', transfer: false })
+    expect(sale.counterAccount).toBe('未確定勘定')
+  })
+
+  it('一覧: 口座・期間・文字で絞り込み、状態ごとの件数と入出金の合計を返す', () => {
+    const { db } = setup()
+    confirmEntry(db, rawByAmount(db, 8000).journalEntryId!)
+    const all = listRawTransactions(db)
+    expect(all).toMatchObject({ total: 2, totalIn: 330000, totalOut: 8000, counts: { draft: 1, confirmed: 1, ignored: 0, pending: 0 } })
+    // 件数は、状態で絞り込んでも変わらない（切り替え先に何件あるかを見せるため）
+    expect(listRawTransactions(db, { status: 'confirmed' })).toMatchObject({ total: 1, totalIn: 0, totalOut: 8000, counts: all.counts })
+    expect(listRawTransactions(db, { status: 'journalized' }).total).toBe(2)
+    expect(listRawTransactions(db, { q: 'コンビニ' }).rawTransactions.map((r) => r.amount)).toEqual([8000])
+    expect(listRawTransactions(db, { from: '2026-06-01', to: '2026-06-30' }).total).toBe(1)
+    expect(listRawTransactions(db, { accountRef: 'ほか' }).total).toBe(0)
+    const page = listRawTransactions(db, { limit: 1, offset: 1 })
+    expect(page.rawTransactions.map((r) => r.amount)).toEqual([8000])
+    expect(page).toMatchObject({ total: 2, truncated: false })
   })
 
   it('listRawTransactions: 状態フィルタ・source_type・entryStatus を返す', () => {
@@ -154,7 +187,7 @@ describe('繰越後の取込明細（会計期間ゲート・年スコープ）'
     const entriesBefore = db.select().from(journalEntries).all().length
     rollTo2027(db)
 
-    expect(() => restoreRawTransaction(db, raw.id)).toThrow(/範囲外/)
+    expect(() => restoreRawTransaction(db, raw.id)).toThrow(/年度の日付です/)
     expect(rawByAmount(db, 8000).status).toBe('ignored')
     expect(db.select().from(journalEntries).all()).toHaveLength(entriesBefore)
   })

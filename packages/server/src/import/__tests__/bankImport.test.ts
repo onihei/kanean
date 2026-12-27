@@ -201,10 +201,10 @@ describe('bankImport — 普通預金一脚・direction で貸借', () => {
     db.update(fiscalYears).set({ status: 'closed' }).where(eq(fiscalYears.startDate, '2026-01-01')).run()
     db.insert(fiscalYears).values({ startDate: '2027-01-01', endDate: '2027-12-31', status: 'open', createdAt: '2027-01-01T00:00:00Z' }).run()
 
-    expect(() => restoreRawTransaction(db, raw.id)).toThrow(/範囲外/)
+    expect(() => restoreRawTransaction(db, raw.id)).toThrow(/年度の日付です/)
     expect(db.select().from(rawTransactions).where(eq(rawTransactions.id, raw.id)).all()[0].status).toBe('ignored')
     // 行レベルの関数を直接呼んでも同じ（呼出側の分岐ではなく書込みの直前で弾く）。
-    expect(() => journalizeBankRow(db, raw)).toThrow(/範囲外/)
+    expect(() => journalizeBankRow(db, raw)).toThrow(/年度の日付です/)
   })
 
   it('確定→学習: 摘要→相手科目が mapping_history(bank_ufj) に書き戻される（§7.2）', () => {

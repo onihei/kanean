@@ -13,6 +13,7 @@ import {
   openingBalanceTotals,
   upsertOpeningBalance,
   deleteOpeningBalance,
+  shiftOpening,
 } from '../openingBalances.js'
 import { previewCapitalTransfer } from '../capitalTransfer.js'
 
@@ -91,6 +92,43 @@ describe('opening_balances 書込み（list / upsert / delete）', () => {
     expect(listOpeningBalances(db, fyId)).toHaveLength(0)
   })
 
+  it('まとめて動かし、残りを元入金で受ける。符号を逆にすれば元に戻る', () => {
+    const { db, fyId } = setup()
+    const deposit = accId(db, '普通預金')
+    const car = accId(db, '車両運搬具')
+    const accumulated = accId(db, '減価償却累計額')
+    upsertOpeningBalance(db, { fiscalYearId: fyId, accountId: car, side: 'debit', amount: 600_000 })
+    upsertOpeningBalance(db, { fiscalYearId: fyId, accountId: accId(db, '元入金'), side: 'credit', amount: 600_000 })
+    const rows = () => listOpeningBalances(db, fyId).map((o) => [o.accountName, o.side, o.amount])
+    const before = rows()
+
+    // 帳簿価額だけだった車を、取得価額と減価償却累計額に分ける。左右の合計は変わらない
+    const split = shiftOpening(db, fyId, [{ accountId: car, subAccountId: null, delta: 1_400_000 }, { accountId: accumulated, subAccountId: null, delta: -1_400_000 }])
+    expect(split).toHaveLength(2)
+    expect(rows()).toEqual([['車両運搬具', 'debit', 2_000_000], ['減価償却累計額', 'credit', 1_400_000], ['元入金', 'credit', 600_000]])
+
+    const added = shiftOpening(db, fyId, [{ accountId: deposit, subAccountId: null, delta: 50_000 }])
+    expect(added).toEqual([{ accountId: deposit, subAccountId: null, delta: 50_000 }, { accountId: accId(db, '元入金'), subAccountId: null, delta: -50_000 }])
+    expect(rows()).toContainEqual(['元入金', 'credit', 650_000])
+
+    for (const moved of [added, split]) shiftOpening(db, fyId, moved.map((s) => ({ ...s, delta: -s.delta })), true)
+    expect(rows()).toEqual(before)
+    expect(() => shiftOpening(db, fyId, [])).toThrow('動かす科目と金額')
+    expect(() => shiftOpening(db, fyId, [{ accountId: deposit, subAccountId: null, delta: 0.5 }])).toThrow('動かす科目と金額')
+  })
+
+  it('左右の合計が合っていなければ、入れている途中なので元入金を動かさない', () => {
+    const { db, fyId } = setup()
+    const deposit = accId(db, '普通預金')
+    upsertOpeningBalance(db, { fiscalYearId: fyId, accountId: accId(db, '元入金'), side: 'credit', amount: 850_000 })
+    const moved = shiftOpening(db, fyId, [{ accountId: deposit, subAccountId: null, delta: 850_000 }])
+    expect(moved).toHaveLength(1)
+    expect(openingBalanceTotals(listOpeningBalances(db, fyId))).toMatchObject({ totalCredit: 850_000, balanced: true })
+    // 合ったあとで取り消しても、元入金は減らない
+    shiftOpening(db, fyId, [{ ...moved[0], delta: -850_000 }], true)
+    expect(listOpeningBalances(db, fyId).map((o) => [o.accountName, o.amount])).toEqual([['元入金', 850_000]])
+  })
+
   it('open でない会計年度の開始残高は削除を拒否する（決算クローズ統制・upsert と対称）', () => {
     const { db, fyId } = setup()
     const id = upsertOpeningBalance(db, { fiscalYearId: fyId, accountId: accId(db, '元入金'), side: 'credit', amount: 1 })
@@ -112,8 +150,8 @@ describe('opening_balances 書込み（list / upsert / delete）', () => {
   })
 
   it('listBalanceSheetAccounts は BS 科目のみ（PL・事業主貸借は含まない）＋三部 part を返す', () => {
-    const { db } = setup()
-    const bs = listBalanceSheetAccounts(db)
+    const { db, fyId } = setup()
+    const bs = listBalanceSheetAccounts(db, fyId)
     expect(bs.some((a) => a.name === '元入金')).toBe(true)
     expect(bs.some((a) => a.name === '普通預金')).toBe(true)
     expect(bs.some((a) => a.name === '売上高')).toBe(false)
@@ -129,7 +167,7 @@ describe('opening_balances 書込み（list / upsert / delete）', () => {
   })
 
   it('listBalanceSheetSubAccounts は有効な BS 科目配下の補助のみ（PL配下・無効・事業主貸借配下は除外）', () => {
-    const { db } = setup()
+    const { db, fyId } = setup()
     // BS 科目（売掛金）配下の有効な補助は含まれる
     db.insert(subAccounts).values({ accountId: accId(db, '売掛金'), name: 'BS補助', isActive: true, sortOrder: 0, createdAt: 'x', updatedAt: 'x' }).run()
     // PL 科目（売上高）配下の補助は除外される
@@ -137,7 +175,7 @@ describe('opening_balances 書込み（list / upsert / delete）', () => {
     // BS 科目（普通預金）配下でも無効な補助は除外される
     db.insert(subAccounts).values({ accountId: accId(db, '普通預金'), name: '無効口座', isActive: false, sortOrder: 99, createdAt: 'x', updatedAt: 'x' }).run()
 
-    const subs = listBalanceSheetSubAccounts(db)
+    const subs = listBalanceSheetSubAccounts(db, fyId)
     // BS 科目配下の有効な補助は含まれ、accountId が紐づく
     const bs = subs.find((s) => s.name === 'BS補助')
     expect(bs?.accountId).toBe(accId(db, '売掛金'))
@@ -145,6 +183,18 @@ describe('opening_balances 書込み（list / upsert / delete）', () => {
     expect(subs.some((s) => s.name === '無効口座')).toBe(false)
     // 事業主貸配下のシード補助（源泉所得税）も親除外に伴い出さない
     expect(subs.some((s) => s.name === '源泉所得税')).toBe(false)
+  })
+
+  it('使わなくした科目・補助科目も、開始残高が残っていれば一覧に出す（合計には入るのに見えない、を避ける）', () => {
+    const { db, fyId } = setup()
+    const deposit = accId(db, '定期預金')
+    const bank = accId(db, '普通預金')
+    const old = db.insert(subAccounts).values({ accountId: bank, name: '解約した口座', isActive: false, sortOrder: 9, createdAt: 'x', updatedAt: 'x' }).returning().all()[0].id
+    upsertOpeningBalance(db, { fiscalYearId: fyId, accountId: deposit, side: 'debit', amount: 300_000 })
+    upsertOpeningBalance(db, { fiscalYearId: fyId, accountId: bank, subAccountId: old, side: 'debit', amount: 5_000 })
+    db.update(accounts).set({ isActive: false }).where(eq(accounts.id, deposit)).run()
+    expect(listBalanceSheetAccounts(db, fyId).map((a) => a.name)).toContain('定期預金')
+    expect(listBalanceSheetSubAccounts(db, fyId).map((s) => s.name)).toContain('解約した口座')
   })
 
   it('openingBalanceTotals は貸借合計と一致判定を返す（data-model §2.7）', () => {

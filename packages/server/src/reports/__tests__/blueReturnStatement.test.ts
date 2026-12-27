@@ -68,7 +68,7 @@ describe('buildBlueReturnStatement（青色決算書 損益ページ様式組成
     // 空欄行: 車両費8万 / リース料3万
     addEntry('車両', [{ account: '車両費', side: 'debit', amount: 80_000 }, { account: '普通預金', side: 'credit', amount: 80_000 }])
     addEntry('リース', [{ account: 'リース料', side: 'debit', amount: 30_000 }, { account: '普通預金', side: 'credit', amount: 30_000 }])
-    // 雑費㉜2万
+    // 雑費㉛2万
     addEntry('雑費', [{ account: '雑費', side: 'debit', amount: 20_000 }, { account: '普通預金', side: 'credit', amount: 20_000 }])
     // 専従者50万 / 繰入5万 / 戻入3万
     addEntry('専従者', [{ account: '専従者給与', side: 'debit', amount: 500_000 }, { account: '普通預金', side: 'credit', amount: 500_000 }])
@@ -96,17 +96,17 @@ describe('buildBlueReturnStatement（青色決算書 損益ページ様式組成
     expect(blanks.map((b) => b.label)).toEqual(['車両費', 'リース料'])
     expect(blanks.reduce((s, b) => s + b.amount, 0)).toBe(110_000)
 
-    // 雑費㉜
+    // 雑費㉛
     expect(box(pl.expenses, 'AOIRO.PL.EXP_MISC')!.amount).toBe(20_000)
 
-    // 経費計㉝ = 標準16万 + 空欄11万 + 雑費2万 = 29万（専従者・繰入は含めない）
+    // 経費計㉜ = 標準16万 + 空欄11万 + 雑費2万 = 29万（専従者・繰入は含めない）
     expect(pl.expenseTotal.amount).toBe(290_000)
-    expect(pl.netBeforeAdjust.amount).toBe(1_710_000) // ㉞=⑦−㉝
+    expect(pl.netBeforeAdjust.amount).toBe(1_710_000) // ㉝=⑦−㉜
     expect(pl.reserveBack.amount).toBe(30_000)
     expect(pl.reserveIn.amount).toBe(50_000)
     expect(pl.senju.amount).toBe(500_000)
 
-    // ㊸控除前所得 = ㉞ + 戻入 − 繰入 − 専従者 = 171+3−5−50 = 119万
+    // ㊸控除前所得 = ㉝ + 戻入 − 繰入 − 専従者 = 171+3−5−50 = 119万
     expect(pl.incomeBeforeDeduction.amount).toBe(1_190_000)
     expect(pl.blueDeduction.amount).toBe(550_000) // 既定55万
     expect(pl.income.amount).toBe(640_000) // ㊺
@@ -117,7 +117,7 @@ describe('buildBlueReturnStatement（青色決算書 損益ページ様式組成
     expect(pl.netBeforeAdjust.amount + pl.reserveBack.amount - pl.reserveIn.amount - pl.senju.amount).toBe(pl.incomeBeforeDeduction.amount) // (b)
   })
 
-  it('(c) Σexpenses(㉝) + 専従者 + 繰入 == 経費 section 合計（line_code 漏れ検知）', () => {
+  it('(c) Σexpenses(㉜) + 専従者 + 繰入 == 経費 section 合計（line_code 漏れ検知）', () => {
     const { db, fyId, addEntry } = setup()
     addEntry('売上', [{ account: '普通預金', side: 'debit', amount: 1_000_000 }, { account: '売上高', side: 'credit', amount: 1_000_000 }])
     addEntry('家賃', [{ account: '地代家賃', side: 'debit', amount: 120_000 }, { account: '普通預金', side: 'credit', amount: 120_000 }])
@@ -130,7 +130,7 @@ describe('buildBlueReturnStatement（青色決算書 損益ページ様式組成
     expect(sumStmt).toBe(expenseSection)
   })
 
-  it('空欄行が7行を超えると8件目以降は雑費㉜へ overflow する', () => {
+  it('様式の空欄行（6行）に入らない分は雑費㉛へ合算する', () => {
     const { db, fyId, addEntry } = setup()
     addEntry('売上', [{ account: '普通預金', side: 'debit', amount: 5_000_000 }, { account: '売上高', side: 'credit', amount: 5_000_000 }])
     // 空欄候補8件（固定資産除却損・車両費・リース料・支払手数料・研修採用費・新聞図書費・会議費・繰延資産償却）
@@ -139,9 +139,9 @@ describe('buildBlueReturnStatement（青色決算書 損益ページ様式組成
 
     const { pl } = buildBlueReturnStatement(db, fyId)
     const blanks = pl.expenses.filter((b) => b.code.startsWith('AOIRO.PL.EXP_BLANK_'))
-    expect(blanks).toHaveLength(7) // ㉕〜㉛
-    // 8件目（sortOrder最後＝繰延資産償却 80,000）は雑費へ overflow（雑費勘定自体は未使用なので雑費=80,000）
-    expect(box(pl.expenses, 'AOIRO.PL.EXP_MISC')!.amount).toBe(80_000)
+    expect(blanks.map((b) => b.box)).toEqual(['㉕', '㉖', '㉗', '㉘', '㉙', '㉚'])
+    // 7・8件目（会議費 70,000・繰延資産償却 80,000）は雑費へ（雑費勘定自体は未使用）
+    expect(box(pl.expenses, 'AOIRO.PL.EXP_MISC')).toMatchObject({ box: '㉛', amount: 150_000 })
     // 経費計 = 全空欄候補の合計（10k+20k+…+80k = 360k）
     const total = blankAccts.reduce((s, _a, i) => s + (i + 1) * 10_000, 0)
     expect(pl.expenseTotal.amount).toBe(total)

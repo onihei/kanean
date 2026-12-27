@@ -2,10 +2,11 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { eq } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { DbRouter } from '../../db/router.js'
 import { seedDataPlane } from '../../db/data/seed.js'
-import { fiscalYears } from '../../db/data/schema.js'
+import { accounts, fiscalYears } from '../../db/data/schema.js'
 import { upsertProrationSetting, listProrationSettings } from '../../proration/proration.js'
 import { apiRoutes } from '../api.js'
 import { apiErrorHandler } from '../errors.js'
@@ -54,12 +55,13 @@ describe('/drafts のクエリガード（不正値を黙って全件表示に�
 })
 
 describe('ルートパラメータの整数ガード（:id 系の NaN 遮断）', () => {
-  it('DELETE /proration-settings/abc は 400（旧実装は何も消さず {ok:true} のサイレント偽成功）', async () => {
+  it('DELETE /proration/settings/abc は 400（旧実装は何も消さず {ok:true} のサイレント偽成功）', async () => {
     const { app, db } = setup()
     const fyId = db.select().from(fiscalYears).all()[0].id
-    upsertProrationSetting(db, { fiscalYearId: fyId, accountId: 1, businessRatio: 60 })
+    const accountId = db.select().from(accounts).where(eq(accounts.name, '通信費')).all()[0].id
+    upsertProrationSetting(db, { fiscalYearId: fyId, accountId, businessRatio: 60 })
 
-    const res = await app.request('/proration-settings/abc', { method: 'DELETE' })
+    const res = await app.request('/proration/settings/abc', { method: 'DELETE' })
     expect(res.status).toBe(400)
     expect(await res.json()).toEqual({ error: 'id が不正' })
     // 設定は消えていない。

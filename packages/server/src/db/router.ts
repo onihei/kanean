@@ -1,6 +1,8 @@
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { foldText } from '@kanean/shared'
 import Database from 'better-sqlite3'
 import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator'
@@ -8,7 +10,6 @@ import { controlDbPath, booksDir, bookDbPath } from '../config.js'
 import * as controlSchema from './control/schema.js'
 import * as dataSchema from './data/schema.js'
 import { seedDataPlane } from './data/seed.js'
-import { backfillDedupHashes } from '../import/dedupBackfill.js'
 
 /**
  * DB接続ルーティング（architecture §4）。
@@ -17,7 +18,7 @@ import { backfillDedupHashes } from '../import/dedupBackfill.js'
  */
 
 export type ControlDb = BetterSQLite3Database<typeof controlSchema>
-export type DataDb = BetterSQLite3Database<typeof dataSchema>
+export type DataDb = BetterSQLite3Database<typeof dataSchema> & { $client: Database.Database }
 /** db.transaction((tx) => ...) のコールバック引数型。トランザクション内外で共用するヘルパの引数に使う。 */
 export type DataTx = Parameters<Parameters<DataDb['transaction']>[0]>[0]
 
@@ -34,6 +35,9 @@ export function openSqlite(file: string): Database.Database {
   const sqlite = new Database(file)
   sqlite.pragma('journal_mode = WAL')
   sqlite.pragma('foreign_keys = ON')
+  // SQLite に無い関数。fold は検索（db/like.ts）、sha256 はマイグレーションの SQL が使う。
+  sqlite.function('fold', { deterministic: true }, (text) => (text === null ? null : foldText(String(text))))
+  sqlite.function('sha256', { deterministic: true }, (text) => (text === null ? null : createHash('sha256').update(String(text)).digest('hex')))
   return sqlite
 }
 
@@ -44,18 +48,11 @@ export function migrateControlDb(): void {
   sqlite.close()
 }
 
-/**
- * 1つの data plane DB を最新スキーマへ。DDL 後に dedup_hash 移行（出現インデックス方式・冪等。C-6）を実行し、
- * 旧スキームで取込済みの行を新方式へ再ハッシュする（再取込の二重計上を防ぐ）。
- * @returns 再ハッシュした raw_transactions 行数
- */
-export function migrateBookDb(file: string): number {
+/** 1つの data plane DB を最新スキーマへ。 */
+export function migrateBookDb(file: string): void {
   const sqlite = openSqlite(file)
-  const db = drizzle(sqlite, { schema: dataSchema })
-  migrate(db, { migrationsFolder: DATA_MIGRATIONS })
-  const rehashed = backfillDedupHashes(db)
+  migrate(drizzle(sqlite, { schema: dataSchema }), { migrationsFolder: DATA_MIGRATIONS })
   sqlite.close()
-  return rehashed
 }
 
 /** $DATA_DIR/books/*.sqlite を全列挙（N個DBランナー用）。 */

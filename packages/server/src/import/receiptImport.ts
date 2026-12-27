@@ -8,11 +8,12 @@ import {
   journalLines,
   rawTransactions,
 } from '../db/data/schema.js'
-import { findAccountIdByName } from '../db/lookups.js'
+import { findAccountIdByName, requireOpenYearOn } from '../db/lookups.js'
+import { isInFiscalPeriod } from '../journal/fiscalPeriod.js'
 import { resolveLineTax } from '../journal/lineTax.js'
 import { createTwoLineDraftEntry } from '../journal/draftEntry.js'
-import { addAttachmentTo } from '../attachments/service.js'
-import { PreconditionError, requireOpenFiscalYear, requireSuspenseAccount } from './precondition.js'
+import { addAttachmentTo, listAttachmentsFor, moveAttachments } from '../attachments/service.js'
+import { PreconditionError, requireOpenPeriod, requireSuspenseAccount, SUSPENSE_ACCOUNT } from './precondition.js'
 
 /**
  * レシート取込（skill-import spec「現金レシートの draft 投入」「カード払いレシートの突合候補の提示」）。
@@ -153,9 +154,7 @@ export function receiptImport(
   args: ReceiptImportArgs,
 ): ReceiptImportResult {
   const db = router.bookDb(bookId)
-  const open = requireOpenFiscalYear(db, '取込前に会計年度を作成してください')
-  const suspense = requireSuspenseAccount(db)
-  const cashId = requireCashAccount(db)
+  const period = requireOpenPeriod(db, '取込前に会計年度を作成してください')
 
   // 読めなかったものを黙って埋めない（skill-import spec）。
   const missing: string[] = []
@@ -172,131 +171,88 @@ export function receiptImport(
   const amount = args.totalAmount as number
 
   // 冪等（design D7）。同じ画像なら仕訳も添付も作らず、既存の仕訳を指す。
-  const existing = findAttachmentBySha256(db, args.image.sha256)
-  if (existing) {
-    return {
-      outcome: 'skipped',
-      reason: 'duplicate',
-      detail: `同じ画像が仕訳 #${existing.targetId} に添付済み`,
-      entryId: existing.targetId,
-    }
-  }
+  const duplicate = (detail: string, entryId?: number): ReceiptImportResult => ({ outcome: 'skipped', reason: 'duplicate', detail, ...(entryId !== undefined && { entryId }) })
+  const attached = findAttachmentBySha256(db, args.image.sha256)
+  if (attached) return duplicate(`同じ画像が仕訳 #${attached.targetId} に添付済み`, attached.targetId)
+  const known = db
+    .select()
+    .from(rawTransactions)
+    .where(and(eq(rawTransactions.accountRef, RECEIPT_ACCOUNT_REF), eq(rawTransactions.dedupHash, args.image.sha256)))
+    .all()[0]
+  if (known?.status === 'ignored') return duplicate('同じ画像の明細が、帳簿に載せないものになっている（取込明細の画面で戻せる）')
+  if (known?.journalEntryId != null) return duplicate('同じ画像が取込済み', known.journalEntryId)
 
-  if (date < open.startDate || date > open.endDate) {
+  if (!isInFiscalPeriod(period, date)) {
     return {
       outcome: 'skipped',
       reason: 'out_of_period',
-      detail: `${date} は開いている会計年度（${open.startDate}〜${open.endDate}）の外`,
+      detail: `${date} は開いている会計年度（${period.startDate}〜${period.endDate}）の外`,
     }
   }
 
-  // 科目解決の権威は本体側。未知は未確定勘定へ寄せて理由を返す（黙って確定しない）。
-  const wantName = args.proposedAccount?.trim()
-  let counterId = wantName ? findAccountIdByName(db, wantName) : null
-  let unresolved: string | undefined
-  if (counterId == null) {
-    counterId = suspense
-    unresolved = wantName
-      ? `科目「${wantName}」が勘定科目マスタに無いため未確定勘定へ`
-      : '科目の指定が無いため未確定勘定へ'
-  }
-
-  const description = buildReceiptDescription(args)
-  const now = new Date().toISOString()
   const batch = db
     .insert(importBatches)
     .values({
       sourceType: RECEIPT_ACCOUNT_REF,
       accountRef: RECEIPT_ACCOUNT_REF,
       fileName: args.image.fileName,
-      importedAt: now,
+      importedAt: new Date().toISOString(),
       rowCount: 1,
       status: 'done',
     })
     .returning()
     .all()[0]
-
-  const created = db.transaction(() => {
-    const raw = db
-      .insert(rawTransactions)
-      .values({
-        batchId: batch.id,
-        txnDate: date,
-        amount,
-        direction: 'out',
-        description,
-        // 取込時の原本（端末が付けた文脈）。何を根拠に起票したかを後から辿れるようにする。
-        rawPayload: JSON.stringify({ track: 'receipt', ...args, image: { ...args.image, bytes: undefined } }),
-        dedupHash: args.image.sha256,
-        accountRef: RECEIPT_ACCOUNT_REF,
-        status: 'pending',
-      })
-      .onConflictDoNothing()
-      .returning()
-      .all()[0]
-    if (!raw) return null
-
-    // 借) 相手科目(line_no=2 に置くため後段) / 貸) 現金。確定時の学習が摘要→科目を拾えるよう
-    // 相手科目を line_no=2 に置く（bankImport と同じ規律）。
-    const cashTax = resolveLineTax(db, { accountId: cashId, subAccountId: null, amount })
-    const counterTax = resolveLineTax(db, { accountId: counterId, subAccountId: null, amount })
-    const entryId = createTwoLineDraftEntry(
-      db,
-      {
-        fiscalYearId: open.id,
-        entryDate: date,
-        description,
-        source: 'import',
-        sourceRef: String(raw.id),
-      },
-      { side: 'credit', accountId: cashId, subAccountId: null, tax: cashTax, amount },
-      { side: 'debit', accountId: counterId, subAccountId: null, tax: counterTax, amount },
-    )
-    db.update(rawTransactions)
-      .set({ status: 'journalized', journalEntryId: entryId, suggestedAccountId: counterId })
-      .where(eq(rawTransactions.id, raw.id))
-      .run()
-    return { rawId: raw.id, entryId }
+  const values = {
+    batchId: batch.id,
+    txnDate: date,
+    amount,
+    direction: 'out',
+    description: buildReceiptDescription(args),
+    // 取込時の原本（端末が付けた文脈）。何を根拠に起票したかを後から辿れるようにする。
+    rawPayload: JSON.stringify({ track: 'receipt', ...args, image: { ...args.image, bytes: undefined } }),
+    dedupHash: args.image.sha256,
+    accountRef: RECEIPT_ACCOUNT_REF,
+    status: 'pending',
+  }
+  const { bytes, contentType, fileName } = args.image
+  return db.transaction((): ReceiptImportResult => {
+    // 仕訳を消した明細なら、送り直された内容で作り直す。
+    const raw = known
+      ? db.update(rawTransactions).set(values).where(eq(rawTransactions.id, known.id)).returning().all()[0]
+      : db.insert(rawTransactions).values(values).returning().all()[0]
+    const { entryId, accountName, unresolved } = journalizeReceiptRow(db, raw)
+    const target = { type: 'journal_entry', id: entryId } as const
+    moveAttachments(db, { type: 'raw_transaction', id: raw.id }, target)
+    // 証憑が付かない仕訳を残さない。添付に失敗したら、仕訳と明細ごと巻き戻る。
+    const evidence = listAttachmentsFor(db, target)[0] ?? addAttachmentTo(db, bookId, target, { fileName, contentType, bytes })
+    return { outcome: 'registered', entryId, attachmentId: evidence.id, accountName, date, totalAmount: amount, ...(unresolved && { unresolved }) }
   })
+}
 
-  if (!created) {
-    return {
-      outcome: 'skipped',
-      reason: 'duplicate',
-      detail: '同じ画像が取込済み',
-    }
-  }
+type RawRow = typeof rawTransactions.$inferSelect
 
-  let attachmentId: number
-  try {
-    const meta = addAttachmentTo(
-      db,
-      bookId,
-      { type: 'journal_entry', id: created.entryId },
-      { fileName: args.image.fileName, contentType: args.image.contentType, bytes: args.image.bytes },
-    )
-    attachmentId = meta.id
-  } catch (e) {
-    // 証憑が付かない仕訳を残さない。raw ごと巻き戻して再取込できる状態に戻す。
-    db.transaction(() => {
-      db.delete(journalLines).where(eq(journalLines.entryId, created.entryId)).run()
-      db.delete(rawTransactions).where(eq(rawTransactions.id, created.rawId)).run()
-      db.delete(journalEntries).where(eq(journalEntries.id, created.entryId)).run()
-    })
-    throw e
-  }
+export const isReceiptRaw = (raw: Pick<RawRow, 'accountRef'>): boolean => raw.accountRef === RECEIPT_ACCOUNT_REF
 
-  const accountName =
-    db.select().from(accounts).where(eq(accounts.id, counterId)).all()[0]?.name ?? '未確定勘定'
-  return {
-    outcome: 'registered',
-    entryId: created.entryId,
-    attachmentId,
-    accountName,
-    date,
-    totalAmount: amount,
-    ...(unresolved ? { unresolved } : {}),
-  }
+/** レシートの明細から draft 仕訳を作る（取り込んだときと、仕訳を消した明細から作り直すとき）。 */
+export function journalizeReceiptRow(db: DataDb, raw: RawRow): { entryId: number; accountName: string; unresolved?: string } {
+  const { proposedAccount } = JSON.parse(raw.rawPayload ?? '{}') as Pick<ReceiptImportArgs, 'proposedAccount'>
+  // 科目解決の権威は本体側。未知は未確定勘定へ寄せて理由を返す（黙って確定しない）。
+  const wantName = proposedAccount?.trim()
+  const found = wantName ? findAccountIdByName(db, wantName) : null
+  const counterId = found ?? requireSuspenseAccount(db)
+  const unresolved = found !== null ? undefined : wantName ? `科目「${wantName}」が勘定科目マスタに無いため未確定勘定へ` : '科目の指定が無いため未確定勘定へ'
+
+  const cashId = requireCashAccount(db)
+  const { amount, txnDate: date } = raw
+  // 借) 相手科目 / 貸) 現金。確定時の学習が摘要→科目を拾えるよう、相手科目を line_no=2 に置く（bankImport と同じ規律）。
+  const entryId = createTwoLineDraftEntry(
+    db,
+    { fiscalYearId: requireOpenYearOn(db, date).id, entryDate: date, description: raw.description, source: 'import', sourceRef: String(raw.id) },
+    { side: 'credit', accountId: cashId, subAccountId: null, tax: resolveLineTax(db, { accountId: cashId, amount, date }), amount },
+    { side: 'debit', accountId: counterId, subAccountId: null, tax: resolveLineTax(db, { accountId: counterId, amount, date }), amount },
+  )
+  db.update(rawTransactions).set({ status: 'journalized', journalEntryId: entryId, suggestedAccountId: counterId }).where(eq(rawTransactions.id, raw.id)).run()
+  return { entryId, accountName: found !== null ? wantName! : SUSPENSE_ACCOUNT, unresolved }
 }
 
 /**

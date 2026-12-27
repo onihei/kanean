@@ -7,7 +7,7 @@ import { DbRouter, type DataDb } from '../../db/router.js'
 import { seedDataPlane } from '../../db/data/seed.js'
 import { fiscalYears, accounts, subAccounts, journalEntries, journalLines, taxCategories, mappingHistory } from '../../db/data/schema.js'
 import { importRows } from '../../import/importer.js'
-import { parseBankUfj } from '../../import/parsers/bankUfj.js'
+import { parseBankUfj } from '../../import/parsers/banks.js'
 import { journalizeBatch } from '../journalize.js'
 import { listDrafts, updateLineAccount, confirmEntry } from '../confirm.js'
 
@@ -43,7 +43,7 @@ function setup() {
 describe('確認画面フロー（listDrafts → 修正 → confirm → 履歴学習）', () => {
   it('draft一覧→相手科目を売上高に修正→確定で confirmed＆履歴記録', () => {
     const { db, fy } = setup()
-    const drafts = listDrafts(db, fy.id)
+    const drafts = listDrafts(db, [fy.id])
     expect(drafts).toHaveLength(1)
     const draft = drafts[0]
     // 入金: 借)普通預金 / 貸)未確定勘定（line_no=2）
@@ -65,22 +65,22 @@ describe('確認画面フロー（listDrafts → 修正 → confirm → 履歴�
 
   it('確定後は draft 一覧から消える', () => {
     const { db, fy } = setup()
-    const draft = listDrafts(db, fy.id)[0]
+    const draft = listDrafts(db, [fy.id])[0]
     confirmEntry(db, draft.id)
-    expect(listDrafts(db, fy.id)).toHaveLength(0)
+    expect(listDrafts(db, [fy.id])).toHaveLength(0)
   })
 
   it('確定済み仕訳の明細は updateLineAccount で変更できない（痕跡なし改変の防止）', () => {
     const { db, fy } = setup()
-    const draft = listDrafts(db, fy.id)[0]
+    const draft = listDrafts(db, [fy.id])[0]
     const counter = draft.lines.find((l) => l.lineNo === 2)!
     confirmEntry(db, draft.id)
-    expect(() => updateLineAccount(db, counter.id, { accountId: accId(db, '売上高') })).toThrow(/確定済み/)
+    expect(() => updateLineAccount(db, counter.id, { accountId: accId(db, '売上高') })).toThrow(/すでに確定/)
   })
 
   it('科目変更で税区分が新科目の既定に追随し税額を再計算（通信費→課仕10%・内税）', () => {
     const { db, fy } = setup()
-    const counter = listDrafts(db, fy.id)[0].lines.find((l) => l.lineNo === 2)! // 未確定勘定 330,000
+    const counter = listDrafts(db, [fy.id])[0].lines.find((l) => l.lineNo === 2)! // 未確定勘定 330,000
     updateLineAccount(db, counter.id, { accountId: accId(db, '通信費') })
     const line = db.select().from(journalLines).where(eq(journalLines.id, counter.id)).all()[0]
     expect(line.accountId).toBe(accId(db, '通信費'))
@@ -91,7 +91,7 @@ describe('確認画面フロー（listDrafts → 修正 → confirm → 履歴�
 
   it('税区分のみの変更は勘定・補助科目を保持する（部分更新／補助消失の防止）', () => {
     const { db, fy } = setup()
-    const counter = listDrafts(db, fy.id)[0].lines.find((l) => l.lineNo === 2)!
+    const counter = listDrafts(db, [fy.id])[0].lines.find((l) => l.lineNo === 2)!
     const sub = db
       .insert(subAccounts)
       .values({ accountId: accId(db, '未確定勘定'), name: '補助A', isActive: true, sortOrder: 0, createdAt: 'x', updatedAt: 'x' })
@@ -111,13 +111,13 @@ describe('確認画面フロー（listDrafts → 修正 → confirm → 履歴�
 
   it('存在しない税区分の明示指定は拒否', () => {
     const { db, fy } = setup()
-    const counter = listDrafts(db, fy.id)[0].lines.find((l) => l.lineNo === 2)!
+    const counter = listDrafts(db, [fy.id])[0].lines.find((l) => l.lineNo === 2)!
     expect(() => updateLineAccount(db, counter.id, { taxCategoryId: 999_999 })).toThrow(/税区分 999999 が見つかりません/)
   })
 
   it('再取込で同摘要は履歴からサジェスト（学習が効く）', () => {
     const { db, fy } = setup()
-    const draft = listDrafts(db, fy.id)[0]
+    const draft = listDrafts(db, [fy.id])[0]
     const counter = draft.lines.find((l) => l.lineNo === 2)!
     updateLineAccount(db, counter.id, { accountId: accId(db, '売上高') })
     confirmEntry(db, draft.id)
@@ -128,7 +128,7 @@ describe('確認画面フロー（listDrafts → 修正 → confirm → 履歴�
     const b2 = importRows(router, USER, { sourceType: 'bank_ufj', accountRef: 'ufj-1234', rows: parseBankUfj(csv2).rows })
     journalizeBatch(db, b2.batchId)
 
-    const newDraft = listDrafts(db, fy.id)[0]
+    const newDraft = listDrafts(db, [fy.id])[0]
     const newCounter = newDraft.lines.find((l) => l.lineNo === 2)!
     expect(newCounter.accountName).toBe('売上高') // 未確定勘定でなく学習結果
   })

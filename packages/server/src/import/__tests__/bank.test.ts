@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { withDedupHashes } from '../types.js'
-import { parseBankUfj } from '../parsers/bankUfj.js'
+import { parseBankUfj } from '../parsers/banks.js'
 import {
   bankCounterAccountName,
   bankRowToParsedRow,

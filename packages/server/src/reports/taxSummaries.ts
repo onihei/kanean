@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm'
+import { and, eq, gte, inArray, lte } from 'drizzle-orm'
 import {
   type TaxExcludedPlRow,
   type TaxExcludedPlSection,
@@ -10,10 +10,11 @@ import {
 } from '@kanean/shared'
 
 export type { TaxExcludedPlRow, TaxExcludedPlSection, TaxExcludedProfitAndLoss, TaxSalesBase, TaxSalesRow, TaxSalesSummary }
-import { accountBalance, type Side } from '@kanean/core'
+import { accountBalance } from '@kanean/core'
 import type { DataDb } from '../db/router.js'
 import { businessSettings, journalEntries, journalLines, taxCategories } from '../db/data/schema.js'
-import { accountMetaById } from './base.js'
+import { taxProfile } from '../taxreturn/profile.js'
+import { accountMetaById, assertValidPeriod, signed, type Period } from './base.js'
 
 /** 消費税まわりの集計（税区分別 課税売上・税抜損益計算書）。reports.ts（B3=#116）から分割。 */
 
@@ -21,12 +22,12 @@ import { accountMetaById } from './base.js'
 
 
 /**
- * 税区分別 課税売上集計（roadmap Phase2 / accounting-spec §3 入力源）。
- * confirmed 仕訳の「課税・売上」税区分の明細を税区分ごとに集計し、税率別の税抜課税標準額
- * （通常売上 adjustment=none）を出す。simplifiedTax の base 入力に対応。
- * ⚠️ 納付税額の算定・申告書様式は Phase4（税理士サインオフ必須）。本表は集計のみ。
+ * 税区分別 課税売上集計（消費税申告の入力源。accounting-spec §3）。
+ * 確定した仕訳の「課税・売上」と「輸出免税売上」の明細を税区分ごとに集計する。売上は貸方、返還等・貸倒れは
+ * 借方が増える側なので、反対側の明細（取消し・訂正）は差し引く。年の途中で課税事業者になった年は、その日からの分。
  */
 export function taxSalesSummary(db: DataDb, fiscalYearId: number): TaxSalesSummary {
+  const { taxableFrom } = taxProfile(db, fiscalYearId)
   const lines = db
     .select({
       taxCategoryId: taxCategories.id,
@@ -35,6 +36,7 @@ export function taxSalesSummary(db: DataDb, fiscalYearId: number): TaxSalesSumma
       rate: taxCategories.rate,
       simplifiedCategory: taxCategories.simplifiedCategory,
       adjustment: taxCategories.adjustment,
+      side: journalLines.side,
       amount: journalLines.amount,
       taxAmount: journalLines.taxAmount,
     })
@@ -45,8 +47,9 @@ export function taxSalesSummary(db: DataDb, fiscalYearId: number): TaxSalesSumma
       and(
         eq(journalEntries.fiscalYearId, fiscalYearId),
         eq(journalEntries.status, 'confirmed'),
-        eq(taxCategories.taxability, 'taxable'),
+        inArray(taxCategories.taxability, ['taxable', 'zero_rated']),
         eq(taxCategories.direction, 'sale'),
+        taxableFrom ? gte(journalEntries.entryDate, taxableFrom) : undefined,
       ),
     )
     .all()
@@ -54,7 +57,9 @@ export function taxSalesSummary(db: DataDb, fiscalYearId: number): TaxSalesSumma
   // 税区分ごとに集計。
   const byCat = new Map<number, TaxSalesRow>()
   for (const l of lines) {
-    const tax = l.taxAmount ?? 0
+    const sign = (l.side === 'credit') === (l.adjustment === 'none') ? 1 : -1
+    const amount = sign * l.amount
+    const tax = sign * (l.taxAmount ?? 0)
     const row = byCat.get(l.taxCategoryId) ?? {
       taxCategoryId: l.taxCategoryId,
       code: l.code,
@@ -67,9 +72,9 @@ export function taxSalesSummary(db: DataDb, fiscalYearId: number): TaxSalesSumma
       taxAmount: yen(0),
       count: 0,
     }
-    row.grossAmount = yen(row.grossAmount + l.amount)
+    row.grossAmount = yen(row.grossAmount + amount)
     row.taxAmount = yen(row.taxAmount + tax)
-    row.netAmount = yen(row.netAmount + (l.amount - tax))
+    row.netAmount = yen(row.netAmount + (amount - tax))
     row.count += 1
     byCat.set(l.taxCategoryId, row)
   }
@@ -80,9 +85,8 @@ export function taxSalesSummary(db: DataDb, fiscalYearId: number): TaxSalesSumma
     (a, b) => (b.rate ?? 0) - (a.rate ?? 0) || (adjOrder[a.adjustment] ?? 9) - (adjOrder[b.adjustment] ?? 9),
   )
 
-  // 税率別の税抜課税標準額（通常売上のみ。返還・貸倒は控除側＝base に含めない）。
-  // net は行ごとの税抜（税込−税額）の総和。税額は確定時に行単位で端数処理済みのため、
-  // 税込経理の「行単位で税額を保持する」方針に一致する（集計レベルの再丸めはしない）。
+  // 税率別の税抜の課税売上（通常の売上だけ。返還・貸倒れは控除側）。明細ごとの税抜額の合計なので、
+  // 税込の合計から求める申告書の課税標準額とは端数が違うことがある。
   const baseMap = new Map<number, { net: number; tax: number }>()
   for (const r of rows) {
     if (r.adjustment !== 'none' || r.rate == null) continue
@@ -117,7 +121,8 @@ export function taxSalesSummary(db: DataDb, fiscalYearId: number): TaxSalesSumma
  * - 開始残高は PL に存在しないため発生高のみで算出。
  * ⚠️ 納付税額の算定・申告様式は Phase4（税理士サインオフ必須）。本表は集計のみ。
  */
-export function taxExcludedProfitAndLoss(db: DataDb, fiscalYearId: number): TaxExcludedProfitAndLoss {
+export function taxExcludedProfitAndLoss(db: DataDb, fiscalYearId: number, period?: Period): TaxExcludedProfitAndLoss {
+  assertValidPeriod(period)
   const bs = db.select().from(businessSettings).all()[0]
   const accountingMethod = bs?.accountingMethod ?? 'tax_included'
 
@@ -130,7 +135,14 @@ export function taxExcludedProfitAndLoss(db: DataDb, fiscalYearId: number): TaxE
     })
     .from(journalLines)
     .innerJoin(journalEntries, eq(journalLines.entryId, journalEntries.id))
-    .where(and(eq(journalEntries.fiscalYearId, fiscalYearId), eq(journalEntries.status, 'confirmed')))
+    .where(
+      and(
+        eq(journalEntries.fiscalYearId, fiscalYearId),
+        eq(journalEntries.status, 'confirmed'),
+        period?.from ? gte(journalEntries.entryDate, period.from) : undefined,
+        period?.to ? lte(journalEntries.entryDate, period.to) : undefined,
+      ),
+    )
     .all()
 
   // 科目ごとに 借/貸 の税込合計と内税合計を集計。
@@ -153,14 +165,12 @@ export function taxExcludedProfitAndLoss(db: DataDb, fiscalYearId: number): TaxE
   for (const [accountId, a] of agg) {
     const m = metaById.get(accountId)
     if (!m || m.reportType !== 'PL') continue
-    const normal = m.normalBalance as Side
-    const gross = accountBalance(normal, yen(a.gd), yen(a.gc))
-    const net = accountBalance(normal, yen(a.gd - a.td), yen(a.gc - a.tc))
+    const gross = signed(m, accountBalance(m.normalBalance, yen(a.gd), yen(a.gc)))
+    const net = signed(m, accountBalance(m.normalBalance, yen(a.gd - a.td), yen(a.gc - a.tc)))
     rows.push({
       accountId,
       accountName: m.accountName,
       section: m.section,
-      normalBalance: normal,
       gross,
       tax: yen(gross - net),
       net,
@@ -182,16 +192,18 @@ export function taxExcludedProfitAndLoss(db: DataDb, fiscalYearId: number): TaxE
   const sales = mkSection('売上')
   const costOfSales = mkSection('売上原価')
   const expenses = mkSection('経費')
+  const otherIncome = mkSection('その他')
 
   return {
     accountingMethod,
     sales,
     costOfSales,
     expenses,
+    otherIncome,
     grossProfitNet: yen(sales.net - costOfSales.net),
-    netIncomeNet: yen(yen(sales.net - costOfSales.net) - expenses.net),
+    netIncomeNet: yen(sales.net - costOfSales.net - expenses.net + otherIncome.net),
     grossProfitGross: yen(sales.gross - costOfSales.gross),
-    netIncomeGross: yen(yen(sales.gross - costOfSales.gross) - expenses.gross),
+    netIncomeGross: yen(sales.gross - costOfSales.gross - expenses.gross + otherIncome.gross),
   }
 }
 

@@ -9,16 +9,15 @@ import {
   fiscalYears,
   accounts,
   subAccounts,
-  autoJournalRules,
   journalEntries,
   journalLines,
   rawTransactions,
 } from '../../db/data/schema.js'
 import { importRows } from '../../import/importer.js'
-import { parseBankUfj } from '../../import/parsers/bankUfj.js'
-import { parseBankShinsei } from '../../import/parsers/bankShinsei.js'
+import { parseBankShinsei, parseBankUfj } from '../../import/parsers/banks.js'
 import { journalizeBatch } from '../journalize.js'
 import { confirmEntry } from '../confirm.js'
+import { createRule } from '../rules.js'
 
 let tmp: string
 const USER = 'u_jnl'
@@ -31,6 +30,10 @@ afterEach(() => fs.rmSync(tmp, { recursive: true, force: true }))
 
 function accId(db: DataDb, name: string): number {
   return db.select().from(accounts).where(eq(accounts.name, name)).all()[0].id
+}
+
+function addRule(db: DataDb, matchValue: string, direction: 'in' | 'out', account: string): void {
+  createRule(db, { matchOp: 'contains', matchValue, direction, amountMin: null, amountMax: null, accountRef: null, resultAccountId: accId(db, account), resultSubAccountId: null, resultTaxCategoryId: null, memo: null })
 }
 
 function setup(): { db: DataDb; router: DbRouter } {
@@ -57,9 +60,7 @@ const csv = [
 describe('journalizeBatch', () => {
   it('出金: ルール一致で 借)水道光熱費 / 貸)普通預金 の draft', () => {
     const { db, router } = setup()
-    db.insert(autoJournalRules)
-      .values({ name: '東京電力→水道光熱費', priority: 10, matchField: 'description', matchOp: 'contains', matchValue: '東京電力', direction: 'out', resultAccountId: accId(db, '水道光熱費'), isActive: true, createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z' })
-      .run()
+    addRule(db, '東京電力', 'out', '水道光熱費')
     const batch = importRows(router, USER, { sourceType: 'bank_ufj', accountRef: 'ufj-1234', rows: parseBankUfj(csv).rows })
     const summary = journalizeBatch(db, batch.batchId)
     expect(summary.drafted).toBe(2)
@@ -190,9 +191,7 @@ describe('金融機関特有の既定自動仕訳', () => {
 
   it('ユーザールールは既定自動仕訳より優先（rule→institution の順）', () => {
     const { db, router } = setupBanks()
-    db.insert(autoJournalRules)
-      .values({ name: '利息→現金(検証)', priority: 10, matchField: 'description', matchOp: 'contains', matchValue: '税引前利息', direction: 'in', resultAccountId: accId(db, '現金'), isActive: true, createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z' })
-      .run()
+    addRule(db, '税引前利息', 'in', '現金')
     const batch = importRows(router, USER, { sourceType: 'bank_shinsei', accountRef: 'shinsei-1', rows: parseBankShinsei(shinseiCsv).rows })
     journalizeBatch(db, batch.batchId)
     const interest = linesOf(db, 718)

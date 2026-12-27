@@ -1,13 +1,16 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { app, protocol, shell, BrowserWindow, dialog } from 'electron'
-import { SCHEME, HOST, SCHEME_PRIVILEGES, createProtocolHandler } from './protocol.js'
-import { screenLink } from '@kanean/shared'
+import { app, dialog, Menu, protocol, shell, type BrowserWindow } from 'electron'
+import { SCHEME, SCHEME_PRIVILEGES, createProtocolHandler } from './protocol.js'
 import { deepLinkFromArgv, parseDeepLink, type OpenableTab } from './deepLink.js'
 import { desktopRoutes } from './desktopRoutes.js'
 import { bundledVersion } from './mcpBundle.js'
+import { folderDialog, scheduleBackups } from './backups.js'
 import { closeAcquisitionWindows, electronCrawler, forgetAcquisitionLogins } from './acquisitionCrawler.js'
+import { createMainWindow, openScreen, openViewer, windowActions } from './mainWindow.js'
+import { appMenu } from './menus.js'
+import { PrintPreviews } from './printing.js'
 import { startLocalSocket, defaultSocketPath, type LocalSocketServer } from './socket.js'
 
 /**
@@ -68,60 +71,38 @@ export function mcpBundleVersionPath(): string {
   return `${mcpBundlePath()}.version`
 }
 
+/** 業務の窓。証憑の別窓や巡回窓と取り違えないよう、一覧から探さずにここで持つ。 */
+let mainWindow: BrowserWindow | null = null
+
 /**
  * 起動時に開く画面。OS からリンクで起動された場合だけ設定される。
  * `whenReady` より前に `open-url` が届きうるので、ここで受けておく。
  */
 let pendingTab: OpenableTab | null = null
 
-/**
- * 画面遷移。`loadURL` は別ナビゲーションによる打ち切り等で reject しうるため、必ずここで受ける。
- * 受けないと unhandledRejection（＝下の「起動に失敗しました」＋ `app.exit(1)`）へ流れ、
- * 稼働中のリンク遷移の失敗でアプリごと落ちてしまう（issue #243。#148 と同種の未捕捉 Promise）。
- * ERR_ABORTED は Playwright でも成功扱いの正常系（runtime/electron.mjs の goto と同じ規約）。
- */
-function loadTab(win: BrowserWindow, tab: OpenableTab | null): void {
-  const url = screenLink(tab)
-  win.loadURL(url).catch((e: unknown) => {
-    const code = String((e as { code?: unknown })?.code ?? (e as Error)?.message ?? e)
-    if (!/ERR_ABORTED/.test(code)) console.error(`[desktop] 画面遷移に失敗: ${url}（${code}）`)
-  })
+/** 業務の窓を前面に出す。 */
+function focusMain(): BrowserWindow | null {
+  if (!mainWindow) return null
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.focus()
+  return mainWindow
 }
 
 /** リンクを受けて、該当画面を前面に出す。ウィンドウがまだ無ければ起動時に開く。 */
 function openTab(tab: OpenableTab | null): void {
-  const [win] = BrowserWindow.getAllWindows()
-  if (!win) {
-    pendingTab = tab
-    return
-  }
-  if (win.isMinimized()) win.restore()
-  win.focus()
+  const win = focusMain()
   // 画面遷移だけを行う。リンクに更新系の意味は持たせない。
-  loadTab(win, tab)
+  if (win) openScreen(win, tab)
+  else pendingTab = tab
 }
 
-function createWindow(tab: OpenableTab | null = null): BrowserWindow {
-  const win = new BrowserWindow({
-    width: 1280,
-    height: 860,
-    show: false,
-    title: 'Kanean',
-    webPreferences: { contextIsolation: true, nodeIntegration: false },
+function openMainWindow(tab: OpenableTab | null): void {
+  mainWindow = createMainWindow({ stateFile: path.join(app.getPath('userData'), 'window.json'), tab })
+  // 業務の窓を閉じたら終了する。証憑の別窓や巡回窓だけが残って、終わったように見えない状態を作らない。
+  mainWindow.on('closed', () => {
+    mainWindow = null
+    app.quit()
   })
-
-  // 証憑の別窓表示（JournalTab の `target="_blank"`）。Electron は既定で拒否するため
-  // 明示的に許可する。許可するのは**自スキームのみ**とし、外部 URL は既定の拒否のままにする。
-  win.webContents.setWindowOpenHandler(({ url }) =>
-    url.startsWith(`${SCHEME}://${HOST}/`) ? { action: 'allow' } : { action: 'deny' },
-  )
-
-  win.once('ready-to-show', () => win.show())
-  // 業務ウィンドウを閉じたら巡回窓も畳む。巡回窓だけが残ると
-  // 「最後のウィンドウを閉じたのに終了しない」ように見えてしまう（desktop-app spec）。
-  win.on('closed', () => closeAcquisitionWindows())
-  loadTab(win, tab)
-  return win
 }
 
 // 二重起動しない（desktop-app spec）。ロックを取れなければ既存ウィンドウを前面に出して終了する。
@@ -141,15 +122,10 @@ if (!app.requestSingleInstanceLock()) {
   // 起動中に再度リンクを開かれた場合（Windows/Linux は引数、macOS は上の open-url）。
   app.on('second-instance', (_event, argv) => {
     const link = deepLinkFromArgv(argv)
-    if (link) {
-      openTab(parseDeepLink(link))
-      return
-    }
-    const [win] = BrowserWindow.getAllWindows()
-    if (!win) return
-    if (win.isMinimized()) win.restore()
-    win.focus()
+    if (link) openTab(parseDeepLink(link))
+    else focusMain()
   })
+  app.on('activate', () => focusMain())
 
   app.whenReady().then(async () => {
     const dataDir = resolveDataDir()
@@ -158,15 +134,17 @@ if (!app.requestSingleInstanceLock()) {
     process.env.DATA_DIR = dataDir
 
     // DATA_DIR 確定後に読み込む（module 読み込み時に DB パスを解決させないための動的 import）。
-    const { createApp, tagSocketEntry } = await import('@kanean/server/app')
+    const { createApp, tagSocketEntry, backupBooks, backupFolder } = await import('@kanean/server/app')
     // 同梱版を渡す＝一致しない MCP クライアントを拒否できるようになる（mcp-server spec）。
     // 開発時（同梱物が無い）は null になり、検査そのものが行われない（design D7）。
-    const { app: honoApp } = createApp({ mcpBundleVersion: () => bundledVersion(mcpBundleVersionPath()) })
+    const { app: honoApp, router } = createApp({ mcpBundleVersion: () => bundledVersion(mcpBundleVersionPath()) })
 
     // 巡回の実行殻を差し込む。サーバ本体は実装を持たない＝**デスクトップでしか巡回できない**
     // （ブラウザの窓を開く操作なので、開発時の server 単体や MCP ブリッジからは行えない）。
     const { setCrawler } = await import('@kanean/server/acquisition')
     setCrawler(electronCrawler())
+
+    const previews = new PrintPreviews(openViewer)
 
     // デスクトップ版だけが持つ操作（Finder での提示など）を同じ HTTP 経路に足す（design D9）。
     honoApp.route(
@@ -176,6 +154,16 @@ if (!app.requestSingleInstanceLock()) {
         destinationDir: app.getPath('downloads'),
         reveal: (filePath) => shell.showItemInFolder(filePath),
         forgetAcquisitionLogins,
+        chooseFolder: async (purpose) => {
+          if (!mainWindow) return null
+          const { canceled, filePaths } = await dialog.showOpenDialog(mainWindow, folderDialog(purpose))
+          return canceled ? null : filePaths[0]
+        },
+        showBackupFolder: () => void shell.openPath(backupFolder(router)),
+        print: async () => {
+          if (mainWindow) await previews.show(mainWindow)
+        },
+        printed: (id) => previews.read(id),
       }),
     )
 
@@ -190,10 +178,18 @@ if (!app.requestSingleInstanceLock()) {
     localSocket = await startLocalSocket((request) => honoApp.fetch(tagSocketEntry(request)), socketPath)
     console.log(`[desktop] local socket: ${localSocket.path}`)
 
+    app.setAboutPanelOptions({ applicationName: 'Kanean', applicationVersion: app.getVersion(), copyright: '個人事業主の帳簿と確定申告\nGNU AGPL-3.0' })
+    const actions = windowActions(() => mainWindow, {
+      printPreview: (win) => void previews.show(win),
+      showDataFolder: () => void shell.openPath(dataDir),
+    })
+    Menu.setApplicationMenu(Menu.buildFromTemplate(appMenu(actions, { dev: !app.isPackaged })))
+
     // 未起動の状態でリンクから起動された場合は、その画面で開く。
     const launchLink = deepLinkFromArgv(process.argv)
-    createWindow(pendingTab ?? (launchLink ? parseDeepLink(launchLink) : null))
+    openMainWindow(pendingTab ?? (launchLink ? parseDeepLink(launchLink) : null))
     pendingTab = null
+    scheduleBackups(app, () => backupBooks(router))
   })
 
   // 終了時にソケットを消す。プロセスが消えてもソケット**ファイル**は残るため、明示的に削除する。
@@ -207,7 +203,7 @@ if (!app.requestSingleInstanceLock()) {
     closeAcquisitionWindows()
   })
 
-  // ウィンドウを閉じたら終了する（design Decision 7）。macOS の「Dock に残す」例外は入れない。
+  // 業務の窓を閉じたときも終了する（openMainWindow）。macOS の「Dock に残す」例外は入れない（design Decision 7）。
   // ウィンドウが無いのにプロセスとローカルソケットが生き続ける状態を作らないため。
   app.on('window-all-closed', () => app.quit())
 

@@ -1,5 +1,5 @@
 /** 画面共通のラベル辞書・選択肢定数。 */
-import type { AppMode, TaxReturnInputsView } from '../api.js'
+import type { AppMode, BusinessCategory } from '../api.js'
 
 /**
  * アプリモードの選択肢（初回選択 ModeSetup と設定 AppModePanel で共用。名称は app-mode spec）。
@@ -10,65 +10,59 @@ export const APP_MODE_CHOICES: { mode: AppMode; label: string; action: string; d
     mode: 'personal',
     label: 'じぶんの帳簿',
     action: '自分の帳簿をつける',
-    detail: '帳簿は1冊だけ。起動するとそのまま自分の帳簿が開きます。帳簿の切替・作成は表示しません。',
+    detail: '帳簿は1冊です。起動すると、そのまま自分の帳簿が開きます。',
   },
   {
     mode: 'office',
     label: '事務所',
     action: '複数の事業者の帳簿を預かる',
-    detail: '顧問先ごとに帳簿を持てます。起動のたびに、どの顧問先の帳簿を開くかを必ず選んでから始めます。',
+    detail: '顧問先ごとに帳簿を分けます。起動するたびに、開く帳簿を選びます。',
   },
-]
-
-/** 連携サービスの取込元ラベル（取込明細の表示用。サーバ services/catalog と同じ key 空間）。 */
-export const SOURCES = [
-  { value: 'bank_ufj', label: '三菱UFJ銀行' },
-  { value: 'bank_shinsei', label: '新生銀行' },
-  { value: 'card_mufg_visa', label: '三菱UFJ-VISA' },
-  { value: 'amazon', label: 'Amazon' },
-  { value: 'rakuten', label: '楽天市場' },
 ]
 
 export const SOURCE_LABELS: Record<string, string> = {
   manual: '手入力',
   import: '取込',
-  auto_rule: '自動ルール',
-  auto_institution: '自動仕訳(金融機関)',
+  auto_rule: '取込（自動仕訳ルール）',
+  auto_institution: '取込（金融機関の既定）',
   depreciation: '減価償却',
+  retirement: '固定資産の除却',
+  sale: '固定資産の売却',
   proration: '家事按分',
-  invoice: '請求',
-  opening: '開始残高',
+  stock: '棚卸',
+  allowance: '貸倒引当金',
+  consumption_tax: '消費税の未払計上',
+  invoice: '請求書',
+  transfer: '口座間振替',
+  journal_csv: '仕訳帳の取込',
 }
 export const sourceLabel = (s: string) => SOURCE_LABELS[s] ?? s
-
-export const RAW_STATUS_LABEL: Record<string, string> = { pending: '未仕訳', journalized: '仕訳済', ignored: '除外' }
-export const RAW_LIST_LIMIT = 500 // server LIST_LIMIT と一致（truncated 表示用）
+/** 口座やカードの明細から作った仕訳か。 */
+export const isImported = (source: string): boolean => source === 'import' || source.startsWith('auto_')
 
 export const ADJ_LABEL: Record<string, string> = { none: '通常', return: '返還', bad_debt: '貸倒' }
 
+/** 表の幅に収めた会社名（株式会社 → ㈱）。 */
+export const shortCompany = (name: string): string =>
+  name.replace('株式会社', '㈱').replace('有限会社', '㈲').replace('合同会社', '(同)').replace('一般社団法人', '(一社)')
+
+/** 表の幅に収めた税区分の名前。税率が付いていれば課税なので、「課税」は省く。 */
+export const shortTaxLabel = (label: string): string =>
+  label.replace(/^課税(売上|仕入)の返還/, '$1返還').replace('課税売上の貸倒れ', '貸倒れ').replace(/^課税(売上|仕入)(?= )/, '$1').replace('（軽減）', '軽').replace('（飲食料品）', '').replace('対象外（仕入）', '対象外')
+/** 帳簿の表の税区分。対象外の行には書かない。 */
+export const tableTaxLabel = (label: string | null): string => {
+  const short = shortTaxLabel(label ?? '')
+  return short === '対象外' ? '' : short
+}
+
 export const KIND_LABEL: Record<number, string> = { 1: '第1種', 2: '第2種', 3: '第3種', 4: '第4種', 5: '第5種', 6: '第6種' }
 
-export const DEDUCTION_FIELDS: { key: keyof TaxReturnInputsView; label: string }[] = [
-  { key: 'basicDeduction', label: '基礎控除' },
-  { key: 'socialInsurance', label: '社会保険料控除' },
-  { key: 'lifeInsurance', label: '生命保険料控除' },
-  { key: 'medical', label: '医療費控除' },
-  { key: 'spouseDependents', label: '配偶者・扶養控除' },
-  { key: 'otherDeductions', label: 'その他の所得控除' },
-  { key: 'estimatedPrepaid', label: '予定納税額' },
-]
-
-export const METHOD_LABELS: Record<string, string> = {
-  straight_line: '定額法',
-  declining_balance: '定率法',
-  lump_sum: '一括償却',
-  minor_special: '少額特例',
+/** 簡易課税の事業区分と、当てはまる主な事業。 */
+export const BUSINESS_CATEGORIES: Record<BusinessCategory, string> = {
+  1: '卸売業',
+  2: '小売業・農林漁業（飲食料品）',
+  3: '製造業・建設業・農林漁業',
+  4: '飲食店業・事業用資産の売却など',
+  5: 'サービス業・運輸通信業・金融保険業',
+  6: '不動産業',
 }
-export const methodLabel = (m: string) => METHOD_LABELS[m] ?? m
-
-export const DOC_STATUS_LABEL: Record<string, string> = { draft: '下書き', issued: '起票済', collected: '入金済', void: '無効' }
-
-/** 自動仕訳ルールのラベル。 */
-export const DIRECTION_LABELS: Record<string, string> = { any: '両方', in: '入金', out: '出金' }
-export const FIELD_LABELS: Record<string, string> = { description: '摘要', amount: '金額', source: '取込元' }
-export const OP_LABELS: Record<string, string> = { contains: '含む', equals: '一致', regex: '正規表現', range: '金額範囲' }

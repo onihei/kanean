@@ -29,7 +29,7 @@ export function assertBalanced(lines: JournalLine[]): void {
   const debit = totalBySide(lines, 'debit')
   const credit = totalBySide(lines, 'credit')
   if (debit !== credit) {
-    throw new Error(`貸借不一致: 借方 ${debit} ≠ 貸方 ${credit}`)
+    throw new Error(`借方と貸方の合計が合っていません（借方 ${debit.toLocaleString('ja-JP')}円・貸方 ${credit.toLocaleString('ja-JP')}円）`)
   }
 }
 

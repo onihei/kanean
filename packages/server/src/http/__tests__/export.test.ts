@@ -7,6 +7,7 @@ import { DbRouter, migrateControlDb } from '../../db/router.js'
 import { books } from '../../db/control/schema.js'
 import { writeAttachmentFile } from '../../attachments/storage.js'
 import { dataDir } from '../../config.js'
+import { localToday } from '../../db/lookups.js'
 import { exportRoutes } from '../export.js'
 import type { BookVariables } from '../../books/middleware.js'
 import { readZip } from '../../ops/__tests__/zipTestUtil.js'
@@ -54,10 +55,8 @@ describe('GET /api/export（フルデータエクスポート）', () => {
     const res = await app.request('/api/export')
     expect(res.status).toBe(200)
     expect(res.headers.get('Content-Type')).toContain('application/zip')
-    // RFC5987: attachment; filename*=UTF-8''kanean-export-YYYYMMDD.zip
-    expect(res.headers.get('Content-Disposition')).toMatch(
-      /^attachment; filename\*=UTF-8''kanean-export-\d{8}\.zip$/,
-    )
+    // 帳簿の名前と、この土地の日付（朝9時までに書き出しても、前の日にならない）
+    expect(decodeURIComponent(res.headers.get('Content-Disposition')!)).toMatch(new RegExp(`^attachment; filename\\*=UTF-8''Kanean_テスト帳簿_${localToday()}\\.zip$`))
 
     const body = Buffer.from(await res.arrayBuffer())
     expect(Number(res.headers.get('Content-Length'))).toBe(body.length)

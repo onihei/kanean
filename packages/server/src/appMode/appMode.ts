@@ -1,9 +1,8 @@
 import { APP_MODES, type AppMode } from '@kanean/shared'
 export { APP_MODES }
 export type { AppMode }
-import { eq } from 'drizzle-orm'
+import { readSetting, writeSetting } from '../db/appSettings.js'
 import type { DbRouter } from '../db/router.js'
-import { appSettings } from '../db/control/schema.js'
 
 /**
  * アプリモード（app-mode spec）。1インスタンスが「自分の帳簿1冊」と「顧問先 N 冊」の
@@ -15,7 +14,6 @@ import { appSettings } from '../db/control/schema.js'
 
 export const APP_MODE_KEY = 'app_mode'
 
-
 const isAppMode = (v: string): v is AppMode => (APP_MODES as readonly string[]).includes(v)
 
 /**
@@ -24,18 +22,11 @@ const isAppMode = (v: string): v is AppMode => (APP_MODES as readonly string[]).
  * 勝手に倒すと初回選択の機会そのものが消える。
  */
 export function getAppMode(router: DbRouter): AppMode | null {
-  const row = router.controlDb().select().from(appSettings).where(eq(appSettings.key, APP_MODE_KEY)).all()[0]
-  if (!row) return null
-  return isAppMode(row.value) ? row.value : null
+  const value = readSetting(router, APP_MODE_KEY)
+  return value !== null && isAppMode(value) ? value : null
 }
 
 /** モードを保存する（upsert）。 */
 export function setAppMode(router: DbRouter, mode: AppMode): void {
-  const now = new Date().toISOString()
-  router
-    .controlDb()
-    .insert(appSettings)
-    .values({ key: APP_MODE_KEY, value: mode, updatedAt: now })
-    .onConflictDoUpdate({ target: appSettings.key, set: { value: mode, updatedAt: now } })
-    .run()
+  writeSetting(router, APP_MODE_KEY, mode)
 }

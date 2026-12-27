@@ -5,19 +5,19 @@ import {
   type DepartmentPlSection,
   type DepartmentProfitAndLoss,
   type DepartmentTrialBalance,
+  type Yen,
   yen,
 } from '@kanean/shared'
 
 export type { DepartmentColumn, DepartmentMatrixRow, DepartmentPlSection, DepartmentProfitAndLoss, DepartmentTrialBalance }
-import { accountBalance, type Side } from '@kanean/core'
+import { accountBalance } from '@kanean/core'
 import type { DataDb } from '../db/router.js'
 import { departments, journalEntries, journalLines } from '../db/data/schema.js'
-import { accountMetaById, assertValidPeriod, type Period, type ReportType } from './base.js'
+import { accountMetaById, assertValidPeriod, signed, type AccountMeta, type Period } from './base.js'
 
 /** 部門別集計（部門別試算表・部門別損益計算書）。reports.ts（B3=#116）から分割。 */
 
 // --- 部門別集計（部門別PL / 部門別試算表 / roadmap Phase2） -------------------
-
 
 interface DeptCell {
   debit: number
@@ -91,48 +91,45 @@ function departmentAggregates(
 }
 
 
+type SortedRow = DepartmentMatrixRow & { sortOrder: number }
+
+/** 1科目の行。差し引く科目は負にして、縦に足せば区分の合計になるようにする。 */
+function matrixRow(m: AccountMeta, cells: DeptCell[]): SortedRow {
+  const byDept = cells.map((c) => signed(m, accountBalance(m.normalBalance, yen(c.debit), yen(c.credit))))
+  return {
+    accountId: m.accountId,
+    accountName: m.accountName,
+    reportType: m.reportType,
+    section: m.section,
+    byDept,
+    total: sum(byDept),
+    sortOrder: m.sortOrder,
+  }
+}
+const sum = (values: readonly number[]): Yen => yen(values.reduce((s, v) => s + v, 0))
+const inOrder = (rows: SortedRow[]): DepartmentMatrixRow[] =>
+  rows.sort((a, b) => a.sortOrder - b.sortOrder || a.accountId - b.accountId).map(({ sortOrder: _sortOrder, ...r }) => r)
 
 /** 部門別試算表（全科目 × 部門の残高マトリクス・期中発生高ベース）。 */
 export function departmentTrialBalance(db: DataDb, fiscalYearId: number, period?: Period): DepartmentTrialBalance {
   const { departments: cols, cells } = departmentAggregates(db, fiscalYearId, period)
   const metaById = accountMetaById(db)
-  const totalsByDept = cols.map(() => ({ totalDebit: 0, totalCredit: 0 }))
-
-  const rows: (DepartmentMatrixRow & { sortOrder: number })[] = []
-  for (const [accountId, arr] of cells) {
-    const m = metaById.get(accountId)
-    if (!m) continue
-    const normal = m.normalBalance as Side
-    const byDept = arr.map((cell, i) => {
-      totalsByDept[i].totalDebit += cell.debit
-      totalsByDept[i].totalCredit += cell.credit
-      return accountBalance(normal, yen(cell.debit), yen(cell.credit))
-    })
-    rows.push({
-      accountId,
-      accountName: m.accountName,
-      reportType: m.reportType as ReportType,
-      section: m.section,
-      normalBalance: normal,
-      byDept,
-      total: yen(byDept.reduce((s, v) => s + v, 0)),
-      sortOrder: m.sortOrder,
-    })
-  }
-  rows.sort((a, b) => a.sortOrder - b.sortOrder || a.accountId - b.accountId)
-
-  const totalDebit = yen(totalsByDept.reduce((s, t) => s + t.totalDebit, 0))
-  const totalCredit = yen(totalsByDept.reduce((s, t) => s + t.totalCredit, 0))
+  const known = [...cells].filter(([accountId]) => metaById.has(accountId))
+  const totalsByDept = cols.map((_, i) => ({
+    totalDebit: sum(known.map(([, arr]) => arr[i].debit)),
+    totalCredit: sum(known.map(([, arr]) => arr[i].credit)),
+  }))
+  const totalDebit = sum(totalsByDept.map((t) => t.totalDebit))
+  const totalCredit = sum(totalsByDept.map((t) => t.totalCredit))
   return {
     departments: cols,
-    rows: rows.map(({ sortOrder: _sortOrder, ...r }) => r),
-    totalsByDept: totalsByDept.map((t) => ({ totalDebit: yen(t.totalDebit), totalCredit: yen(t.totalCredit) })),
+    rows: inOrder(known.map(([accountId, arr]) => matrixRow(metaById.get(accountId)!, arr))),
+    totalsByDept,
     totalDebit,
     totalCredit,
     balanced: totalDebit === totalCredit,
   }
 }
-
 
 /**
  * 部門別損益計算書（PL科目 × 部門の発生高）。
@@ -142,64 +139,33 @@ export function departmentTrialBalance(db: DataDb, fiscalYearId: number, period?
 export function departmentProfitAndLoss(db: DataDb, fiscalYearId: number, period?: Period): DepartmentProfitAndLoss {
   const { departments: allCols, cells } = departmentAggregates(db, fiscalYearId, period)
   const metaById = accountMetaById(db)
+  const pl = [...cells].filter(([accountId]) => metaById.get(accountId)?.reportType === 'PL')
 
   // PL明細が現れた部門列のみを残す（BS科目にしか現れない部門の「見出しだけの空列」を出さない）。
   // 落とす列は全PL科目で借貸とも0なので、PL集計・全社一致の不変条件には影響しない。
-  const plActive = allCols.map(() => false)
-  for (const [accountId, arr] of cells) {
-    const m = metaById.get(accountId)
-    if (!m || m.reportType !== 'PL') continue
-    arr.forEach((cell, i) => {
-      if (cell.debit !== 0 || cell.credit !== 0) plActive[i] = true
-    })
-  }
-  const keepIdx = allCols.map((_, i) => i).filter((i) => plActive[i])
-  const cols = keepIdx.map((i) => allCols[i])
+  const keep = allCols.map((_, i) => i).filter((i) => pl.some(([, arr]) => arr[i].debit !== 0 || arr[i].credit !== 0))
+  const rows = inOrder(pl.map(([accountId, arr]) => matrixRow(metaById.get(accountId)!, keep.map((i) => arr[i]))))
 
-  const plRows: (DepartmentMatrixRow & { sortOrder: number })[] = []
-  for (const [accountId, arr] of cells) {
-    const m = metaById.get(accountId)
-    if (!m || m.reportType !== 'PL') continue
-    const normal = m.normalBalance as Side
-    const byDept = keepIdx.map((i) => accountBalance(normal, yen(arr[i].debit), yen(arr[i].credit)))
-    plRows.push({
-      accountId,
-      accountName: m.accountName,
-      reportType: 'PL',
-      section: m.section,
-      normalBalance: normal,
-      byDept,
-      total: yen(byDept.reduce((s, v) => s + v, 0)),
-      sortOrder: m.sortOrder,
-    })
+  const section = (name: string): DepartmentPlSection => {
+    const own = rows.filter((r) => r.section === name)
+    const totalByDept = keep.map((_, i) => sum(own.map((r) => r.byDept[i])))
+    return { section: name, rows: own, totalByDept, total: sum(totalByDept) }
   }
-  plRows.sort((a, b) => a.sortOrder - b.sortOrder || a.accountId - b.accountId)
-
-  const mkSection = (section: string): DepartmentPlSection => {
-    const secRows = plRows.filter((r) => r.section === section)
-    const totalByDept = cols.map((_, i) => yen(secRows.reduce((s, r) => s + r.byDept[i], 0)))
-    return {
-      section,
-      rows: secRows.map(({ sortOrder: _sortOrder, ...r }) => r),
-      totalByDept,
-      total: yen(totalByDept.reduce((s, v) => s + v, 0)),
-    }
-  }
-  const sales = mkSection('売上')
-  const costOfSales = mkSection('売上原価')
-  const expenses = mkSection('経費')
-
-  const grossProfitByDept = cols.map((_, i) => yen(sales.totalByDept[i] - costOfSales.totalByDept[i]))
-  const netIncomeByDept = cols.map((_, i) => yen(grossProfitByDept[i] - expenses.totalByDept[i]))
+  const sales = section('売上')
+  const costOfSales = section('売上原価')
+  const expenses = section('経費')
+  const otherIncome = section('その他')
+  const grossProfitByDept = keep.map((_, i) => yen(sales.totalByDept[i] - costOfSales.totalByDept[i]))
+  const netIncomeByDept = keep.map((_, i) => yen(grossProfitByDept[i] - expenses.totalByDept[i] + otherIncome.totalByDept[i]))
   return {
-    departments: cols,
+    departments: keep.map((i) => allCols[i]),
     sales,
     costOfSales,
     expenses,
+    otherIncome,
     grossProfitByDept,
-    grossProfit: yen(sales.total - costOfSales.total),
+    grossProfit: sum(grossProfitByDept),
     netIncomeByDept,
-    netIncome: yen(yen(sales.total - costOfSales.total) - expenses.total),
+    netIncome: sum(netIncomeByDept),
   }
 }
-

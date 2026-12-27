@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { classifyInstitutionEntry } from '../institutionRules.js'
 
 /** 同日利息の有無を固定するヘルパ。 */
-const ctx = (sourceType: string, interest = false) => ({ sourceType, hasSameDayInterest: () => interest })
+const ctx = (sourceType: string, interest = false) => ({ sourceType, isBank: !sourceType.startsWith('card'), hasSameDayInterest: () => interest })
 
 describe('classifyInstitutionEntry（金融機関特有の既定自動仕訳・csv-format §3.2/§5）', () => {
   it('新生: 税引前利息(入金) → 事業主借（受取利息。事業所得に含めない）', () => {
@@ -25,12 +25,18 @@ describe('classifyInstitutionEntry（金融機関特有の既定自動仕訳・c
     expect(classifyInstitutionEntry({ description: '税引前利息', direction: 'out', txnDate: '2026-05-01' }, ctx('bank_shinsei', true))).toBeNull()
   })
 
-  it('UFJ: シヨウヒゼイ(出金) → 租税公課（消費税納付・税込経理）。半角カナ・全角どちらでも一致', () => {
-    // 実CSV(Shift_JIS)は半角カナ ｼﾖｳﾋｾﾞｲ で出る。照合時 NFKC 正規化で全角同等に扱う。
-    const hankaku = classifyInstitutionEntry({ description: '税金 ｼﾖｳﾋｾﾞｲ', direction: 'out', txnDate: '2026-05-20' }, ctx('bank_ufj'))
-    const zenkaku = classifyInstitutionEntry({ description: '税金 シヨウヒゼイ', direction: 'out', txnDate: '2026-05-20' }, ctx('bank_ufj'))
-    expect(hankaku).toEqual({ accountName: '租税公課', reason: 'consumption_tax_payment' })
-    expect(zenkaku).toEqual({ accountName: '租税公課', reason: 'consumption_tax_payment' })
+  it('どの銀行でも、消費税の出金 → 租税公課（税込経理）。半角カナ・全角・漢字のどれでも一致', () => {
+    for (const source of ['bank_ufj', 'bank_shinsei', 'format:3'])
+      for (const description of ['税金 ｼﾖｳﾋｾﾞｲ', '税金 シヨウヒゼイ', 'コクゼイ ショウヒゼイ', '消費税及地方消費税'])
+        expect(classifyInstitutionEntry({ description, direction: 'out', txnDate: '2026-05-20' }, ctx(source)), `${source} ${description}`).toEqual({
+          accountName: '租税公課',
+          reason: 'consumption_tax_payment',
+        })
+  })
+
+  it('消費税でも、還付の入金とカードの利用は分類しない', () => {
+    expect(classifyInstitutionEntry({ description: '消費税還付', direction: 'in', txnDate: '2026-05-20' }, ctx('bank_ufj'))).toBeNull()
+    expect(classifyInstitutionEntry({ description: '消費税', direction: 'out', txnDate: '2026-05-20' }, ctx('card_mufg_visa'))).toBeNull()
   })
 
   it('新生: 「国税」を包含する別摘要（外国税額控除等）は厳密一致で源泉と誤らない', () => {

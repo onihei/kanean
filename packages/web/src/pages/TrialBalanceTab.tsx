@@ -1,135 +1,85 @@
-import { useState } from 'react'
-import { COLORS } from '../lib/styles.js'
-import { yen } from '../lib/format.js'
-import { useReport } from '../lib/hooks.js'
-import { usePeriodFilter } from '../lib/useListFilter.js'
-import { AccountLink, NoYear, CsvButton, SegTabs } from '../components/common.js'
-import { useCompare, CompareCells, COMPARE_TH, NoPriorNote } from '../components/compare.js'
 import { api, qsOf } from '../api.js'
-import type { TrialBalance, ComparativeTrialBalance } from '../api.js'
+import { NoEntries } from '../components/NoEntries.js'
+import { compareColumns, CompareNote, ReportPage, StatementTable, useCompare, usePeriodControls, type StatementColumn } from '../components/report.js'
+import { useReportPeriod } from '../lib/period.js'
+import { useKept, useQuery } from '../lib/query.js'
+import { compareTrialLines, trialLines } from '../lib/statement.js'
+import { useWorkspace } from '../lib/workspace.js'
+import { yen } from '../lib/format.js'
+import { Callout, Loaded } from '../ui/layout.js'
+import { formatHash } from '../nav/route.js'
 
+/** 残高試算表。 */
 export function TrialBalanceTab() {
-  const [view, setView] = useState<'normal' | 'compare'>('normal')
+  const { period, setPeriod, range, label } = useReportPeriod()
+  const [compare, compareCheck] = useCompare()
+  const [subs, setSubs] = useKept('trial/subs', false)
+  const base = compare ? '/api/reports/comparison/trial-balance' : '/api/reports/trial-balance'
   return (
-    <>
-      <h2>合計残高試算表</h2>
-      <SegTabs
-        value={view}
-        onChange={setView}
-        options={[{ value: 'normal', label: '当期（期間指定）' }, { value: 'compare', label: '前期比較' }]}
-      />
-      {view === 'normal' ? <TrialBalanceNormalView /> : <TbCompareView />}
-    </>
+    <ReportPage
+      title="試算表"
+      period={label}
+      csv={{ path: `${base}.csv${qsOf({ ...range, subs })}`, filename: `試算表${compare ? '_前年比較' : ''}${subs ? '_補助科目つき' : ''}_${label}.csv` }}
+      views={
+        <>
+          {compareCheck}
+          <label className="check">
+            <input type="checkbox" checked={subs} onChange={(e) => setSubs(e.target.checked)} />
+            補助科目も出す
+          </label>
+        </>
+      }
+      controls={usePeriodControls(period, setPeriod)}
+    >
+      {compare ? <Compare subs={subs} /> : <Standard subs={subs} />}
+    </ReportPage>
   )
 }
 
-function TrialBalanceNormalView() {
-  // 期間フィルタ（即時適用・月次ショートカット付き。アプリ共通の操作モデル＝lib/useListFilter #249）。
-  const { from, setFrom, to, setTo, month, pickMonth, clear, period } = usePeriodFilter()
-  const { data, err, loading } = useReport<TrialBalance>(() => api.trialBalance(period), [period.from, period.to])
-
-  const csvPath = () => `/api/reports/trial-balance.csv${qsOf({ from: period.from, to: period.to })}`
-  const periodLabel = period.from ? `${period.from} 〜 ${period.to ?? ''}（期間発生高）` : period.to ? `${period.to} 時点（累計）` : '年間（期首〜期末）'
-
+function Standard({ subs }: { subs: boolean }) {
+  const { period, range } = useReportPeriod()
+  const query = useQuery('trial', range, () => api.trialBalance(range))
+  const columns: StatementColumn[] = [
+    { label: period.month && !period.upTo && !period.month.endsWith('-01') ? '前月繰越' : '前期繰越', kind: 'money', width: 128 },
+    { label: '借方', kind: 'money', width: 128 },
+    { label: '貸方', kind: 'money', width: 128 },
+    { label: '残高', kind: 'balance', width: 128 },
+    { label: '構成比', kind: 'ratio', width: 84 },
+  ]
   return (
-    <>
-      <section style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', margin: '0.25rem 0 0.75rem' }}>
-        <label style={{ color: COLORS.sub }}>月次 <input type="month" value={month} onChange={(e) => pickMonth(e.target.value)} /></label>
-        <span style={{ color: COLORS.border }}>|</span>
-        <label style={{ color: COLORS.sub }}>期間 <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-        <span style={{ color: COLORS.muted }}>〜</span>
-        <input type="date" value={to} onChange={(e) => setTo(e.target.value)} />
-        <button onClick={clear} className="btn">全期間</button>
-        <span style={{ color: COLORS.muted, fontSize: 13 }}>{periodLabel}</span>
-        <CsvButton path={csvPath()} filename="試算表.csv" />
-      </section>
-      {loading ? (
-        <p>…</p>
-      ) : err ? (
-        <p style={{ color: COLORS.error }}>{err}</p>
-      ) : !data ? (
-        <NoYear />
-      ) : data.rows.length === 0 ? (
-        <p style={{ color: COLORS.muted }}>該当期間の確定済み仕訳がありません。</p>
-      ) : (
-        <>
-          {!data.balanced && <p style={{ color: COLORS.error }}>⚠ 貸借不一致</p>}
-          <table className="tbl" style={{ width: '100%' }}>
-            <thead>
-              <tr>
-                <th>区分</th>
-                <th>勘定科目</th>
-                <th className="num">借方合計</th>
-                <th className="num">貸方合計</th>
-                <th className="num">残高</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.rows.map((r) => (
-                <tr key={r.accountId}>
-                  <td style={{ color: COLORS.muted }}>{r.section}</td>
-                  <td><AccountLink id={r.accountId} name={r.accountName} /></td>
-                  <td className="num">{r.totalDebit ? yen(r.totalDebit) : ''}</td>
-                  <td className="num">{r.totalCredit ? yen(r.totalCredit) : ''}</td>
-                  <td className="num">{yen(r.balance)}</td>
-                </tr>
-              ))}
-            </tbody>
-            <tfoot>
-              <tr style={{ fontWeight: 600 }}>
-                <td colSpan={2}>合計</td>
-                <td className="num">{yen(data.totalDebit)}</td>
-                <td className="num">{yen(data.totalCredit)}</td>
-                <td className="num"></td>
-              </tr>
-            </tfoot>
-          </table>
-        </>
-      )}
-    </>
+    <Loaded query={query}>
+      {(tb) =>
+        !tb || tb.rows.length === 0 ? (
+          <NoEntries icon="trial">科目ごとの繰越・動き・残高を並べて、借方と貸方が合っているかを確かめます。</NoEntries>
+        ) : (
+          <>
+            {tb.openingDifference !== 0 && (
+              <Callout kind="warn" actions={<a className="btn btn-sm" href={formatHash({ tab: 'settings', settingsSection: 'opening' })}>開始残高を直す</a>}>
+                開始残高の借方と貸方が {yen(Math.abs(tb.openingDifference))} 合っていません。貸借対照表も同じだけずれます。
+              </Callout>
+            )}
+            <StatementTable columns={columns} lines={trialLines(tb, subs)} />
+          </>
+        )
+      }
+    </Loaded>
   )
 }
 
-function TbCompareView() {
-  const { data, err, loading, picker, csvQs } = useCompare<ComparativeTrialBalance>(api.compareTrialBalance)
+function Compare({ subs }: { subs: boolean }) {
+  const { year } = useWorkspace()
+  const { period, range } = useReportPeriod()
+  const query = useQuery('trialCompare', range, () => api.compareTrialBalance(range))
   return (
-    <>
-      <section style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-        {picker}
-        <CsvButton path={`/api/reports/comparison/trial-balance.csv${csvQs()}`} filename="試算表_前期比較.csv" />
-      </section>
-      <p style={{ color: COLORS.muted, fontSize: 13, margin: '0 0 0.5rem' }}>科目別残高（年間・期首〜期末）の当期/前期比較。</p>
-      {loading ? (
-        <p>…</p>
-      ) : err ? (
-        <p style={{ color: COLORS.error }}>{err}</p>
-      ) : !data ? (
-        <NoYear />
-      ) : data.rows.length === 0 ? (
-        <p style={{ color: COLORS.muted }}>確定済みの仕訳がありません。</p>
-      ) : (
-        <>
-          {!data.hasPrior && <NoPriorNote />}
-          <table className="tbl" style={{ width: '100%' }}>
-            <thead>
-              <tr>
-                <th>区分</th>
-                <th>勘定科目</th>
-                {COMPARE_TH}
-              </tr>
-            </thead>
-            <tbody>
-              {data.rows.map((r) => (
-                <tr key={r.accountId}>
-                  <td style={{ color: COLORS.muted }}>{r.section}</td>
-                  <td><AccountLink id={r.accountId} name={r.accountName} /></td>
-                  <CompareCells c={r} />
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </>
-      )}
-    </>
+    <Loaded query={query}>
+      {(tb) =>
+        tb && (
+          <>
+            <CompareNote hasPrior={tb.hasPrior} period={period} />
+            <StatementTable columns={compareColumns(`${year.year}年`, `${year.year - 1}年`, 132)} lines={compareTrialLines(tb, subs)} />
+          </>
+        )
+      }
+    </Loaded>
   )
 }

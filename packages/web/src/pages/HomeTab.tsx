@@ -1,403 +1,321 @@
-/** ホーム: ダッシュボード（KPI・月次収支・納税予測）と初回セットアップ・「今やること」の導線。 */
-import { COLORS, SECTION, VIZ } from '../lib/styles.js'
-import { useEffect, useState } from 'react'
-import { api } from '../api.js'
-import type { BalanceSheet, McpLinkStatus, MonthlyTrend, ProfitAndLoss, TaxForecast } from '../api.js'
-import type { TabKey } from '../nav/nav.js'
-import { formatHash } from '../nav/route.js'
-import type { SettingsKey } from './SettingsTab.js'
-import { yen, deltaColor } from '../lib/format.js'
-import { parseYenInput } from '../lib/money.js'
-import { Msg, errMsg } from '../components/common.js'
-import type { MsgState } from '../components/common.js'
-import { BarChart } from '../components/charts.js'
+import { compareCell, type BookBackups } from '@kanean/shared'
+import { api, type HomeAccount, type HomeReceivable, type HomeSummary, type McpLinkStatus, type MonthlyTrend } from '../api.js'
+import { TaxForecastPanel } from '../components/home/TaxForecastPanel.js'
+import { HouseholdNote } from '../components/report.js'
+import { yen } from '../lib/format.js'
+import { useDueInvoices } from '../lib/dueInvoices.js'
+import { dateTime } from '../lib/history.js'
+import { setupItems, todoItems, type SetupItem, type TodoItem } from '../lib/home.js'
+import { settled, useKept, useQuery, type Query } from '../lib/query.js'
+import { inDesktop } from '../lib/shell.js'
+import { overviewSeries, trendPlLines } from '../lib/statement.js'
+import { useStored } from '../lib/stored.js'
+import { useWorkspace } from '../lib/workspace.js'
+import { formatHash, ledgerRoute } from '../nav/route.js'
+import { useStartNextYear } from '../nav/startNextYear.js'
+import { MonthlyChart } from '../ui/Chart.js'
+import { Icon } from '../ui/Icon.js'
+import { Kpi } from '../ui/Kpi.js'
+import { Callout, Empty, Loading, Page, Panel } from '../ui/layout.js'
+import { Money } from '../ui/Money.js'
+import { attempt, toast } from '../ui/overlay.js'
+import { RAW_VIEW } from './RawTransactionsTab.js'
 
-// カードは共通 SECTION（issue #278 で radius 10 のローカル定義を統合）。警告カードは色だけ差し替える。
-const WARN_CARD: React.CSSProperties = { ...SECTION, background: COLORS.warnBg, border: `1px solid ${COLORS.warnBorder}` }
-
-/**
- * タブへ跳ぶボタン風の実アンカー（中クリック・新規ウィンドウが効く。issue #135）。
- * 設定タブのセクション指定も URL に載る（`#settings/<section>`・issue #136）＝純アンカー。
- */
-function GoButton({ label, tab, section }: { label: string; tab: TabKey; section?: SettingsKey }) {
-  return (
-    <a
-      href={formatHash({ tab, settingsSection: section })}
-      className="btn btn-ok" style={{ display: 'inline-block', padding: '4px 12px', fontSize: 13, textDecoration: 'none' }}
-    >
-      {label} →
-    </a>
-  )
-}
-
-// section は設定タブ内で開くセクション（go: 'settings' のときだけ意味を持つ）。
-// 「開始残高を登録」で飛んだのに事業者設定が開く、という迷子を作らない。
-type Row = { label: string; action: string; go: TabKey; section?: SettingsKey }
-
-// --- ダッシュボード用の集計（純関数） ----------------------------------------
-
-/** BS の資産から「現金及び預金」区分の合計（現預金残高）を出す。評価勘定（貸方）は控除。 */
-export function cashBalance(bs: BalanceSheet): number {
-  let total = 0
-  for (const sec of bs.assets)
-    for (const r of sec.rows)
-      if (r.categoryName === '現金及び預金') total += r.normalBalance === 'debit' ? r.balance : -r.balance
-  return total
-}
-
-/**
- * 月次推移から売上・経費（売上原価含む）・差額の月次配列を作る。
- * PL 行のみを section の自然側（収益=貸方 / 費用=借方）に正規化して合算する
- * （売上値引などの評価勘定は符号反転で相殺。「その他（繰戻額等）」は稀なので除外）。
- */
-export function monthlySeries(trend: MonthlyTrend): { sales: number[]; expenses: number[]; net: number[] } {
-  const n = trend.months.length
-  const sales = new Array<number>(n).fill(0)
-  const expenses = new Array<number>(n).fill(0)
-  for (const r of trend.rows) {
-    if (r.reportType !== 'PL') continue
-    if (r.section === '売上') {
-      const sign = r.normalBalance === 'credit' ? 1 : -1
-      r.monthly.forEach((v, i) => (sales[i] += sign * v))
-    } else if (r.section === '売上原価' || r.section === '経費') {
-      const sign = r.normalBalance === 'debit' ? 1 : -1
-      r.monthly.forEach((v, i) => (expenses[i] += sign * v))
-    }
-  }
-  return { sales, expenses, net: sales.map((s, i) => s - expenses[i]) }
-}
-
-/**
- * AI 連携の疎通案内（web-app spec「AI 連携の疎通案内」）。案内が要らなければ null。
- *
- * 取込の科目分類は Claude Desktop に委ねられる。その相手と繋がっているかはセットアップの一部
- * なので、初期設定の並びに出す。ただし**導入の有無は断定しない** — アプリはサーバ側にいるため、
- * クライアントが入っているかは判別できない。書けるのは観測できた到達と版の一致だけ。
- *
- * 同梱版が分からないとき（開発時・ブラウザ）は比較対象が無いので何も言わない。
- */
-export function mcpLinkRow(status: McpLinkStatus | null): Row | null {
-  if (!status || status.bundledVersion === null) return null
-
-  if (!status.seen) {
-    return {
-      label: 'Claude Desktop との連携がまだ確認できていません（取込明細の科目分類を任せられます）',
-      action: '連携を確認する',
-      go: 'settings',
-      section: 'ai',
-    }
-  }
-  if (status.matches) return null
-
-  // **過去形で書く**。Claude Desktop が起動していなければ観測は増えないので、
-  // 「いま古い版が入っている」とは言えない。言えるのは「いつ何が使われたか」だけ。
-  const used = status.lastVersion === 'unknown' ? '版を名乗らない拡張' : `拡張 ${status.lastVersion}`
-  const when = status.lastSeenAt ? `${status.lastSeenAt.slice(0, 10)} に` : ''
-  return {
-    label: `Claude Desktop で ${when}${used} が使われました（同梱は ${status.bundledVersion}）。入れ直しが必要です`,
-    action: '連携ファイルを書き出す',
-    go: 'settings',
-    section: 'ai',
-  }
-}
-
-// --- 部品 ---------------------------------------------------------------------
-
-/** KPI カード（value 未定 = ロード中は「…」）。 */
-function Kpi({ label, value, color }: { label: string; value?: string; color?: string }) {
-  return (
-    <div style={{ border: `1px solid ${COLORS.border}`, borderRadius: 8, padding: '12px 14px' }}>
-      <div style={{ color: COLORS.muted, fontSize: 13, marginBottom: 4 }}>{label}</div>
-      <div style={{ fontSize: 20, fontWeight: 600, fontVariantNumeric: 'tabular-nums', color: color ?? COLORS.text }}>
-        {value ?? '…'}
-      </div>
-    </div>
-  )
-}
-
-/** 納税予測の内訳 1 項目。 */
-function TaxItem({ label, amount }: { label: string; amount: number }) {
-  return (
-    <div style={{ minWidth: 130 }}>
-      <div style={{ color: COLORS.muted, fontSize: 13 }}>{label}</div>
-      <div style={{ fontSize: 15, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{yen(amount)}</div>
-    </div>
-  )
-}
-
-const INPUT: React.CSSProperties = {
-  border: `1px solid ${COLORS.border}`,
-  borderRadius: 6,
-  padding: '4px 8px',
-  width: 110,
-  textAlign: 'right',
-  font: 'inherit',
-}
-
-/** what-if ミニシミュレータ（経費/所得控除の追加額 → 税額差分）。 */
-function WhatIfSimulator() {
-  const [expense, setExpense] = useState('')
-  const [deduction, setDeduction] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [msg, setMsg] = useState<MsgState>(null)
-  const [result, setResult] = useState<TaxForecast | null>(null)
-
-  const run = async () => {
-    const extraExpense = parseYenInput(expense)
-    const extraDeduction = parseYenInput(deduction)
-    if (extraExpense == null || extraDeduction == null) {
-      setMsg(errMsg('金額は数字（円）で入力してください'))
-      return
-    }
-    if (extraExpense === 0 && extraDeduction === 0) {
-      setMsg(errMsg('追加の経費または所得控除の金額を入力してください'))
-      return
-    }
-    setBusy(true)
-    setMsg(null)
-    setResult(null)
-    try {
-      const f = await api.taxForecast({ extraExpense, extraDeduction })
-      if (f?.whatIf) setResult(f)
-      else setMsg(errMsg('試算結果を取得できませんでした'))
-    } catch (e) {
-      setMsg(errMsg(e))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const w = result?.whatIf
-  return (
-    <div style={{ borderTop: `1px solid ${COLORS.borderFaint}`, marginTop: 14, paddingTop: 12 }}>
-      <h4 style={{ margin: '0 0 8px', fontSize: 15 }}>もしもの試算（what-if）</h4>
-      <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'center', fontSize: 13, color: COLORS.text }}>
-        <label>
-          経費をあと <input value={expense} onChange={(e) => setExpense(e.target.value)} placeholder="100,000" style={INPUT} /> 円使うと
-        </label>
-        <label>
-          所得控除をあと <input value={deduction} onChange={(e) => setDeduction(e.target.value)} placeholder="0" style={INPUT} /> 円増やすと
-        </label>
-        <button
-          disabled={busy}
-          onClick={run}
-          className="btn btn-ok" style={{ padding: '4px 12px', fontSize: 13 }}
-        >
-          {busy ? '試算中…' : '試算する'}
-        </button>
-      </div>
-      <Msg msg={msg} />
-      {w && result && (
-        // 矢印の左辺は**同じ応答**の projected を使う（ページ読込時の予測カードと時点がずれても、
-        // この一文の中では「→」と delta が必ず算術的に整合する）。
-        <p style={{ margin: '10px 0 0', fontSize: 13, fontVariantNumeric: 'tabular-nums' }}>
-          年間税負担 {yen(result.projected.totalTax)} → {yen(w.totalTax)}（
-          <span style={{ color: w.delta < 0 ? COLORS.ok : w.delta > 0 ? COLORS.error : COLORS.muted, fontWeight: 600 }}>
-            {w.delta < 0 ? `税額 ▲${(-w.delta).toLocaleString()}円` : w.delta > 0 ? `税額 +${w.delta.toLocaleString()}円` : '税額 変わらず'}
-          </span>
-          ）
-        </p>
-      )}
-    </div>
-  )
-}
-
-// --- ページ本体 -----------------------------------------------------------------
-
-/**
- * ホームのデータ読み込み（issue #157 で集約）。10 API を並列に発火し、各カードは独立に埋まる
- * （1本の失敗が他カードを道連れにしない＝Promise.all にしない）。失敗・年度なしは null で
- * 「非表示 or 案内を出さない」に落ちる。アンマウント後の遅延応答は alive ガードで無視する
- * （ServicesTab 側の draft 一覧と同方針。ローカル socket ＋同期 SQLite なので 10 本の並列
- * リクエスト自体は安価 — 集約エンドポイント化（10→2）は測って問題になってから）。
- */
-function useHomeData() {
-  const [businessName, setBusinessName] = useState<string | null | undefined>(undefined)
-  const [configured, setConfigured] = useState<boolean | null>(null)
-  const [serviceCount, setServiceCount] = useState<number | null>(null)
-  const [openingCount, setOpeningCount] = useState<number | null>(null)
-  const [draftCount, setDraftCount] = useState<number | null>(null)
-  const [pendingCount, setPendingCount] = useState<number | null>(null)
-  // 取れなければ null のまま＝案内を出さない（連携の状態が分からないことを問題として見せない）。
-  const [mcpLink, setMcpLink] = useState<McpLinkStatus | null>(null)
-  // ダッシュボードデータ（undefined=ロード中 / null=年度なし or 取得失敗 → 非表示）。
-  const [pl, setPl] = useState<ProfitAndLoss | null | undefined>(undefined)
-  const [bs, setBs] = useState<BalanceSheet | null | undefined>(undefined)
-  const [trend, setTrend] = useState<MonthlyTrend | null | undefined>(undefined)
-  const [forecast, setForecast] = useState<TaxForecast | null | undefined>(undefined)
-
-  useEffect(() => {
-    let alive = true
-    const load = <T,>(p: Promise<T>, ok: (v: T) => void, fail: () => void) =>
-      p.then((v) => alive && ok(v)).catch(() => alive && fail())
-
-    load(api.businessSettings(), (s) => { setBusinessName(s.businessName); setConfigured(s.configured) }, () => { setBusinessName(null); setConfigured(null) })
-    load(api.services(), (s) => setServiceCount(s.length), () => setServiceCount(null))
-    load(api.openingBalances(), (d) => setOpeningCount(d.balances.length), () => setOpeningCount(null))
-    load(api.drafts(), (d) => setDraftCount(d.length), () => setDraftCount(null))
-    load(api.rawTransactions('pending'), (d) => setPendingCount(d.total), () => setPendingCount(null))
-    load(api.mcpLink(), setMcpLink, () => setMcpLink(null))
-    load(api.pl(), setPl, () => setPl(null))
-    load(api.bs(), setBs, () => setBs(null))
-    load(api.monthlyTrend(), setTrend, () => setTrend(null))
-    load(api.taxForecast(), setForecast, () => setForecast(null))
-    return () => {
-      alive = false
-    }
-  }, [])
-
-  return { businessName, configured, serviceCount, openingCount, draftCount, pendingCount, mcpLink, pl, bs, trend, forecast }
-}
-
+/** ホーム。いまやることと、選んだ年度の状況。締めた年度を見ているときは、状況だけを出す。 */
 export function HomeTab() {
-  const { businessName, configured, serviceCount, openingCount, draftCount, pendingCount, mcpLink, pl, bs, trend, forecast } = useHomeData()
+  const { book, year, readOnly } = useWorkspace()
+  const home = useQuery('home', null, api.home)
+  const trend = useQuery('trend', null, () => api.monthlyTrend())
+  const forecast = useQuery('forecast', null, () => (readOnly ? Promise.resolve(null) : api.taxForecast()))
+  const link = useQuery('mcpLink', null, api.mcpLink, true)
+  const backups = useQuery('backups', { book: book.id }, () => api.backups(book.id), true)
+  const queries = [home, trend, forecast]
+  const errors = queries.filter((q) => q.error)
+  // 確定した仕訳が1件も無いうちは、0の並ぶ集計を出さない。
+  const started = trend.data?.lastMonth !== null
 
-  // 初回セットアップ（未完了のものだけ並べる）。屋号は任意なので「保存済みか（configured）」で判定する。
-  const setup: Row[] = []
-  if (configured === false) setup.push({ label: '事業者設定（屋号・申告区分・経理方式）が未入力です', action: '設定を開く', go: 'settings', section: 'business' })
-  if (openingCount === 0) setup.push({ label: '開始残高（期首残高）が未登録です', action: '開始残高を登録', go: 'settings', section: 'opening' })
-  if (serviceCount === 0) setup.push({ label: '連携サービス（銀行・カード・EC）が未登録です', action: '連携サービスを追加', go: 'services' })
-  // 固定資産は任意（持たないユーザーも多い）。「未登録」が永久に残るのを避け、初期設定からは外す。
-  // 登録導線はクイックアクションと固定資産タブに残している。
-  // AI 連携は**最後**に置く。上の3つは欠けると帳簿が作れないが、連携は欠けても人が画面で分類できる。
-  const linkRow = mcpLinkRow(mcpLink)
-  if (linkRow) setup.push(linkRow)
+  return (
+    <Page
+      title="ホーム"
+      lead={`${year.year}年度の、確定した仕訳の集計`}
+      actions={
+        !readOnly && (
+          <>
+            <a className="btn" href={formatHash({ tab: 'invoices' })}>
+              <Icon name="invoice" />
+              請求書を作る
+            </a>
+            <a className="btn" href={formatHash({ tab: 'entry' })}>
+              <Icon name="pen" />
+              仕訳を入力
+            </a>
+          </>
+        )
+      }
+    >
+      {!settled(...queries) ? (
+        <Loading />
+      ) : (
+        <div className="stack">
+          {errors.length > 0 && <LoadErrors queries={errors} />}
+          {home.data && !readOnly && <Now home={home.data} link={link.data ?? null} backups={backups.data ?? undefined} />}
+          {started && home.data && <Kpis home={home.data} trend={trend.data ?? null} />}
+          {started ? (
+            <div className="report-with-side">
+              <div className="stack">
+                {trend.data && <SalesChart trend={trend.data} />}
+                {forecast.data && <TaxForecastPanel forecast={forecast.data} year={year.year} />}
+              </div>
+              <div className="stack">
+                {home.data && <Accounts accounts={home.data.accounts} />}
+                {home.data && !readOnly && home.data.receivables.length > 0 && <Receivables rows={home.data.receivables} today={home.data.today} />}
+              </div>
+            </div>
+          ) : (
+            <Empty icon="pl" title="仕訳を確定すると、ここに売上と経費・口座の残高・税金の見込みが出ます" />
+          )}
+        </div>
+      )}
+    </Page>
+  )
+}
 
-  // 今やること。
-  const todo: Row[] = []
-  if (draftCount && draftCount > 0) todo.push({ label: `確認待ちの仕訳が ${draftCount} 件あります`, action: '確認する', go: 'services' })
-  if (pendingCount && pendingCount > 0) todo.push({ label: `未仕訳の取込明細が ${pendingCount} 件あります`, action: '取込明細を見る', go: 'raw' })
+function LoadErrors({ queries }: { queries: readonly Query<unknown>[] }) {
+  return (
+    <Callout
+      kind="error"
+      actions={
+        <button className="btn btn-sm" onClick={() => queries.forEach((q) => q.reload())}>
+          読み直す
+        </button>
+      }
+    >
+      読み込めなかったものがあります: {[...new Set(queries.map((q) => q.error))].join('／')}
+    </Callout>
+  )
+}
 
-  const loaded =
-    configured !== null && serviceCount !== null && openingCount !== null && draftCount !== null && pendingCount !== null
-
-  const monthly = trend ? monthlySeries(trend) : null
-  const hasPlRows = trend ? trend.rows.some((r) => r.reportType === 'PL') : false
-
+/** はじめの設定（済むまで）と、やること。 */
+function Now({ home, link, backups }: { home: HomeSummary; link: McpLinkStatus | null; backups: BookBackups | undefined }) {
+  const { book, year, years } = useWorkspace()
+  const [hidden, setHidden] = useStored<readonly string[]>(`kanean.home.hidden.${book.id}`, [])
+  const setup = setupItems(home, link, years[0].year, inDesktop ? backups : undefined).filter((s) => !s.skip || !hidden.includes(s.key))
+  const { due } = useDueInvoices()
+  const todo = todoItems(home, due, year.year, backups)
+  const settingUp = setup.some((s) => !s.done)
+  const skip = async ({ key, title }: SetupItem) => {
+    // 開始残高が要るかどうかは、決算や残高の確認にも関わるので、帳簿に覚えておく。
+    const mark = (done: boolean) => attempt(() => api.setClosingCheck('noOpening', done, years[0].year))
+    if (key !== 'opening') setHidden([...hidden, key])
+    else if (!(await mark(true))) return
+    toast(`「${title}」を出さないようにしました`, { label: '元に戻す', onSelect: () => (key === 'opening' ? void mark(false) : setHidden(hidden)) })
+  }
   return (
     <>
-      <h2 style={{ margin: '0 0 4px' }}>ホーム</h2>
-      <p style={{ color: COLORS.muted, margin: '0 0 18px' }}>
-        {businessName ? `${businessName} さんの会計` : 'Kanean — 個人事業主の確定申告・会計'}
-      </p>
-
-      {loaded && setup.length > 0 && (
-        <section style={WARN_CARD}>
-          <h3 style={{ margin: '0 0 4px', color: COLORS.warn }}>はじめに（初期設定）</h3>
-          <p style={{ color: COLORS.warn, fontSize: 13, margin: '0 0 10px' }}>
-            乗り換え・新規利用の最初に、下記を済ませると帳票・申告が正しく出ます。
-          </p>
-          {setup.map((r, i) => (
-            <div key={i} style={{ display: 'flex', gap: 12, alignItems: 'center', justifyContent: 'space-between', padding: '6px 0' }}>
-              <span style={{ color: COLORS.sub }}>⚠ {r.label}</span>
-              <GoButton label={r.action} tab={r.go} section={r.section} />
-            </div>
-          ))}
-        </section>
-      )}
-
-      {/* 上段 KPI（年初来）。年度なし（null）は非表示 = 初期設定ガイドに任せる。 */}
-      {pl !== null && (
-        <section style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 12, marginBottom: 16 }}>
-          <Kpi label="売上（年初来）" value={pl && yen(pl.sales.total)} />
-          <Kpi label="経費（年初来・原価含む）" value={pl && yen(pl.costOfSales.total + pl.expenses.total)} />
-          <Kpi label="当期所得" value={pl && yen(pl.netIncome)} color={pl ? deltaColor(pl.netIncome) : undefined} />
-          <Kpi label="現預金残高" value={bs === undefined ? undefined : bs === null ? '—' : yen(cashBalance(bs))} />
-        </section>
-      )}
-
-      {/* 納税予測（年間着地の概算）。本システムの差別化機能なので前面に出す。 */}
-      {forecast !== null && (
-        <section style={SECTION}>
-          <h3 style={{ margin: '0 0 6px' }}>納税予測</h3>
-          {forecast === undefined ? (
-            <p style={{ color: COLORS.muted }}>…</p>
-          ) : (
-            <>
-              <p style={{ color: COLORS.muted, fontSize: 13, margin: '0 0 10px' }}>
-                経過 {forecast.elapsedMonths} ヶ月の実績（売上 {yen(forecast.actual.sales)}・事業所得 {yen(forecast.actual.businessIncome)}）を年換算した概算です。
-              </p>
-              <p style={{ margin: '0 0 12px', fontSize: 15 }}>
-                このままいくと 年間税負担 合計{' '}
-                <strong style={{ fontSize: 20, fontVariantNumeric: 'tabular-nums' }}>{yen(forecast.projected.totalTax)}</strong>
-              </p>
-              <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap', marginBottom: 12 }}>
-                <TaxItem label="所得税" amount={forecast.projected.incomeTax} />
-                <TaxItem label="住民税（概算）" amount={forecast.projected.residentTax} />
-                <TaxItem label="個人事業税（概算）" amount={forecast.projected.businessTax} />
-                <TaxItem label="消費税" amount={forecast.projected.consumptionTax} />
-              </div>
-              <p
-                style={{
-                  background: COLORS.warnBg,
-                  border: `1px solid ${COLORS.warnBorder}`,
-                  borderRadius: 6,
-                  color: COLORS.warn,
-                  fontSize: 13,
-                  padding: '6px 10px',
-                  margin: 0,
-                }}
-              >
-                {forecast.disclaimer}
-              </p>
-              <WhatIfSimulator />
-            </>
-          )}
-        </section>
-      )}
-
-      {/* 月次収支（確定済み仕訳の発生高）。 */}
-      {trend !== null && (
-        <section style={SECTION}>
-          <h3 style={{ margin: '0 0 10px' }}>月次収支</h3>
-          {trend === undefined || !monthly ? (
-            <p style={{ color: COLORS.muted }}>…</p>
-          ) : !hasPlRows ? (
-            <p style={{ color: COLORS.muted, margin: 0 }}>確定済みの仕訳がまだありません。取込・確認を進めるとグラフが埋まります。</p>
-          ) : (
-            <>
-              <BarChart
-                labels={trend.months.map((m) => `${Number(m.slice(5))}月`)}
-                series={[
-                  { label: '売上', color: VIZ.s1, values: monthly.sales },
-                  { label: '経費', color: VIZ.s2, values: monthly.expenses },
-                  { label: '差額', color: VIZ.s3, values: monthly.net },
-                ]}
-              />
-              <p style={{ color: COLORS.muted, fontSize: 13, margin: '6px 0 0' }}>
-                確定済み仕訳の月次発生高。経費は売上原価を含み、差額 = 売上 − 経費。
-              </p>
-            </>
-          )}
-        </section>
-      )}
-
-      <section style={SECTION}>
-        <h3 style={{ margin: '0 0 10px' }}>今やること</h3>
-        {!loaded ? (
-          <p style={{ color: COLORS.muted }}>…</p>
-        ) : todo.length === 0 ? (
-          <p style={{ color: COLORS.muted, margin: 0 }}>未処理の仕訳はありません。CSVを取り込むと自動仕訳の候補が並びます。</p>
-        ) : (
-          todo.map((r, i) => (
-            <div key={i} style={{ display: 'flex', gap: 12, alignItems: 'center', justifyContent: 'space-between', padding: '6px 0' }}>
-              <span style={{ color: COLORS.text }}>• {r.label}</span>
-              <GoButton label={r.action} tab={r.go} section={r.section} />
-            </div>
-          ))
-        )}
-      </section>
-
-      <section style={SECTION}>
-        <h3 style={{ margin: '0 0 10px' }}>クイックアクション</h3>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <GoButton label="CSVを取り込む" tab="services" />
-          <GoButton label="仕訳を手入力" tab="entry" />
-          <GoButton label="請求書を作成" tab="invoices" />
-          <GoButton label="固定資産を登録" tab="assets" />
-          <GoButton label="決算・申告へ" tab="closing" />
-        </div>
-      </section>
+      {settingUp && <Setup items={setup} onSkip={(item) => void skip(item)} />}
+      {(todo.length > 0 || !settingUp) && <Todo items={todo} lastCopy={backups?.lastAt ?? null} />}
     </>
+  )
+}
+
+function Setup({ items, onSkip }: { items: readonly SetupItem[]; onSkip: (item: SetupItem) => void }) {
+  return (
+    <Panel title="はじめの設定" note={`残り${items.filter((s) => !s.done).length}つ`} flush>
+      <ul className="todo">
+        {items.map((s) => (
+          <li key={s.key} className={s.done ? 'done' : undefined}>
+            <Icon name={s.done ? 'ok' : 'circle'} />
+            <span className="grow">
+              <b>{s.title}</b>
+              {!s.done && <span className="muted">{s.detail}</span>}
+            </span>
+            {!s.done && s.skip && (
+              <button type="button" className="btn btn-sm btn-ghost" aria-label={`${s.skip}: ${s.title}`} onClick={() => onSkip(s)}>
+                {s.skip}
+              </button>
+            )}
+            {!s.done && (
+              <a className="btn btn-sm" href={formatHash(s.route)}>
+                {s.action}
+              </a>
+            )}
+          </li>
+        ))}
+      </ul>
+    </Panel>
+  )
+}
+
+/** lastCopy は、帳簿の控えを最後に取った日時。 */
+function Todo({ items, lastCopy }: { items: readonly TodoItem[]; lastCopy: string | null }) {
+  const startNextYear = useStartNextYear()
+  const [, setRawView] = useKept('raw', RAW_VIEW)
+  const copied = lastCopy && (
+    <a className="muted small" href={formatHash({ tab: 'settings', settingsSection: 'data' })}>
+      最後の控え {dateTime(lastCopy)}
+    </a>
+  )
+  if (items.length === 0) {
+    return (
+      <Panel title="やること" actions={copied} flush>
+        <p className="todo-none">
+          <Icon name="ok" />
+          いま片づけることはありません
+        </p>
+      </Panel>
+    )
+  }
+  return (
+    <Panel title="やること" actions={copied} flush>
+      <ul className="todo">
+        {items.map((t) => (
+          <li key={t.key} className={t.urgent ? 'urgent' : undefined}>
+            <Icon name={t.icon} />
+            <span className="grow">
+              <b>{t.title}</b>
+              {t.detail && <span className="muted">{t.detail}</span>}
+            </span>
+            {t.route ? (
+              <a className="cover btn-link" href={formatHash(t.route)} onClick={t.route.tab === 'raw' ? () => setRawView({ ...RAW_VIEW, state: 'pending' }) : undefined}>
+                {t.action}
+                <Icon name="right" size={12} />
+              </a>
+            ) : (
+              <button type="button" className="btn btn-sm btn-primary" onClick={() => void startNextYear()}>
+                {t.action}
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </Panel>
+  )
+}
+
+/** 主な数字。売上・経費・所得は損益計算書と同じ額。 */
+function Kpis({ home, trend }: { home: HomeSummary; trend: MonthlyTrend | null }) {
+  const { comparedWith, sales, costOfSales, expenses, income } = home.result
+  const cost = { current: costOfSales.current + expenses.current, prior: costOfSales.prior + expenses.prior }
+  const cash = home.accounts.filter((a) => a.kind === 'cash')
+  const cashIds = new Set(cash.map((a) => a.accountId))
+  const cashNow = cash.reduce((s, a) => s + a.balance, 0)
+  const cashStart = trend?.rows.filter((r) => cashIds.has(r.accountId)).reduce((s, r) => s + r.opening, 0) ?? 0
+  const before = (v: { current: number; prior: number }) => comparedWith && <Prior label={comparedWith === 'same_day' ? '前年同期' : '前年'} {...v} />
+  return (
+    <div className="kpis">
+      <Kpi label="売上" value={sales.current} href={formatHash({ tab: 'pl' })}>
+        {before(sales)}
+      </Kpi>
+      <Kpi label={costOfSales.current > 0 ? '売上原価と経費' : '経費'} value={cost.current} href={formatHash({ tab: 'pl' })}>
+        {before(cost)}
+      </Kpi>
+      <Kpi label="所得" value={income.current} href={formatHash({ tab: 'pl' })}>
+        {before(income)}
+      </Kpi>
+      <Kpi label="現金・預金" value={cashNow} href={formatHash({ tab: 'bs' })}>
+        年初より {cashNow > cashStart ? '+' : ''}
+        {yen(cashNow - cashStart)}
+      </Kpi>
+    </div>
+  )
+}
+
+function Prior({ label, current, prior }: { label: string; current: number; prior: number }) {
+  const { deltaPct } = compareCell(current, prior)
+  const pct = deltaPct === null ? null : Math.round(deltaPct)
+  return (
+    <>
+      {label} {yen(prior)}
+      {pct !== null && <b>{pct > 0 ? `+${pct}` : pct < 0 ? `△${-pct}` : '±0'}%</b>}
+    </>
+  )
+}
+
+function SalesChart({ trend }: { trend: MonthlyTrend }) {
+  return (
+    <Panel
+      title="月ごとの売上と経費"
+      actions={
+        <a className="btn-link small" href={formatHash({ tab: 'trend' })}>
+          推移表を見る
+        </a>
+      }
+    >
+      <MonthlyChart title="月ごとの売上・経費・所得" labels={trend.months.map((m) => `${Number(m.slice(5))}月`)} series={overviewSeries(trendPlLines(trend))} height={210} />
+      <HouseholdNote trend={trend} />
+    </Panel>
+  )
+}
+
+function Accounts({ accounts }: { accounts: readonly HomeAccount[] }) {
+  const cash = accounts.filter((a) => a.kind === 'cash')
+  const cards = accounts.filter((a) => a.kind === 'card')
+  if (accounts.length === 0) return null
+  return (
+    <Panel title="口座の残高" flush>
+      <AccountRows rows={cash} total="現金・預金の合計" />
+      {cards.length > 0 && <AccountRows rows={cards} head="カードの未払い" />}
+    </Panel>
+  )
+}
+
+function AccountRows({ rows, head, total }: { rows: readonly HomeAccount[]; head?: string; total?: string }) {
+  return (
+    <ul className="amounts">
+      {head && <li className="head">{head}</li>}
+      {rows.map((a) => (
+        <li key={`${a.accountId}/${a.subAccountId}`}>
+          <a className="cover plain ellipsis grow" href={formatHash(ledgerRoute('home', a))}>
+            {a.name}
+          </a>
+          <Money v={a.balance} zero="0" />
+        </li>
+      ))}
+      {total && rows.length > 1 && (
+        <li className="total">
+          <span className="grow">{total}</span>
+          <Money v={rows.reduce((s, a) => s + a.balance, 0)} zero="0" />
+        </li>
+      )}
+    </ul>
+  )
+}
+
+const SHOWN = 5
+
+function Receivables({ rows, today }: { rows: readonly HomeReceivable[]; today: string }) {
+  const rest = rows.slice(SHOWN)
+  return (
+    <Panel
+      title="入金の予定"
+      actions={
+        <a className="btn-link small" href={formatHash({ tab: 'invoices' })}>
+          請求書を見る
+        </a>
+      }
+      flush
+    >
+      <ul className="amounts">
+        {rows.slice(0, SHOWN).map((r) => (
+          <li key={r.documentId}>
+            <span className={r.dueDate !== null && r.dueDate < today ? 'due error-text' : 'due muted'}>{r.dueDate ? `${Number(r.dueDate.slice(5, 7))}/${Number(r.dueDate.slice(8))}` : '—'}</span>
+            <a className="plain cover ellipsis grow" href={formatHash({ tab: 'invoices', documentId: r.documentId })} title={r.counterpartyName ?? undefined}>
+              {r.counterpartyName ?? r.docNo ?? '請求書'}
+            </a>
+            <Money v={r.amount} />
+          </li>
+        ))}
+        {rest.length > 0 && (
+          <li className="muted">
+            <span className="grow">ほか{rest.length}件</span>
+            <Money v={rest.reduce((s, r) => s + r.amount, 0)} />
+          </li>
+        )}
+        <li className="total">
+          <span className="grow">合計</span>
+          <Money v={rows.reduce((s, r) => s + r.amount, 0)} />
+        </li>
+      </ul>
+    </Panel>
   )
 }

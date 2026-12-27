@@ -1,5 +1,6 @@
-import { type Yen, yen } from '@kanean/shared'
+import { type FamilyWorkers, type Yen, yen } from '@kanean/shared'
 import type { Side } from './ledger.js'
+import { blueDeductionLimits } from './taxYear.js'
 
 /**
  * 個人事業特有の期末処理（accounting-spec §1.3）。
@@ -51,32 +52,37 @@ export function ownerCapitalRollforward(input: CapitalRollforwardInput): Capital
  *
  *   ㊸ 控除前所得金額 → ㊹ 青色申告特別控除額 → ㊺ 所得金額 = ㊸ − ㊹
  *
- * 控除限度額の要件（個人・事業所得）:
- *   - 白色（filingType='white'）            → 0（青色申告特別控除は青色のみ）
- *   - 青色 + 複式簿記 + e-Tax/優良電子帳簿  → 650,000
- *   - 青色 + 複式簿記（電子要件なし）       → 550,000
- *   - 青色 + 簡易簿記 / 現金主義            → 100,000
+ * 控除限度額は年分と要件で決まる（数値は taxYear.ts の blueDeductionLimits）:
+ *   - 白色（filingType='white'）→ 0（青色申告特別控除は青色のみ）
+ *   - 青色 + 簡易簿記 / 現金主義 → 100,000
+ *   - 青色 + 複式簿記 → 期限内の e-Tax 提出と、優良な電子帳簿の有無で段階が変わる
+ *       令和8年分まで: どちらかを満たせば 650,000 / どちらも無ければ 550,000
+ *       令和9年分から: 両方で 750,000 / e-Tax だけで 650,000 / 書面提出は 100,000
  *   - 控除額 = min(限度額, max(0, 控除前所得))（赤字なら0・控除は所得を超えない）
  *
- * ⚠️ legalRisk:high — 65/55/10万の判定根拠（複式簿記・貸借対照表添付・e-Tax提出・優良電子帳簿）は
+ * ⚠️ legalRisk:high — 要件（複式簿記・貸借対照表添付・期限内提出・優良電子帳簿）は
  *    税理士サインオフ対象。本関数は与えられた要件フラグから機械的に算出するだけで、要件充足の
  *    事実認定は呼び出し側／申告者の責任。複数所得（不動産＋事業）の合算・順序は対象外（事業所得単独前提）。
  */
 export type BookkeepingMethod = 'double_entry' | 'simple' | 'cash'
 
 export interface BlueDeductionInput {
+  /** 年分（西暦）。限度額と要件が年分で変わる。 */
+  year: number
   /** ㊸ 控除前所得金額（損益計算書の当期所得。負値＝赤字可）。 */
   incomeBeforeDeduction: Yen
   /** 申告区分（青色/白色）。 */
   filingType: 'blue' | 'white'
-  /** 記帳方法（複式簿記=double_entry で 55/65万、簡易/現金主義は10万）。 */
+  /** 記帳方法（簡易簿記・現金主義は10万円まで）。 */
   bookkeeping: BookkeepingMethod
-  /** e-Tax電子申告 または 優良な電子帳簿の保存により 65万円控除の要件を満たすか。 */
-  qualifiesFor65: boolean
+  /** 期限内に e-Tax で提出する（申告書・貸借対照表・損益計算書）。 */
+  eTax: boolean
+  /** 優良な電子帳簿の要件を満たして保存している（届出済み）。 */
+  qualifiedBooks: boolean
 }
 
 export interface BlueDeductionResult {
-  /** 控除限度額（650,000 / 550,000 / 100,000 / 0）。 */
+  /** 控除限度額。 */
   limit: Yen
   /** ㊹ 青色申告特別控除額（= min(限度額, max(0, ㊸))）。 */
   deduction: Yen
@@ -84,6 +90,10 @@ export interface BlueDeductionResult {
   incomeAfter: Yen
   /** 判定根拠（表示用）。 */
   basis: string
+  /** 要件を足すと限度額が上がる場合の、次の段階（上がらなければ null）。 */
+  upgrade: { limit: Yen; condition: string } | null
+  /** e-Tax を使わず、紙で出したときの限度額。 */
+  paperLimit: Yen
 }
 
 /**
@@ -155,24 +165,52 @@ export function rolloverOpeningBalances(input: RolloverInput): RolloverOpeningBa
   return out
 }
 
-export function blueSpecialDeduction(input: BlueDeductionInput): BlueDeductionResult {
-  const { incomeBeforeDeduction, filingType, bookkeeping, qualifiesFor65 } = input
+const manYen = (n: number): string => `${n / 10_000}万円`
 
-  let limit: number
-  let basis: string
-  if (filingType !== 'blue') {
-    limit = 0
-    basis = '白色申告（青色申告特別控除なし）'
-  } else if (bookkeeping !== 'double_entry') {
-    limit = 100_000
-    basis = '青色・簡易簿記/現金主義（10万円）'
-  } else if (qualifiesFor65) {
-    limit = 650_000
-    basis = '青色・複式簿記・e-Tax提出または優良な電子帳簿（65万円）'
-  } else {
-    limit = 550_000
-    basis = '青色・複式簿記（55万円。e-Tax提出または優良な電子帳簿で65万円）'
+/** 複式簿記の青色申告: 要件の組み合わせから、限度額・根拠・次の段階を決める。 */
+function doubleEntryLimit(
+  year: number,
+  eTax: boolean,
+  qualifiedBooks: boolean,
+): { limit: number; basis: string; upgrade: BlueDeductionResult['upgrade']; paperLimit: number } {
+  const limits = blueDeductionLimits(year)
+  const limitOf = (e: boolean, b: boolean): number =>
+    e && b ? limits.eTaxAndBooks : e ? limits.eTax : b ? limits.books : limits.paper
+  const limit = limitOf(eTax, qualifiedBooks)
+  const met = [eTax && '期限内のe-Tax提出', qualifiedBooks && '優良な電子帳簿'].filter(Boolean).join('・')
+  const candidates = [
+    { limit: limitOf(true, qualifiedBooks), condition: '期限内にe-Taxで提出する' },
+    { limit: limitOf(eTax, true), condition: '優良な電子帳簿の要件を満たす' },
+  ]
+  const next = candidates.find((c) => c.limit > limit)
+  return {
+    limit,
+    basis: `青色・複式簿記・${met || '書面提出'}（${manYen(limit)}）`,
+    upgrade: next ? { limit: yen(next.limit), condition: next.condition } : null,
+    paperLimit: limitOf(false, qualifiedBooks),
   }
+}
+
+/** 事業専従者控除の1人あたりの上限（配偶者・そのほかの家族）。 */
+const FAMILY_WORKER_LIMIT = { spouse: 860_000, other: 500_000 }
+
+/**
+ * 白色申告の事業専従者控除（所得税法57条3項）。1人ごとに、上の上限と、
+ * 控除前の所得を「専従者の人数 ＋ 1」で割った額（1円未満切捨て）の低いほう。赤字なら 0。
+ */
+export function familyWorkerDeduction(incomeBeforeDeduction: Yen, { spouse, others }: FamilyWorkers): Yen {
+  const share = Math.floor(Math.max(0, incomeBeforeDeduction) / (Number(spouse) + others + 1))
+  return yen((spouse ? Math.min(FAMILY_WORKER_LIMIT.spouse, share) : 0) + others * Math.min(FAMILY_WORKER_LIMIT.other, share))
+}
+
+export function blueSpecialDeduction(input: BlueDeductionInput): BlueDeductionResult {
+  const { year, incomeBeforeDeduction, filingType, bookkeeping, eTax, qualifiedBooks } = input
+  const { limit, basis, upgrade, paperLimit } =
+    filingType !== 'blue'
+      ? { limit: 0, basis: '白色申告（青色申告特別控除なし）', upgrade: null, paperLimit: 0 }
+      : bookkeeping !== 'double_entry'
+        ? { limit: 100_000, basis: '青色・簡易簿記/現金主義（10万円）', upgrade: null, paperLimit: 100_000 }
+        : doubleEntryLimit(year, eTax, qualifiedBooks)
 
   const deduction = Math.min(limit, Math.max(0, incomeBeforeDeduction))
   return {
@@ -180,5 +218,7 @@ export function blueSpecialDeduction(input: BlueDeductionInput): BlueDeductionRe
     deduction: yen(deduction),
     incomeAfter: yen(incomeBeforeDeduction - deduction),
     basis,
+    upgrade,
+    paperLimit: yen(paperLimit),
   }
 }

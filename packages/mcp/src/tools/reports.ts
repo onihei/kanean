@@ -1,7 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { NO_SUB_ID } from '@kanean/shared'
 import { z } from 'zod'
 import type {
-  AccountBalanceRow,
   BalanceSheet,
   GeneralLedger,
   ProfitAndLoss,
@@ -9,7 +9,7 @@ import type {
   TrialBalance,
 } from '../apiTypes.js'
 import { ok, problem } from '../result.js'
-import { bookArg, defineTool, query, type ToolDeps } from './register.js'
+import { bookArg, defineTool, query, yearArg, type ToolDeps } from './register.js'
 
 /**
  * 帳票（試算表・損益計算書・貸借対照表・元帳）と科目残高。
@@ -49,8 +49,9 @@ export function registerReportTools(server: McpServer, deps: ToolDeps): void {
       title: '試算表',
       description:
         '試算表（科目ごとの期首残高・期間の借方貸方・期末残高）を返す。期間を指定できる。' +
+        '補助科目（取引先・口座・カードなど）を使っている科目には、subs に補助科目ごとの内訳が付く。' +
         '確定済みの仕訳のみを集計する。',
-      inputSchema: { ...dateArgs, ...bookArg },
+      inputSchema: { ...dateArgs, ...yearArg, ...bookArg },
     },
     async (args, call) => {
       const [{ report }, pending] = await Promise.all([
@@ -68,7 +69,7 @@ export function registerReportTools(server: McpServer, deps: ToolDeps): void {
     {
       title: '損益計算書',
       description: '損益計算書（収益・費用・利益）を返す。確定済みの仕訳のみを集計する。',
-      inputSchema: { ...bookArg },
+      inputSchema: { ...yearArg, ...bookArg },
     },
     async (_args, call) => {
       const [{ report }, pending] = await Promise.all([
@@ -86,7 +87,7 @@ export function registerReportTools(server: McpServer, deps: ToolDeps): void {
     {
       title: '貸借対照表',
       description: '貸借対照表（資産・負債・資本）を返す。確定済みの仕訳のみを集計する。',
-      inputSchema: { ...bookArg },
+      inputSchema: { ...yearArg, ...bookArg },
     },
     async (_args, call) => {
       const [{ report }, pending] = await Promise.all([
@@ -106,16 +107,19 @@ export function registerReportTools(server: McpServer, deps: ToolDeps): void {
       title: '元帳',
       description:
         '指定した勘定科目の総勘定元帳を返す。subAccountId を指定すると補助元帳になる。' +
-        '科目の id は get_trial_balance の結果から取れる。',
+        `accountId と一緒に subAccountId: ${NO_SUB_ID} を指定すると、補助科目を付けずに入れた分だけになる。` +
+        '科目と補助科目の id は get_trial_balance の結果から取れる。',
       inputSchema: {
         accountId: z.number().int().optional().describe('勘定科目の id（総勘定元帳）'),
         subAccountId: z.number().int().optional().describe('補助科目の id（補助元帳）'),
         ...dateArgs,
+        ...yearArg,
         ...bookArg,
       },
     },
     async (args, call) => {
-      if (args.accountId == null && args.subAccountId == null) {
+      const { accountId, subAccountId } = args
+      if (accountId == null && !subAccountId) {
         return problem('どの科目の元帳かが決まりません。', {
           code: 'account_required',
           nextActions: [
@@ -124,11 +128,10 @@ export function registerReportTools(server: McpServer, deps: ToolDeps): void {
           ],
         })
       }
-      const period = query({ from: args.from, to: args.to })
+      const path = subAccountId ? `/api/reports/sub-ledger/${subAccountId}` : `/api/reports/ledger/${accountId}`
+      const narrowed = query({ sub: subAccountId === NO_SUB_ID ? 'none' : undefined, from: args.from, to: args.to })
       const [report, pending] = await Promise.all([
-        args.subAccountId != null
-          ? call<{ report: SubLedger }>(`/api/reports/sub-ledger/${args.subAccountId}${period}`)
-          : call<{ report: GeneralLedger }>(`/api/reports/ledger/${args.accountId}${period}`),
+        call<{ report: GeneralLedger | SubLedger }>(path + narrowed),
         pendingDraftCount(call),
       ])
       return ok({
@@ -147,10 +150,12 @@ export function registerReportTools(server: McpServer, deps: ToolDeps): void {
       title: '科目残高',
       description:
         '指定した日付時点の、指定した勘定科目の残高を返す（例:「7月末の売掛金」）。' +
+        '補助科目を使っていれば、取引先や口座ごとの残高も付く。' +
         '科目名は部分一致で探す。確定済みの仕訳のみを集計する。',
       inputSchema: {
         account: z.string().describe('勘定科目名（部分一致。例: 売掛金）'),
         asOf: z.string().optional().describe('基準日 YYYY-MM-DD。省略時は会計年度の期末'),
+        ...yearArg,
         ...bookArg,
       },
     },
@@ -162,12 +167,12 @@ export function registerReportTools(server: McpServer, deps: ToolDeps): void {
       ])
 
       const needle = args.account.trim()
-      const matched = report.rows.filter((row: AccountBalanceRow) => row.accountName.includes(needle))
+      const matched = report.rows.filter((row) => row.accountName.includes(needle))
 
       if (matched.length === 0) {
         return problem(`「${needle}」に一致する勘定科目が見つかりません。`, {
           code: 'account_not_found',
-          data: { availableAccounts: report.rows.map((r: AccountBalanceRow) => r.accountName) },
+          data: { availableAccounts: report.rows.map((r) => r.accountName) },
           nextActions: ['候補の科目名から選び直す'],
         })
       }
@@ -175,12 +180,13 @@ export function registerReportTools(server: McpServer, deps: ToolDeps): void {
       return ok({
         data: {
           asOf: args.asOf ?? '会計年度の期末',
-          matches: matched.map((row: AccountBalanceRow) => ({
+          matches: matched.map((row) => ({
             accountId: row.accountId,
             accountName: row.accountName,
             // normal_balance 方向の残高（正＝通常側）。`to` のみ指定で期末時点の累計になる。
             balance: row.balance,
             normalBalance: row.normalBalance,
+            subs: row.subs.map(({ subAccountId, name, balance }) => ({ subAccountId, name, balance })),
           })),
         },
         counts: { pendingDrafts: pending, matchedAccounts: matched.length },

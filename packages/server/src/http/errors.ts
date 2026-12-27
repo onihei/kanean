@@ -36,16 +36,23 @@ export class NotFoundError extends DomainError {
 }
 
 /**
+ * アプリが理由を書いて投げたエラーか。人に見せる文はすべて日本語で書いている。
+ * 実行時の例外（型の誤り・SQLite・ファイルの読み書き）の文は英語で、ファイルのパスを含むこともある。
+ */
+const isExplained = (err: Error): boolean => !('syscall' in err) && /[\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Han}]/u.test(err.message)
+
+/**
  * root app に登録する onError（`route()` マウントのサブアプリでは効かないため必ず root）。
- *
- * Phase 1（現状互換）: 素の Error は per-route catch と同じ「400 ＋ message」。
- * throw 側の DomainError 化が進んだら「素の Error → 500」へフリップする（issue #115 Phase 2）。
+ * 理由を書いて投げたエラーは、その文を 400 で返す。それ以外は記録に残し、人には次の手だけを伝える。
  */
 export function apiErrorHandler(err: Error, c: Context): Response {
   // Hono 組込（bodyLimit の 413 等）は自身の応答をそのまま通す。
   if (err instanceof HTTPException) return err.getResponse()
   if (err instanceof DomainError) return c.json({ error: err.message }, err.status)
-  return c.json({ error: err.message }, 400)
+  if (isExplained(err)) return c.json({ error: err.message }, 400)
+  if (err instanceof SyntaxError) return c.json({ error: '送られた内容を読めません（JSON の形になっていません）' }, 400)
+  console.error(`${c.req.method} ${c.req.path}`, err)
+  return c.json({ error: '処理の途中で止まりました。もう一度試しても同じなら、アプリを開き直してください' }, 500)
 }
 
 /** zod 失敗の共通整形（ec / acquisition のネスト封筒。逐語重複していたものを一本化）。 */

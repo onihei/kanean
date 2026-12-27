@@ -65,7 +65,10 @@ HTTP (Hono routes)
           └ repositories … Drizzle経由のDBアクセス（control/data plane）
 ```
 - **トランザクション境界は service 層**（better-sqlite3 同期トランザクション）。
-- repositories は user ごとのDB接続を受け取る（§4）。
+- repositories は帳簿ごとのDB接続を受け取る（§4）。
+- **断るときは、理由と次にすることを日本語の文で投げる**（`throw new Error('…')`。400 以外にするときは `DomainError`）。
+  root の `onError`（`http/errors.ts`）が、その文を `{error}` でそのまま画面へ返す。日本語を含まない例外（実行時の誤り・SQLite・ファイルの読み書き）は
+  想定していない失敗とみなし、記録に残して、人には決まった文と 500 だけを返す（ファイルのパスや英語の文を見せない）。
 
 ---
 
@@ -159,6 +162,17 @@ data plane のファイル・証憑には触れない（**削除は提供しな�
 暗黙解決（3）と 400 の候補（4）は**アクティブだけ**を数える＝アーカイブ済みは選択候補ではない。
 最後のアクティブ帳簿はアーカイブできない（アクティブ0冊は上の自動作成を誘発し、空の帳簿が生える）。
 
+**対象の会計年度**: 帳簿と同じく、要求ごとに受け取る（サーバは「選んでいる年度」を覚えない）。
+
+```
+withFiscalYear: X-Fiscal-Year ヘッダ → ?fiscalYear= クエリ → 始まっている open 年度のうち新しいもの
+```
+
+- 決算の時期は open の年度が2本になる（前の年の決算と、新しい年の記帳。[accounting-spec.md] §1.5）。画面は選んだ年度をヘッダで送る。
+- **日付を持つ書き込み**（仕訳・請求書の発行・入金・資産の処分）は、ヘッダではなく日付の属する年度に入れる。
+  締めた年度の日付なら、どの年度を締めているかを添えて断る。
+- open の年度が無いときは、参照は 200 で空、更新と書き出しは 400。
+
 **アプリモード**（`app_settings.app_mode` = `personal` / `office`）: 1インスタンスが「自分の帳簿1冊」と
 「顧問先 N 冊」のどちらとして振る舞うかを表す。**起動導線と UI の露出範囲だけ**を決め、上の帳簿解決の規約は
 一切上書きしない（モードは規約を変えるのではなく、規約が既に言っていることを UI で見せる）。
@@ -190,13 +204,18 @@ web 起動 → GET /api/app-mode
 
 | モジュール | 内容 | 仕様 |
 |---|---|---|
-| `money` | 円＝整数の型・四則・端数処理（floor/round/ceil） | data-model D-1 |
-| `tax` | 消費税区分判定・簡易課税の納付税額（みなし仕入率） | accounting §2,3 |
-| `depreciation` | 定額法（月割・備忘1円）・一括/少額特例・按分 | depreciation 全般 |
-| `ledger` | 仕訳の貸借一致検証・残高/試算表の集計 | accounting §1,9 |
-| `proration` | 家事按分の仕訳算出 | accounting §7 |
-| `statements` | 損益/貸借/申告書値の組成（帳票マッピング） | form-mapping |
+| `ledger` | 仕訳の貸借一致検証・残高 | accounting §1, 9 |
+| `closing` | 元入金の繰越・青色申告特別控除・事業専従者控除 | accounting §1.3, 11.3 |
+| `tax` / `consumptionTax` | 内税の計算・消費税の申告額（簡易課税・2割と3割の特例）・基準期間の売上 | accounting §2〜4 |
+| `taxYear` | 年分によって変わる控除と金額の表 | accounting §10 |
+| `incomeTax` / `deductions` / `salary` / `carriedLosses` | 所得税・所得控除・給与所得・赤字の繰越 | accounting §11 |
+| `depreciation` / `assetSchedule` | 償却の1年分の計算と、1件の予定（使い始めから終わりまで）・使えない償却のしかたの理由 | depreciation 全般 |
+| `proration` | 家事分の計算と、支払先への割り振り | accounting §7 |
+| `document` | 書類の合計（税率ごとに1回の端数処理）・源泉徴収 | accounting §4.2, 5 |
+| `forecast` | 納税額の見込み（年換算・住民税・個人事業税・納める時期） | openspec `tax-forecast` |
+| `filing/` | 作成コーナーの画面ごとの入力指示書・申告の期限 | filing-corner-mapping |
 
+- 円の型と端数処理（`Yen`・`applyRate`）、日付、税率の期間は、web も使うので `packages/shared` に置く。
 - すべて入力→出力の純関数。**ゴールデンテスト**（参照データのマツダ2＝償却439,919/経費219,960/残高1 等）で回帰防止。
 
 ---
@@ -218,11 +237,12 @@ const businessAmount = floor(mul(depreciation, ratioPercent, 100)) // 例
 
 | 出力 | 方式 |
 |---|---|
-| 帳簿CSV（仕訳帳/総勘定元帳） | core で行生成 → CSV（[form-mapping §5.2/5.3] のヘッダ準拠） |
-| 決算書/申告書PDF（Phase 3） | **pdf-lib** で公式様式PDFテンプレートに座標差し込み（日本語フォント埋込）。[form-mapping] の box にマッピング |
-| 代替 | HTML→PDF（Playwright）も候補だが、官製様式の忠実再現は pdf-lib オーバーレイが有利 |
+| 帳簿・帳票の CSV | `server/reports/csv.ts`（見出しは [data-model §5.2/5.3]） |
+| 決算書・申告書の PDF | **pdf-lib** で官製様式の PDF に、座標を指定して書き込む（日本語フォント埋込）。欄の対応は [form-mapping] |
+| 請求書などの書類 | **pdf-lib** で紙面をはじめから組む（`server/pdf/documentPaper.ts`）。画面の見本と渡す PDF は同じもの |
+| 帳簿・帳票の印刷 | 画面をそのまま印刷用の体裁にする（`web/styles/app.css` の `@media print`）。プリンタへ送る口はデスクトップ版が持つ |
 
-> 様式テンプレート（座標定義）は外部データ化し、年度様式の差替えに対応。
+> 様式の座標は `server/src/pdf/templates/` に、台紙の PDF は `server/assets/forms/` に年分ごとに置く。様式の無い年分は、別の年の様式で代用せず、無いと示す。
 
 ---
 
@@ -268,18 +288,20 @@ Amazon/楽天の商品明細取得を **本体の会計ロジックに内蔵し�
 
 ---
 
-## 10. e-Tax 連携（Phase 5・分離設計）
+## 10. 申告書の提出
 
-[etax-api-notes] のとおり責務を分割。当面は未実装、PDF手動提出を実用ゴール。
+**このアプリは申告データを送信しない**（決定。[PRD.md](./PRD.md) §4.7）。電子署名・カードの読み取り・受付システムとの
+通信は持たない。そろった数字は、国税庁の確定申告書等作成コーナーの画面へ入れて出す。
 
-| 機能 | 実装方針 |
+| 役割 | 実装 |
 |---|---|
-| XTX組成 | core/server でXML組成（[etax-api-notes §6] 封筒構造）。様式別仕様の入手が前提 |
-| 電子署名 XMLDSig | `xml-crypto` 等。マイナンバーカード署名 |
-| NFC読取 | ブラウザ単体では困難 → **別の署名/NFCヘルパー**（ネイティブ/専用アプリ）に委譲 |
-| 受付API（受信通知等） | `UF_API/v1` を server から呼ぶ（[etax-api-notes §2]）。F-SUB-4 |
+| 入力指示書の組み立て | `packages/core/src/filing/`（純関数）。画面と欄の順番は [filing-corner-mapping.md](./filing-corner-mapping.md) |
+| 申告前チェック・提出の記録 | `packages/server/src/filing/` |
+| 人が入れる画面 | web の「確定申告」。欄を押すと値が写り、画面ごとに「済み」を付ける |
+| AI が入れる手順 | MCP の `get_filing_sheet` と定型手順 `kanean_filing`。値は指示書だけから取り、マイナンバー・認証・送信には触れない |
 
-> e-Tax連携は `packages/server` 内の独立モジュール（feature flag）として隔離。
+送信を持たない理由: 送信系の仕様・電子署名・カードの読み取りはどれも外部の仕様と専用の部品に縛られ、毎年の改定に
+追従し続ける必要がある。作成コーナーは計算の検算も兼ねるので、帳簿の側で計算した額と1円単位で突き合わせてから出せる。
 
 ---
 
@@ -302,7 +324,7 @@ UI とドキュメントで書き分ける（利用者が取り違えると、�
 | control plane | **含まない** | 含む |
 | 用途 | **別環境**へ持ち出す・持ち込む | **同一環境**を時点まで巻き戻す |
 | 実行 | アプリ起動中（設定→データ管理） | サーバ停止中（CLI） |
-| 入口 | `GET /api/export` / `POST /api/import` | `pnpm … backup` / `pnpm … restore` |
+| 入口 | `GET /api/export` / `POST /api/books/import` | `pnpm … backup` / `pnpm … restore` |
 | 退避先 | `pre-import-{timestamp}/`（置換時のみ） | `pre-restore-{timestamp}/` |
 
 エクスポート zip に control plane を**入れない**のは、control がその環境固有のレジストリ
@@ -312,13 +334,14 @@ UI とドキュメントで書き分ける（利用者が取り違えると、�
 そのため **`books/{id}.sqlite` を手でコピーしても帳簿にはならない**。帳簿の在否は control plane の
 レジストリだけが決め、起動時の孤児ファイル自動登録は行わない（退避目的で置いたコピーや
 `pre-restore-*` の中身を意図せず帳簿にしてしまうため。**ファイルの存在は意図ではない**）。
-別環境から持ち込むときは必ず取り込み（`POST /api/import`）を通す。
+別環境から持ち込むときは必ず取り込み（`POST /api/books/import`）を通す。
 
 取り込みは「全部 `$DATA_DIR/tmp/` に組み立てて検証し、通ったものだけを配置する」。
 manifest の `sha256` 突合 → `PRAGMA integrity_check` → 最新スキーマへの migrate を
 **配置前**に済ませるので、検証で落ちた時点では既存の帳簿に一切触れていない。
 帳簿IDが衝突したときは 409 で中止し、`?mode=new`（別 ULID で新規）か `?mode=replace`
-（`pre-import-*` へ退避してから置換）を利用者が選ぶ。**黙って上書きも採番もしない**。
+（`pre-import-*` へ退避してから置換）を利用者が選ぶ。**黙って上書きも採番もしない**。じぶんの帳簿モードでは
+帳簿は1冊なので、選ぶのは置換するかどうかだけにする。
 
 ---
 
@@ -356,6 +379,14 @@ Electron main プロセス ── アプリ起動中のみ存在（常駐しな�
 - 露出する動詞は読み取り中心の十数本に絞る。**仕訳の確定・承認とマスタ編集はツールとして持たない**
   （承認は UI に残す）。到達性の境界（[[local-access]]）と露出範囲は別の問題として扱う。
 - 外部から `kanean://local/#<tab>` を開くと該当画面が出る（旧 `?tab=` 形式は片方向でハッシュへ正規化）。**リンクは画面遷移のみ**を担う。
+- **ウィンドウ**: 最小は 1120×700（既定 1280×860）で、どの画面もこの幅で崩れないように作る。位置と大きさは `<userData>/window.json` に残し、
+  つないでいないディスプレイの上には開かない。ブラウザで開くのは開発のときだけ。
+- **メニューとキー**: メニューは main プロセスが持ち（`menus.ts`）、選ぶと UI に画面の移動や操作を伝える。画面の名前は
+  `@kanean/shared` の `SCREEN_LABELS` 1か所から取る。
+- **閉じる前の保存**: 欄を離れたときに保存する入力は、閉じる前にも保存を待つ（`web/lib/unsaved.ts` ↔ `mainWindow.ts`。最長3秒）。
+- **印刷**: 帳簿の印刷は、画面とは別に紙のための内容を組み、隠しウィンドウで PDF にしてから印刷の画面を出す（`printing.ts`・`web/ui/print.tsx`）。
+- **外部のサイト**: 開けるのは `https` の国税庁のサイト（`nta.go.jp` とその下）だけで、既定のブラウザに渡す（`links.ts`）。
+  取り込んだ摘要などに紛れた URL から、よそへ飛ばせないようにするため。
 
 - **UI 経路に TCP は無い**。UI も業務 API も同一スキーム `kanean://local/` から配るので同一オリジンとなり CORS 不要。
   `packages/web` は相対パス（`/api/…`）のままブラウザ実行時（Vite proxy）とデスクトップ実行時の両方で動く。
@@ -464,7 +495,7 @@ packages/server/src/
   ops/ scripts/            バックアップ・restore・帳簿 zip 入出力（CLI 含む）
 ```
 
-（認証は持たない。e-Tax 送信系はリポジトリ直下 `etaxapi/` で別トラック検証中）
+（認証は持たない。リポジトリ直下の `etaxapi/` は e-Tax の仕様を調べたときの資料で、実装からは参照しない）
 
 ---
 
@@ -475,8 +506,7 @@ packages/server/src/
 | A-1 | per-user DBマイグレーションの運用 | N個適用の失敗時リトライ・整合性監視（基盤として最優先実装） |
 | A-2 | PDFの官製様式忠実再現 | 座標差し込みの工数・日本語フォント・年度様式差替え |
 | A-3 | SQLCipher採否 | 暗号化の性能・鍵管理。MVPは平文＋ディスク暗号で代替も可 |
-| A-4 | e-Tax送信系 | 様式別仕様・XMLDSig・NFCは別途。Phase 5に隔離 |
-| A-5 | 直接法の按分仕訳整合 | [depreciation §8] 台帳全額 vs 経費按分の二重管理方針 |
+| A-4 | 作成コーナーの年次の変更 | 画面の名前と欄が毎年1月に変わりうる。[filing-corner-mapping §6] の手順で突き合わせる |
 | A-6 | 接続キャッシュ上限 | 多ユーザー時のSQLite接続数・メモリ。LRU上限とWAL運用 |
 | A-7 | EC取得スキルの外部依存 | 取得は本体外（スキル＋LLM）。LLM抽出の金額誤りは生証跡保存＋draft承認で封じる。配布はスキル単位（§9） |
 

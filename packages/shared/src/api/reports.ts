@@ -23,6 +23,8 @@ export interface AccountBalanceRow {
   categoryName: string
   itemName: string
   normalBalance: Side
+  /** 区分の合計から差し引く科目（減価償却累計額・売上値引など）。 */
+  contra: boolean
   totalDebit: Yen
   totalCredit: Yen
   /** normal_balance 方向の残高（正＝通常側、負＝逆側）。 */
@@ -32,17 +34,52 @@ export interface AccountBalanceRow {
   lineCode: string | null
 }
 
+/** 試算表の1行。balance は期間の終わりの残高。 */
+export interface TrialBalanceRow extends Omit<AccountBalanceRow, 'totalDebit' | 'totalCredit'> {
+  /** 期間の始まりの残高（通年なら前期繰越）。 */
+  opening: Yen
+  /** 期間中の借方・貸方の合計。 */
+  debit: Yen
+  credit: Yen
+  /** 補助科目ごとの内訳。補助科目を使っていない科目では空。 */
+  subs: TrialSubRow[]
+}
+/** 補助科目を付けずに入れた分の呼び名と、元帳の行き先で補助科目の id の代わりに使う番号（id は1から始まる）。 */
+export const NO_SUB_ACCOUNT = '補助科目なし'
+export const NO_SUB_ID = 0
+/** 試算表の、補助科目1つの行。補助科目を付けずに入れた分は subAccountId が null。 */
+export interface TrialSubRow {
+  subAccountId: number | null
+  name: string
+  opening: Yen
+  debit: Yen
+  credit: Yen
+  balance: Yen
+}
 export interface TrialBalance {
-  rows: AccountBalanceRow[]
+  rows: TrialBalanceRow[]
+  /** 期間中の借方・貸方の合計（全科目）。 */
   totalDebit: Yen
   totalCredit: Yen
-  /** Σ借方 = Σ貸方 なら true（貸借一致）。 */
+  /** 期間中の Σ借方 = Σ貸方 なら true（貸借一致）。 */
   balanced: boolean
+  /** 開始残高の借方合計 − 貸方合計。0 でなければ開始残高の入力が揃っていない。 */
+  openingDifference: Yen
 }
 
+/** 損益計算書・貸借対照表の区分の中の1行。 */
+export interface SectionRow extends Omit<AccountBalanceRow, 'totalDebit' | 'totalCredit'> {
+  /** 区分の合計に加わる額。差し引く科目（contra）は負になる。 */
+  amount: Yen
+}
+/** 貸借対照表の1行。 */
+export interface BsRow extends SectionRow {
+  /** 期首の額（符号は amount と同じ決まり）。 */
+  opening: Yen
+}
 export interface PlSectionView {
   section: string
-  rows: AccountBalanceRow[]
+  rows: SectionRow[]
   total: Yen
 }
 export interface ProfitAndLoss {
@@ -59,8 +96,10 @@ export interface ProfitAndLoss {
 
 export interface BsSectionView {
   section: string
-  rows: AccountBalanceRow[]
+  rows: BsRow[]
   total: Yen
+  /** 期首の合計。 */
+  opening: Yen
 }
 export interface BalanceSheet {
   assets: BsSectionView[]
@@ -81,24 +120,43 @@ export interface TrendRow {
   accountName: string
   reportType: ReportType
   section: string
-  normalBalance: Side
-  /** 各月の発生高（normal_balance 方向の純増減）。長さ = months.length。 */
+  /** 区分の合計から差し引く科目。 */
+  contra: boolean
+  /** 期首の残高（損益の科目は0）。 */
+  opening: Yen
+  /**
+   * 損益の科目は月ごとの発生額、貸借の科目は月末の残高。長さ = months.length。
+   * opening・monthly・total とも、区分の合計から差し引く科目は負。
+   */
   monthly: Yen[]
-  /** 期間合計（monthly の総和）。 */
+  /** 損益の科目は1年の合計、貸借の科目は期末の残高。 */
   total: Yen
 }
 export interface MonthlyTrend {
-  /** 会計年度の月ラベル（YYYY-MM、期首→期末）。 */
+  /** 会計年度の月（YYYY-MM、期首→期末）。 */
   months: string[]
   rows: TrendRow[]
+  /** 確定済みの仕訳がある最後の月。1件も無ければ null。 */
+  lastMonth: string | null
+  /** 期末の家事按分の仕訳で、最後の月の経費から除いた額。入れていなければ 0。 */
+  household: Yen
 }
 
 export interface LedgerRow {
   entryId: number
+  /** 伝票番号。付けていなければ、仕訳帳の No. は entryId。 */
+  slipNo: string | null
   entryDate: string
   description: string | null
-  /** 相手科目名（複数なら「諸口」）。 */
+  /** この行の補助科目。 */
+  subAccountName: string | null
+  /** 相手科目（この行と反対側の科目。複数なら「諸口」）。 */
   counterAccount: string
+  /** 相手科目の補助科目。1つに決まるときだけ。 */
+  counterSubAccount: string | null
+  counterpartyName: string | null
+  /** 税区分の名前。 */
+  taxCategoryLabel: string | null
   debit: Yen
   credit: Yen
   /** その行までの normal_balance 方向の累積残高。 */
@@ -113,7 +171,8 @@ export interface GeneralLedger {
   closingBalance: Yen
 }
 export interface SubLedger {
-  subAccountId: number
+  /** null は、補助科目を付けずに入れた分。 */
+  subAccountId: number | null
   subAccountName: string
   accountId: number
   accountName: string
@@ -136,7 +195,7 @@ export interface TaxSalesRow {
   taxAmount: Yen // 消費税額
   count: number
 }
-/** 税率別の課税標準額（税抜・通常売上のみ）。simplifiedTax.base への入力源。 */
+/** 税率別の課税売上（税抜・通常売上のみ）。 */
 export interface TaxSalesBase {
   rate: number
   net: Yen
@@ -154,7 +213,7 @@ export interface TaxExcludedPlRow {
   accountId: number
   accountName: string
   section: string
-  normalBalance: Side
+  /** 差し引く科目（売上値引など）は負。 */
   gross: Yen
   tax: Yen
   net: Yen
@@ -172,6 +231,7 @@ export interface TaxExcludedProfitAndLoss {
   sales: TaxExcludedPlSection
   costOfSales: TaxExcludedPlSection
   expenses: TaxExcludedPlSection
+  otherIncome: TaxExcludedPlSection
   /** 税抜（本体）ベース。 */
   grossProfitNet: Yen
   netIncomeNet: Yen
@@ -189,7 +249,7 @@ export interface DepartmentMatrixRow {
   accountName: string
   reportType: ReportType
   section: string
-  normalBalance: Side
+  /** 差し引く科目（減価償却累計額・売上値引など）は負。 */
   byDept: Yen[]
   total: Yen
 }
@@ -214,10 +274,11 @@ export interface DepartmentProfitAndLoss {
   sales: DepartmentPlSection
   costOfSales: DepartmentPlSection
   expenses: DepartmentPlSection
+  otherIncome: DepartmentPlSection
   /** 売上総利益 = 売上 − 売上原価（部門別）。 */
   grossProfitByDept: Yen[]
   grossProfit: Yen
-  /** 当期所得（控除前所得金額）= 売上総利益 − 経費（部門別）。 */
+  /** 当期所得（控除前所得金額）= 売上総利益 − 経費 + 繰戻額等（部門別）。 */
   netIncomeByDept: Yen[]
   netIncome: Yen
 }
@@ -227,19 +288,27 @@ export interface CompareCell {
   prior: Yen
   /** 増減 = 当期 − 前期。 */
   delta: Yen
-  /** 増減率(%) = 増減 / |前期| ×100（小数1桁）。前期が0なら null（'—' 表示）。 */
+  /** 増減率(%) = 増減 ÷ 前期 ×100（小数1桁）。率で比べられないとき（前期が0以下・1000%以上）は null（'—' 表示）。 */
   deltaPct: number | null
 }
-/** 1科目の比較行（当期/前期いずれかに存在すれば現れる。欠けた側は0）。 */
+/** 1科目の比較行（当期/前期いずれかに存在すれば現れる。欠けた側は0、差し引く科目は負）。 */
 export interface ComparativeRow extends CompareCell {
   accountId: number
   accountName: string
   section: string
+  /** 区分の合計から差し引く科目。 */
+  contra: boolean
+}
+/** 比べる試算表の、補助科目1つの行。 */
+export interface ComparativeSubRow extends CompareCell, Pick<TrialSubRow, 'subAccountId' | 'name'> {}
+export interface ComparativeTrialRow extends ComparativeRow {
+  /** 補助科目ごとの内訳。どちらの年も補助科目を使っていない科目では空。 */
+  subs: ComparativeSubRow[]
 }
 export interface ComparativeTrialBalance {
   /** 比較対象（前期）が存在するか。false なら前期列は全て0。 */
   hasPrior: boolean
-  rows: ComparativeRow[]
+  rows: ComparativeTrialRow[]
   totalDebit: CompareCell
   totalCredit: CompareCell
 }

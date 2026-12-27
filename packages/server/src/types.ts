@@ -40,7 +40,7 @@ export type {
 } from './import/ecServices.js'
 
 // 申告の提出支援（filing spec）。precheck・入力指示書・完了記録の応答型。
-export type { FilingPrecheck, FilingIssue, FilingInstructionSheet, FilingRecord } from './filing/service.js'
+export type { FilingPrecheck, FilingIssue, FilingInstructionSheet, FilingRecord, FilingSheetGroup } from '@kanean/shared'
 
 export type { BookInfo } from './books/resolve.js'
 
@@ -49,6 +49,7 @@ export type { AppMode } from './appMode/appMode.js'
 // マスタ（連携サービス）と会計年度。MCP の GET /api/services / /api/services/catalog /
 // /api/fiscal-years が手書きコピーしていた契約面（issue #163）。
 export type { LinkedService } from './masters/services.js'
+export type { RegisteredService } from '@kanean/shared'
 export type { ServiceCatalogEntry } from './services/catalog.js'
 export type { FiscalYearView } from './fiscalYear/setup.js'
 

@@ -1,100 +1,110 @@
-/** 左サイドナビ（グループ見出し付き）。 */
-import { COLORS } from '../lib/styles.js'
-import type { AppMode, BookInfo, FiscalYearView } from '../api.js'
-import { NAV, type TabKey } from './nav.js'
+import { SCREEN_LABELS } from '@kanean/shared'
+import { api } from '../api.js'
+import { todayIso } from '../lib/date.js'
+import { useQuery } from '../lib/query.js'
+import { drawsWindowBar } from '../lib/shell.js'
+import { useWorkspace } from '../lib/workspace.js'
+import { Icon } from '../ui/Icon.js'
+import { Menu, type MenuItem } from '../ui/overlay.js'
+import { NAV, navItemOf, SETTINGS_ITEM, type NavItem, type TabKey } from './nav.js'
 import { formatHash } from './route.js'
+import { useStartNextYear } from './startNextYear.js'
+import { WindowBar } from './WindowBar.js'
 
-/** "2025-01-01" → "2025年1月1日"（先頭ゼロを落として表記）。 */
-function jpDate(iso: string): string {
-  const [y, m, d] = iso.split('-')
-  return `${y}年${Number(m)}月${Number(d)}日`
-}
-
-/** 会計期間の短い表記。同一年なら終端の年を省く: "2025年1月1日〜12月31日"。 */
-function fiscalRangeLabel(start: string, end: string): string {
-  const [, em, ed] = end.split('-')
-  const endStr = start.slice(0, 4) === end.slice(0, 4) ? `${Number(em)}月${Number(ed)}日` : jpDate(end)
-  return `${jpDate(start)}〜${endStr}`
-}
-
-const GROUP_LABEL: React.CSSProperties = {
-  fontSize: 11,
-  color: COLORS.muted,
-  fontWeight: 600,
-  letterSpacing: '0.04em',
-  padding: '0 14px',
-  margin: '14px 0 4px',
-}
-
-export function Sidebar({
-  tab,
-  mode,
-  book,
-  onCloseBook,
-  fiscalYear,
-}: {
-  tab: TabKey
-  /** アプリモード。じぶんの帳簿では帳簿の切替・作成を出さない（アクティブは常に1冊）。 */
-  mode: AppMode
-  /** 現在対象の帳簿。 */
-  book: BookInfo
-  /** 事務所モードのみ。帳簿選択画面へ戻る（切替もこの経路を通る＝黙って切り替わらない）。 */
-  onCloseBook?: () => void
-  /** 現在開いている会計年度（未取得・未設定なら表示しない）。 */
-  fiscalYear: FiscalYearView | null
-}) {
-  return (
-    <aside
-      style={{
-        width: 220,
-        flexShrink: 0,
-        background: COLORS.bgSubtle,
-        borderRight: `1px solid ${COLORS.border}`,
-        display: 'flex',
-        flexDirection: 'column',
-        position: 'sticky',
-        top: 0,
-        alignSelf: 'flex-start',
-        height: '100vh',
-        overflowY: 'auto',
-      }}
-    >
-      <div style={{ padding: '16px 14px 2px', fontWeight: 700, fontSize: 20, color: COLORS.ok }}>Kanean</div>
-      {fiscalYear && (
-        <div style={{ padding: '0 14px 8px', fontSize: 11, lineHeight: 1.4, color: COLORS.muted }}>
-          会計年度 {fiscalYear.startDate.slice(0, 4)}年
-          <br />
-          <span style={{ color: COLORS.muted }}>{fiscalRangeLabel(fiscalYear.startDate, fiscalYear.endDate)}</span>
-        </div>
+/** 左のナビ。上から、開いている帳簿と年度・検索・画面の一覧・設定。 */
+export function Sidebar({ tab, onSearch }: { tab: TabKey; onSearch: () => void }) {
+  const { mode, book, closeBook } = useWorkspace()
+  const current = navItemOf(tab).key
+  const drafts = useQuery('draftCount', null, api.draftCount, true).data?.count ?? 0
+  const link = (item: NavItem) => (
+    // 画面の中の開きかけ（元帳など）は引き継がず、その画面の最初から開く。
+    <a key={item.key} href={formatHash({ tab: item.key })} className={item.key === current ? 'nav-item active' : 'nav-item'} aria-current={item.key === current ? 'page' : undefined}>
+      <Icon name={item.icon} />
+      {SCREEN_LABELS[item.key]}
+      {item.key === 'services' && drafts > 0 && (
+        <span className="count" title={`確認待ちの仕訳が${drafts}件あります`}>
+          {drafts}
+        </span>
       )}
-      <nav style={{ flex: 1, paddingBottom: 12 }}>
+    </a>
+  )
+  return (
+    <aside className="sidebar">
+      {drawsWindowBar && <WindowBar />}
+      <div className="sidebar-head">
+        {!drawsWindowBar && (
+          <a className="brand" href={formatHash({ tab: 'home' })}>
+            Kanean
+          </a>
+        )}
+        <div className="row between book-name">
+          <span className="ellipsis" title={book.name}>
+            {book.name}
+          </span>
+          {mode === 'office' && closeBook && (
+            <button type="button" className="btn-link small nowrap" onClick={closeBook}>
+              切り替え
+            </button>
+          )}
+        </div>
+        <YearMenu />
+        <button type="button" className="btn search-button" onClick={onSearch}>
+          <Icon name="search" />
+          <span className="grow">検索・移動</span>
+          <span className="kbd">⌘K</span>
+        </button>
+      </div>
+      <nav className="sidebar-nav">
         {NAV.map((g) => (
-          <div key={g.group || '_home'}>
-            {g.group && <div style={GROUP_LABEL}>{g.group}</div>}
-            {g.items.map((it) => (
-              // 実アンカー（issue #248）。セグメントを付けない `#<tab>` へ飛ぶ＝タブ遷移で元帳等を閉じる。
-              <a key={it.key} href={formatHash({ tab: it.key })} className={tab === it.key ? 'nav-item active' : 'nav-item'}>
-                {it.label}
-              </a>
-            ))}
+          <div key={g.group}>
+            {g.group && <div className="nav-group">{g.group}</div>}
+            {g.items.map(link)}
           </div>
         ))}
       </nav>
-      <div style={{ padding: '10px 14px', borderTop: `1px solid ${COLORS.border}`, fontSize: 13, color: COLORS.muted }}>
-        <div style={{ marginBottom: 4, color: COLORS.muted, fontSize: 11 }}>帳簿</div>
-        <div style={{ color: COLORS.sub, fontWeight: mode === 'office' ? 600 : 400 }}>{book.name}</div>
-        {/* 事務所モードのみ切替を出す。select で黙って切り替えるのではなく帳簿選択画面へ戻す
-            ＝どの顧問先を開いているかを毎回意識させる（web-app spec）。 */}
-        {mode === 'office' && onCloseBook && (
-          <button
-            onClick={onCloseBook}
-            className="btn"
-            style={{ borderColor: COLORS.border, marginTop: 6, width: '100%', fontSize: 13, padding: '3px 4px' }}
-          >
-            帳簿を切り替える
-          </button>
-        )}
-      </div>
+      <div className="sidebar-foot">{link(SETTINGS_ITEM)}</div>
     </aside>
   )
 }
+
+/** 次の年度を始められる時期か。年末の準備から（10月以降）。開いている年度が2本あるうちは始められない。 */
+function canStartNext(latest: { year: number; status: string }, openCount: number): boolean {
+  return latest.status === 'open' && openCount === 1 && todayIso() >= `${latest.year}-10-01`
+}
+
+function YearMenu() {
+  const { years, year, selectYear } = useWorkspace()
+  const latest = years[years.length - 1]
+  const startNext = useStartNextYear()
+  const items: MenuItem[] = years.toReversed().map((y) => ({
+    label: (
+      <>
+        <span className="grow">{y.year}年度</span>
+        <YearBadge status={y.status} />
+      </>
+    ),
+    icon: y.id === year.id ? 'check' : 'calendar',
+    active: y.id === year.id,
+    onSelect: () => selectYear(y.year),
+  }))
+  if (canStartNext(latest, years.filter((y) => y.status === 'open').length)) {
+    items.push({ label: `${latest.year + 1}年度を始める`, icon: 'plus', onSelect: () => void startNext(), separated: true })
+  }
+  return (
+    <Menu
+      className="btn year-button"
+      label={`会計年度: ${year.year}年度`}
+      items={items}
+      button={
+        <>
+          <span className="strong">{year.year}年度</span>
+          <YearBadge status={year.status} />
+          <span className="grow" />
+          <Icon name="down" size={12} />
+        </>
+      }
+    />
+  )
+}
+
+const YearBadge = ({ status }: { status: string }) => (status === 'open' ? <span className="badge ok">記帳中</span> : <span className="badge">締め済み</span>)

@@ -1,7 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { ok, problem } from '../result.js'
-import type { LinkedService, ServiceCatalogEntry } from '../apiTypes.js'
+import type { LinkedService, RegisteredService, ServiceCatalogEntry } from '../apiTypes.js'
 import { bookArg, defineTool, type ToolDeps } from './register.js'
 
 /**
@@ -54,6 +54,7 @@ export function registerServiceTools(server: McpServer, deps: ToolDeps): void {
       title: '連携サービスを追加',
       description:
         '連携サービス（EC・銀行口座・カード）を登録する。補助科目が自動で作られる。' +
+        '同じ名前の補助科目がもうあれば、新しく作らずにその続きにする。' +
         'serviceKey は kanean_list_linked_services が返す候補から選ぶ。' +
         '**どのサービスを登録するかは利用者に確認してから呼ぶこと**。',
       inputSchema: {
@@ -81,7 +82,7 @@ export function registerServiceTools(server: McpServer, deps: ToolDeps): void {
         })
       }
 
-      const { service } = await call<{ service: LinkedService }>('/api/services', {
+      const { service, continued } = await call<RegisteredService>('/api/services', {
         method: 'POST',
         body: { serviceKey: args.serviceKey, name: args.name ?? null },
       })
@@ -89,7 +90,9 @@ export function registerServiceTools(server: McpServer, deps: ToolDeps): void {
       return ok({
         data: service,
         nextActions: [
-          `${service.accountName} の補助科目「${service.name}」として登録した（accountRef: ${service.accountRef}）`,
+          continued
+            ? `${service.accountName} にもうあった補助科目「${service.name}」の続きにした（accountRef: ${service.accountRef}）`
+            : `${service.accountName} の補助科目「${service.name}」として登録した（accountRef: ${service.accountRef}）`,
           '明細の取込は Kanean の「連携サービス」画面から行う',
         ],
         openInApp: 'services',

@@ -12,6 +12,7 @@ import {
   profitAndLoss,
   balanceSheet,
   generalLedger,
+  ledgerWithoutSub,
   subLedger,
   monthlyTrend,
   taxSalesSummary,
@@ -25,6 +26,9 @@ import {
 } from '../reports.js'
 import { createManualEntry } from '../../journal/manualEntry.js'
 import { createDepartment } from '../../masters/departments.js'
+import { createSubAccount } from '../../masters/subAccounts.js'
+import { postProration, upsertProrationSetting } from '../../proration/proration.js'
+import { updateTaxProfile } from '../../taxreturn/profile.js'
 
 let tmp: string
 const USER = 'u_reports'
@@ -77,7 +81,7 @@ function setup() {
     { account: '水道光熱費', side: 'debit', amount: 99999 },
     { account: '普通預金', side: 'credit', amount: 99999 },
   ])
-  return { db, fy }
+  return { db, fy, addEntry }
 }
 
 describe('帳票（試算表 / P&L / B/S / 元帳）', () => {
@@ -93,24 +97,56 @@ describe('帳票（試算表 / P&L / B/S / 元帳）', () => {
     expect(tb.rows.find((r) => r.accountName === '売上高')!.balance).toBe(330000)
   })
 
-  it('期間試算表: from あり=期間発生高（開始残高なし）、to のみ=期末時点累計', () => {
+  it('期間を指定すると、期間の始まりの残高・期間中の増減・終わりの残高になる', () => {
     const { db, fy } = setup()
     db.insert(openingBalances).values({ fiscalYearId: fy.id, accountId: accId(db, '普通預金'), side: 'debit', amount: 100000 }).run()
     // setup: 6/1 入金330,000 / 7/15 電気代-11,000（confirmed）。draft は常に除外。
+    const cash = (period?: { from?: string; to?: string }) => {
+      const r = trialBalance(db, fy.id, period).rows.find((x) => x.accountName === '普通預金')!
+      return [r.opening, r.debit, r.credit, r.balance]
+    }
+    expect(cash()).toEqual([100000, 330000, 11000, 419000])
+    expect(cash({ from: '2026-06-01', to: '2026-06-30' })).toEqual([100000, 330000, 0, 430000])
+    expect(cash({ from: '2026-07-01', to: '2026-07-31' })).toEqual([430000, 0, 11000, 419000])
+    expect(cash({ to: '2026-06-30' })).toEqual([100000, 330000, 0, 430000])
 
-    // 6月のみ（発生高）: 入金330,000 のみ。開始残高は含めない。
+    // 期間中に動きの無い科目は出さない（6月の時点で電気代は無い）
     const june = trialBalance(db, fy.id, { from: '2026-06-01', to: '2026-06-30' })
-    expect(june.rows.find((r) => r.accountName === '普通預金')!.balance).toBe(330000)
-    expect(june.rows.find((r) => r.accountName === '水道光熱費')).toBeUndefined() // 7月の電気代は範囲外
+    expect(june.rows.find((r) => r.accountName === '水道光熱費')).toBeUndefined()
     expect(june.balanced).toBe(true)
+    // 開始残高を片側しか入れていないことは、期間中の貸借とは別に知らせる
+    expect(june.openingDifference).toBe(100000)
+  })
 
-    // 6/30 時点の累計（to のみ）: 開始残高100,000 + 6月入金330,000 = 430,000。
-    const asOfJune = trialBalance(db, fy.id, { to: '2026-06-30' })
-    expect(asOfJune.rows.find((r) => r.accountName === '普通預金')!.balance).toBe(430000)
-
-    // 7/31 時点の累計: 100,000 + 330,000 − 11,000 = 419,000。
-    const asOfJuly = trialBalance(db, fy.id, { to: '2026-07-31' })
-    expect(asOfJuly.rows.find((r) => r.accountName === '普通預金')!.balance).toBe(419000)
+  it('補助科目を使っている科目には、補助科目ごとの内訳を付ける。付けずに入れた分は最後に並べる', () => {
+    const { db, fy, addEntry } = setup()
+    const receivable = accId(db, '売掛金')
+    const [minato, sora] = ['ミナト', 'ソラノワ'].map((name) => createSubAccount(db, { accountId: receivable, name }))
+    createSubAccount(db, { accountId: receivable, name: '使っていない' })
+    db.insert(openingBalances).values({ fiscalYearId: fy.id, accountId: receivable, subAccountId: sora, side: 'debit', amount: 1000 }).run()
+    const sale = (subAccountId: number, amount: number) =>
+      createManualEntry(db, {
+        fiscalYearId: fy.id,
+        entryDate: '2026-02-28',
+        lines: [
+          { side: 'debit', accountId: receivable, subAccountId, amount },
+          { side: 'credit', accountId: accId(db, '売上高'), amount },
+        ],
+      })
+    sale(minato, 3000)
+    addEntry('2026-03-31', '入金', 'confirmed', [
+      { account: '普通預金', side: 'debit', amount: 800 },
+      { account: '売掛金', side: 'credit', amount: 800 },
+    ])
+    const rowOf = (name: string, period?: { from: string }) => trialBalance(db, fy.id, period).rows.find((r) => r.accountName === name)!
+    expect(rowOf('売掛金')).toMatchObject({ opening: 1000, debit: 3000, credit: 800, balance: 3200 })
+    expect(rowOf('売掛金').subs).toEqual([
+      { subAccountId: minato, name: 'ミナト', opening: 0, debit: 3000, credit: 0, balance: 3000 },
+      { subAccountId: sora, name: 'ソラノワ', opening: 1000, debit: 0, credit: 0, balance: 1000 },
+      { subAccountId: null, name: '補助科目なし', opening: 0, debit: 0, credit: 800, balance: -800 },
+    ])
+    expect(rowOf('普通預金').subs).toEqual([])
+    expect(rowOf('売掛金', { from: '2026-03-01' }).subs[0]).toMatchObject({ opening: 3000, debit: 0, balance: 3000 })
   })
 
   it('不正な期間（形式不正・from>to）は拒否し、空の貸借一致を誤って返さない', () => {
@@ -120,7 +156,7 @@ describe('帳票（試算表 / P&L / B/S / 元帳）', () => {
     expect(() => trialBalance(db, fy.id, { from: '2026-07-01', to: '2026-06-01' })).toThrow(/from は to 以前/)
   })
 
-  it('月次推移表: 暦年12ヶ月・科目ごとの月次発生高と合計', () => {
+  it('月次推移表: 暦年12ヶ月。損益は月ごとの発生額、貸借は月末の残高', () => {
     const { db, fy } = setup()
     // setup: 6/1 普通預金+330,000/売上高 、7/15 水道光熱費11,000/普通預金。draft は除外。
     const trend = monthlyTrend(db, fy.id)
@@ -138,9 +174,19 @@ describe('帳票（試算表 / P&L / B/S / 元帳）', () => {
     expect(utils.total).toBe(11000)
 
     const bank = trend.rows.find((r) => r.accountName === '普通預金')!
-    expect(bank.monthly[5]).toBe(330000) // 6月入金（借方=normal debit）
-    expect(bank.monthly[6]).toBe(-11000) // 7月出金
+    expect(bank.monthly.slice(4)).toEqual([0, 330000, 319000, 319000, 319000, 319000, 319000, 319000]) // 5月末から
     expect(bank.total).toBe(319000)
+    expect(trend.lastMonth).toBe('2026-07')
+    expect(trend.household).toBe(0)
+  })
+
+  it('月次推移表は、期末の家事按分で経費から除いた額も持つ（最後の月の経費だけが小さくなる理由）', () => {
+    const { db, fy } = setup()
+    upsertProrationSetting(db, { fiscalYearId: fy.id, accountId: db.select().from(accounts).where(eq(accounts.name, '水道光熱費')).all()[0].id, businessRatio: 30 })
+    postProration(db, fy.id)
+    const trend = monthlyTrend(db, fy.id)
+    expect(trend.household).toBe(7700)
+    expect(trend.rows.find((r) => r.accountName === '水道光熱費')!.monthly.slice(6)).toEqual([11000, 0, 0, 0, 0, -7700])
   })
 
   it('損益計算書: 売上 − 経費 = 当期所得', () => {
@@ -159,6 +205,38 @@ describe('帳票（試算表 / P&L / B/S / 元帳）', () => {
     expect(bs.netIncome).toBe(319000)
     expect(bs.totalEquity).toBe(319000) // 資本0 + 当期所得
     expect(bs.balanced).toBe(true)
+  })
+
+  it('貸借対照表は科目までで、補助科目ごとの内訳を返さない', () => {
+    const { db, fy } = setup()
+    const accountId = accId(db, '普通預金')
+    db.insert(openingBalances).values({ fiscalYearId: fy.id, accountId, subAccountId: createSubAccount(db, { accountId, name: 'みどり銀行' }), side: 'debit', amount: 100000 }).run()
+    expect(trialBalance(db, fy.id).rows[0].subs).toHaveLength(2)
+    expect(balanceSheet(db, fy.id).assets[0].rows[0]).not.toHaveProperty('subs')
+  })
+
+  it('貸借対照表: 期首と、指定した日の残高を並べる。事業主貸は資産側・減価償却累計額は負', () => {
+    const { db, fy, addEntry } = setup()
+    const opening = (account: string, side: 'debit' | 'credit', amount: number) =>
+      db.insert(openingBalances).values({ fiscalYearId: fy.id, accountId: accId(db, account), side, amount }).run()
+    opening('普通預金', 'debit', 100000)
+    opening('車両運搬具', 'debit', 500000)
+    opening('減価償却累計額', 'credit', 200000)
+    opening('元入金', 'credit', 400000)
+    addEntry('2026-06-10', '生活費', 'confirmed', [
+      { account: '事業主貸', side: 'debit', amount: 50000 },
+      { account: '普通預金', side: 'credit', amount: 50000 },
+    ])
+    const june = balanceSheet(db, fy.id, '2026-06-30')
+    expect(june.assets.map((s) => [s.section, s.opening, s.total])).toEqual([
+      ['流動資産', 100000, 380000],
+      ['固定資産', 300000, 300000],
+      ['事業主貸', 0, 50000],
+    ])
+    expect(june.assets[1].rows.map((r) => [r.accountName, r.amount])).toEqual([['車両運搬具', 500000], ['減価償却累計額', -200000]])
+    expect(june.netIncome).toBe(330000) // 7月の電気代はまだ
+    expect(june.balanced).toBe(true)
+    expect(balanceSheet(db, fy.id).totalAssets).toBe(719000)
   })
 
   it('総勘定元帳: 時系列で累積残高（普通預金）', () => {
@@ -180,9 +258,9 @@ describe('帳票（試算表 / P&L / B/S / 元帳）', () => {
     expect(trialBalance(db, fy.id).rows.find((r) => r.accountName === '普通預金')!.balance).toBe(419000)
   })
 
-  it('総勘定元帳: 相手が複数の複合仕訳は諸口（id 一致で解決）', () => {
+  it('総勘定元帳: 相手科目は反対側の科目。複数あれば諸口', () => {
     const { db, fy } = setup()
-    // 借)普通預金 9,800 / 借)支払手数料 200 / 貸)売上高 10,000。普通預金 から見た相手は2科目→諸口。
+    // 借)普通預金 9,800 ＋ 支払手数料 200 / 貸)売上高 10,000
     createManualEntry(db, {
       fiscalYearId: fy.id,
       entryDate: '2026-09-01',
@@ -192,10 +270,28 @@ describe('帳票（試算表 / P&L / B/S / 元帳）', () => {
         { side: 'credit', accountId: accId(db, '売上高'), amount: 10000 },
       ],
     })
-    const led = generalLedger(db, fy.id, accId(db, '普通預金'))
-    expect(led.rows.find((r) => r.entryDate === '2026-09-01')!.counterAccount).toBe('諸口')
-    // 単一相手は科目名そのまま（既存挙動を維持）。
-    expect(led.rows.find((r) => r.entryDate === '2026-06-01')!.counterAccount).toBe('売上高')
+    const counter = (account: string) =>
+      generalLedger(db, fy.id, accId(db, account)).rows.find((r) => r.entryDate === '2026-09-01')!.counterAccount
+    expect(counter('普通預金')).toBe('売上高')
+    expect(counter('支払手数料')).toBe('売上高')
+    expect(counter('売上高')).toBe('諸口')
+  })
+
+  it('総勘定元帳: 同じ科目の補助科目どうしの振替は、相手の補助科目まで出す', () => {
+    const { db, fy } = setup()
+    const bank = accId(db, '普通預金')
+    const sub = (name: string) =>
+      db.insert(subAccounts).values({ accountId: bank, name, isActive: true, sortOrder: 0, createdAt: 'x', updatedAt: 'x' }).returning().all()[0].id
+    const [from, to] = [sub('メイン口座'), sub('納税用口座')]
+    createManualEntry(db, {
+      fiscalYearId: fy.id,
+      entryDate: '2026-09-02',
+      lines: [
+        { side: 'debit', accountId: bank, subAccountId: to, amount: 5000 },
+        { side: 'credit', accountId: bank, subAccountId: from, amount: 5000 },
+      ],
+    })
+    expect(subLedger(db, fy.id, from).rows).toMatchObject([{ counterAccount: '普通預金', counterSubAccount: '納税用口座', credit: 5000 }])
   })
 })
 
@@ -273,6 +369,42 @@ describe('補助元帳（subLedger / F-BOK-2）', () => {
     expect(row.counterAccount).toBe('売上高') // 普通預金 が相手に出ない
   })
 
+  it('補助科目を付けずに入れた分だけの元帳も出せる', () => {
+    const { db, fy, addEntry } = setup()
+    const receivable = accId(db, '売掛金')
+    const minato = createSubAccount(db, { accountId: receivable, name: 'ミナト' })
+    db.insert(openingBalances).values({ fiscalYearId: fy.id, accountId: receivable, side: 'debit', amount: 500 }).run()
+    createManualEntry(db, {
+      fiscalYearId: fy.id,
+      entryDate: '2026-02-28',
+      lines: [
+        { side: 'debit', accountId: receivable, subAccountId: minato, amount: 3000 },
+        { side: 'credit', accountId: accId(db, '売上高'), amount: 3000 },
+      ],
+    })
+    addEntry('2026-03-31', '入金', 'confirmed', [
+      { account: '普通預金', side: 'debit', amount: 800 },
+      { account: '売掛金', side: 'credit', amount: 800 },
+    ])
+    const loose = ledgerWithoutSub(db, fy.id, receivable)
+    expect(loose).toMatchObject({ subAccountId: null, subAccountName: '補助科目なし', accountName: '売掛金', openingBalance: 500, closingBalance: -300, rows: [{ credit: 800, balance: -300 }] })
+    expect(subLedger(db, fy.id, minato)).toMatchObject({ openingBalance: 0, closingBalance: 3000 })
+  })
+
+  it('期間を指定すると、その前の動きを繰越にまとめる', () => {
+    const { db, fy, addEntry } = setup()
+    for (const [date, amount] of [['2026-01-31', 100], ['2026-02-28', 200], ['2026-03-31', 400]] as const) {
+      addEntry(date, date, 'confirmed', [
+        { account: '売掛金', side: 'debit', amount },
+        { account: '売上高', side: 'credit', amount },
+      ])
+    }
+    const receivable = accId(db, '売掛金')
+    expect(generalLedger(db, fy.id, receivable, { from: '2026-02-01', to: '2026-02-28' })).toMatchObject({ openingBalance: 100, rows: [{ debit: 200, balance: 300 }], closingBalance: 300 })
+    expect(generalLedger(db, fy.id, accId(db, '売上高'), { from: '2026-03-01', to: '2026-03-31' })).toMatchObject({ openingBalance: 300, closingBalance: 700 })
+    expect(() => generalLedger(db, fy.id, receivable, { from: '2026-03-01', to: '2026-02-01' })).toThrow()
+  })
+
   it('存在しない補助科目は例外', () => {
     const { db, fy } = setupSub()
     expect(() => subLedger(db, fy.id, 99999)).toThrow(/補助科目/)
@@ -289,9 +421,29 @@ describe('税区分別 課税売上集計（taxSalesSummary / Phase2）', () => 
   }
   const taxCode = (db: DataDb, code: string) => db.select().from(taxCategories).where(eq(taxCategories.code, code)).all()[0].id
 
+  it('輸出免税の売上も並べる。年の途中で課税事業者になった年は、その日からの分だけ', () => {
+    const { db, fy } = setupTax()
+    const sell = (entryDate: string, code: string, amount: number) =>
+      createManualEntry(db, {
+        fiscalYearId: fy.id,
+        entryDate,
+        lines: [
+          { side: 'debit', accountId: accId(db, '現金'), amount },
+          { side: 'credit', accountId: accId(db, '売上高'), amount, taxCategoryId: taxCode(db, code) },
+        ],
+      })
+    sell('2026-06-30', 'SALE_10', 550_000)
+    sell('2026-07-01', 'SALE_10', 110_000)
+    sell('2026-07-01', 'SALE_0', 200_000)
+    const rows = () => taxSalesSummary(db, fy.id).rows.map((r) => [r.code, r.grossAmount, r.taxAmount])
+    expect(rows()).toEqual([['SALE_10', 660_000, 60_000], ['SALE_0', 200_000, 0]])
+    updateTaxProfile(db, fy.id, { taxableFrom: '2026-07-01' })
+    expect(rows()).toEqual([['SALE_10', 110_000, 10_000], ['SALE_0', 200_000, 0]])
+  })
+
   it('課税売上の税区分別に税込/税抜/税額を集計し、税率別課税標準額を出す', () => {
     const { db, fy } = setupTax()
-    const sale10 = taxCode(db, 'SALE_10_C5')
+    const sale10 = taxCode(db, 'SALE_10')
     // 借)現金 11,000 / 貸)売上高 11,000（10%課売・五種）。内税 1,000、税抜 10,000。
     createManualEntry(db, {
       fiscalYearId: fy.id,
@@ -312,7 +464,7 @@ describe('税区分別 課税売上集計（taxSalesSummary / Phase2）', () => 
     })
 
     const s = taxSalesSummary(db, fy.id)
-    const row = s.rows.find((r) => r.code === 'SALE_10_C5')!
+    const row = s.rows.find((r) => r.code === 'SALE_10')!
     expect(row.grossAmount).toBe(33000)
     expect(row.taxAmount).toBe(3000)
     expect(row.netAmount).toBe(30000)
@@ -326,8 +478,8 @@ describe('税区分別 課税売上集計（taxSalesSummary / Phase2）', () => 
 
   it('返還等（返品・値引）は合計で控除する（過大計上しない）', () => {
     const { db, fy } = setupTax()
-    const sale10 = taxCode(db, 'SALE_10_C5')
-    const ret10 = taxCode(db, 'SALE_10_C5_RET')
+    const sale10 = taxCode(db, 'SALE_10')
+    const ret10 = taxCode(db, 'SALE_10_RET')
     // 通常売上 11,000（税抜10,000/税1,000）。
     createManualEntry(db, {
       fiscalYearId: fy.id,
@@ -356,6 +508,26 @@ describe('税区分別 課税売上集計（taxSalesSummary / Phase2）', () => 
     expect(s.baseByRate).toEqual([{ rate: 10, net: 10000, tax: 1000 }])
     // 返還行は表示上は正の額で残る。
     expect(s.rows.find((r) => r.adjustment === 'return')!.grossAmount).toBe(1100)
+  })
+
+  it('売上の取消仕訳（借方の課税売上）は、足さずに差し引く', () => {
+    const { db, fy } = setupTax()
+    const sale10 = taxCode(db, 'SALE_10')
+    const post = (entryDate: string, side: 'debit' | 'credit', amount: number) =>
+      createManualEntry(db, {
+        fiscalYearId: fy.id,
+        entryDate,
+        lines: [
+          { side, accountId: accId(db, '売上高'), amount, taxCategoryId: sale10 },
+          { side: side === 'debit' ? 'credit' : 'debit', accountId: accId(db, '現金'), amount },
+        ],
+      })
+    post('2026-06-01', 'credit', 33000)
+    post('2026-06-02', 'debit', 11000) // 1件を取り消し
+
+    const s = taxSalesSummary(db, fy.id)
+    expect(s.rows.find((r) => r.code === 'SALE_10')).toMatchObject({ grossAmount: 22000, taxAmount: 2000, netAmount: 20000 })
+    expect(s.baseByRate).toEqual([{ rate: 10, net: 20000, tax: 2000 }])
   })
 
   it('仕入（課税仕入）や対象外は集計に含めない（売上の課税のみ）', () => {
@@ -415,7 +587,7 @@ describe('部門別集計（部門別PL / 部門別試算表 / Phase2）', () =>
       { account: '通信費', side: 'debit', amount: 3000 },
       { account: '現金', side: 'credit', amount: 3000 },
     ])
-    return { db, fy, eigyo, kanri }
+    return { db, fy, eigyo, kanri, entry }
   }
 
   it('部門別PL: 列=営業部・管理部・未配賦、部門別の当期所得を算出', () => {
@@ -438,6 +610,23 @@ describe('部門別集計（部門別PL / 部門別試算表 / Phase2）', () =>
     const global = profitAndLoss(db, fy.id)
     expect(pl.netIncomeByDept.reduce((s, v) => s + v, 0)).toBe(global.netIncome)
     expect(pl.netIncome).toBe(global.netIncome)
+  })
+
+  it('売上値引は売上から引き、貸倒引当金戻入は所得に足す（全社の損益計算書と一致する）', () => {
+    const { db, fy, entry, eigyo } = setupDept()
+    entry('2026-06-01', [
+      { account: '売上値引・返品', side: 'debit', amount: 30000, dept: eigyo },
+      { account: '現金', side: 'credit', amount: 30000, dept: eigyo },
+    ])
+    entry('2026-06-02', [
+      { account: '貸倒引当金', side: 'debit', amount: 7000 },
+      { account: '貸倒引当金戻入', side: 'credit', amount: 7000 },
+    ])
+    const pl = departmentProfitAndLoss(db, fy.id)
+    expect(pl.sales.totalByDept).toEqual([300000, 0, 0])
+    expect(pl.sales.rows.find((r) => r.accountName === '売上値引・返品')!.total).toBe(-30000)
+    expect(pl.otherIncome.total).toBe(7000)
+    expect(pl.netIncome).toBe(profitAndLoss(db, fy.id).netIncome)
   })
 
   it('部門別試算表: 部門ごとの残高マトリクスと部門別借貸合計・全体貸借一致', () => {
@@ -529,6 +718,25 @@ describe('部門別集計（部門別PL / 部門別試算表 / Phase2）', () =>
 describe('税抜損益計算書（taxExcludedProfitAndLoss / Phase2）', () => {
   const taxCode = (db: DataDb, code: string) => db.select().from(taxCategories).where(eq(taxCategories.code, code)).all()[0].id
 
+  it('税抜でも前期と比べられる。どちらの年も、消費税を抜いた額どうし', () => {
+    const { db, fy } = setupTaxExcluded()
+    db.insert(fiscalYears).values({ startDate: '2027-01-01', endDate: '2027-12-31', status: 'open', createdAt: 'x' }).run()
+    const next = db.select().from(fiscalYears).all().find((y) => y.id !== fy.id)!
+    createManualEntry(db, {
+      fiscalYearId: next.id,
+      entryDate: '2027-02-01',
+      lines: [
+        { side: 'debit', accountId: accId(db, '現金'), amount: 22000 },
+        { side: 'credit', accountId: accId(db, '売上高'), amount: 22000, taxCategoryId: taxCode(db, 'SALE_10') },
+      ],
+    })
+    const comp = comparativeProfitAndLoss(db, next.id, fy.id, undefined, true)
+    expect(comp.sales.rows).toEqual([expect.objectContaining({ accountName: '売上高', current: 20000, prior: 10000, delta: 10000, deltaPct: 100 })])
+    expect(comp.expenses.rows).toEqual([expect.objectContaining({ accountName: '通信費', current: 0, prior: 1000 })])
+    expect(comp.netIncome).toMatchObject({ current: 20000, prior: 9000 })
+    expect(comparativeProfitAndLoss(db, next.id, fy.id).netIncome).toMatchObject({ current: 22000, prior: 9900 })
+  })
+
   function setupTaxExcluded() {
     const db = new DbRouter().bookDb('u_taxexcl')
     seedDataPlane(db)
@@ -540,7 +748,7 @@ describe('税抜損益計算書（taxExcludedProfitAndLoss / Phase2）', () => {
       entryDate: '2026-06-01',
       lines: [
         { side: 'debit', accountId: accId(db, '現金'), amount: 11000 },
-        { side: 'credit', accountId: accId(db, '売上高'), amount: 11000, taxCategoryId: taxCode(db, 'SALE_10_C5') },
+        { side: 'credit', accountId: accId(db, '売上高'), amount: 11000, taxCategoryId: taxCode(db, 'SALE_10') },
       ],
     })
     // 経費 通信費 1,100（10%課仕・内税100・本体1,000）。
@@ -578,6 +786,30 @@ describe('税抜損益計算書（taxExcludedProfitAndLoss / Phase2）', () => {
   it('税込ベースの当期所得は既存 profitAndLoss と一致（回帰固定）', () => {
     const { db, fy } = setupTaxExcluded()
     const pl = taxExcludedProfitAndLoss(db, fy.id)
+    expect(pl.netIncomeGross).toBe(profitAndLoss(db, fy.id).netIncome)
+  })
+
+  it('売上値引は税ごと売上から引き、貸倒引当金戻入は所得に足す', () => {
+    const { db, fy } = setupTaxExcluded()
+    createManualEntry(db, {
+      fiscalYearId: fy.id,
+      entryDate: '2026-08-01',
+      lines: [
+        { side: 'debit', accountId: accId(db, '売上値引・返品'), amount: 2200, taxCategoryId: taxCode(db, 'SALE_10') },
+        { side: 'credit', accountId: accId(db, '現金'), amount: 2200 },
+      ],
+    })
+    createManualEntry(db, {
+      fiscalYearId: fy.id,
+      entryDate: '2026-08-02',
+      lines: [
+        { side: 'debit', accountId: accId(db, '貸倒引当金'), amount: 7000 },
+        { side: 'credit', accountId: accId(db, '貸倒引当金戻入'), amount: 7000 },
+      ],
+    })
+    const pl = taxExcludedProfitAndLoss(db, fy.id)
+    expect(pl.sales).toMatchObject({ gross: 8800, tax: 800, net: 8000 })
+    expect(pl.netIncomeNet).toBe(8000 - 1000 + 7000)
     expect(pl.netIncomeGross).toBe(profitAndLoss(db, fy.id).netIncome)
   })
 
@@ -723,6 +955,33 @@ describe('前期比較（複数年度比較）', () => {
     expect(cash.delta).toBe(129000)
     expect(comp.totalDebit.current).toBe(trialBalance(db, y2026.id).totalDebit)
     expect(comp.totalDebit.prior).toBe(trialBalance(db, y2025.id).totalDebit)
+  })
+
+  it('期間を指定すると、前期も同じ月日で集計する', () => {
+    const { db, y2025, y2026 } = setupTwoYears()
+    const period = { from: '2026-06-01', to: '2026-07-31' } // 8月の通信費・接待交際費は入らない
+    const pl = comparativeProfitAndLoss(db, y2026.id, y2025.id, period)
+    expect(pl.netIncome).toMatchObject({ current: 319000, prior: 190000 })
+    expect(comparativeBalanceSheet(db, y2026.id, y2025.id, period).netIncome).toMatchObject({ current: 319000, prior: 190000 })
+    const trial = comparativeTrialBalance(db, y2026.id, y2025.id, period)
+    expect(trial.rows.map((r) => r.accountName)).not.toContain('接待交際費')
+  })
+
+  it('月末までの比較は、うるう年の2月でも月末どうしを比べる', () => {
+    const { db, y2025 } = setupTwoYears()
+    const now = '2024-01-01T00:00:00Z'
+    const y2024 = db.insert(fiscalYears).values({ startDate: '2024-01-01', endDate: '2024-12-31', status: 'open', createdAt: now }).returning().all()[0]
+    createManualEntry(db, {
+      fiscalYearId: y2024.id,
+      entryDate: '2024-02-29',
+      lines: [
+        { side: 'debit', accountId: accId(db, '現金'), amount: 1000 },
+        { side: 'credit', accountId: accId(db, '売上高'), amount: 1000 },
+      ],
+    })
+    expect(comparativeProfitAndLoss(db, y2025.id, y2024.id, { from: '2025-02-01', to: '2025-02-28' }).sales.total.prior).toBe(1000)
+    // うるう年の側から見ても、存在しない2月29日で失敗しない。
+    expect(comparativeProfitAndLoss(db, y2024.id, y2025.id, { from: '2024-02-01', to: '2024-02-29' }).sales.total.current).toBe(1000)
   })
 
   it('比較BS: 当期所得・各合計の当期/前期が単年BSに一致', () => {

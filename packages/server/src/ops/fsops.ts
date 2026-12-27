@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
+import Database from 'better-sqlite3'
 
 /**
  * ops/ の FS プリミティブ（issue #145）。backup / restore / exportBook / importBook で
@@ -23,5 +24,21 @@ export function moveDbWithWal(file: string, destDir: string): void {
   for (const suffix of ['', '-wal', '-shm']) {
     const src = file + suffix
     if (fs.existsSync(src)) fs.renameSync(src, path.join(destDir, path.basename(src)))
+  }
+}
+
+/** 帳簿の名前などを、ファイルやフォルダの名前に使える形にする。 */
+export const safeFileName = (name: string): string => name.replace(/[/:\\\p{Cc}]/gu, '_').replace(/^\./, '_')
+
+/** 帳簿の DB に入っている仕訳の件数。読めなければ null（壊れた帳簿を、控えに置き換えようとしていることもある）。 */
+export function countEntriesIn(file: string): number | null {
+  let db: Database.Database | undefined
+  try {
+    db = new Database(file, { fileMustExist: true })
+    return db.prepare('SELECT count(*) FROM journal_entries').pluck().get() as number
+  } catch {
+    return null
+  } finally {
+    db?.close()
   }
 }

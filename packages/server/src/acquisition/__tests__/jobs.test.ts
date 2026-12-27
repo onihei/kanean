@@ -123,8 +123,8 @@ function scrapeResult(over: Partial<ScrapeResult> = {}): ScrapeResult {
     scrapedAt: '2026-08-12T00:00:00Z',
     range: { since: '2026-01-01', until: '2026-06-30' },
     transactions: [
-      { txnDate: '2026-05-10', amount: 3000, direction: 'out', description: 'デンキダイ', balance: 97000 },
-      { txnDate: '2026-05-11', amount: 2000, direction: 'out', description: 'デンキダイ', balance: 95000 },
+      { txnDate: '2026-05-10', amount: 3000, direction: 'out', description: 'マルヤマシヨウテン', balance: 97000 },
+      { txnDate: '2026-05-11', amount: 2000, direction: 'out', description: 'マルヤマシヨウテン', balance: 95000 },
     ],
     warnings: [],
     exitCode: 0,
@@ -295,8 +295,8 @@ describe('取込は分類を待たない', () => {
     const view = startJob(router, BOOK, 'bank_ufj')
     await waitForState(view.jobId, 'done')
 
-    const { items } = listUnclassified(db, fyId)
-    expect(items.map((i) => i.text)).toEqual(['デンキダイ']) // 同じ摘要はまとまる
+    const { items } = listUnclassified(db, [fyId])
+    expect(items.map((i) => i.text)).toEqual(['マルヤマシヨウテン']) // 同じ摘要はまとまる
     expect(items[0].count).toBe(2)
   })
 

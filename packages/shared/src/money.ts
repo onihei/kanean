@@ -4,12 +4,16 @@
  */
 export type Yen = number & { readonly __brand: 'Yen' }
 
-/** 整数（円）から Yen を作る。非整数・非有限・安全整数域外（±2^53超）はエラー。 */
+/** 1件の金額の上限（12桁）。これを超える額は打ち間違いか、別の列の読み違い。合計しても安全な整数に収まる。 */
+export const YEN_MAX = 999_999_999_999
+
+/** 円の金額として受け取れる値か（{@link YEN_MAX} までの整数。マイナスも可）。 */
+export const isYen = (value: unknown): value is number => Number.isSafeInteger(value) && Math.abs(value as number) <= YEN_MAX
+
+/** 整数（円）から Yen を作る。非整数・非有限・安全整数域外（±2^53超）はエラー。符号を反転して生じる -0 は 0 にする。 */
 export function yen(value: number): Yen {
-  if (!Number.isSafeInteger(value)) {
-    throw new RangeError(`Yen must be a safe integer (got ${value})`)
-  }
-  return value as Yen
+  if (!Number.isSafeInteger(value)) throw new RangeError(`円の整数として扱えない金額です（${value}）`)
+  return (value === 0 ? 0 : value) as Yen
 }
 
 /** 端数処理の方向。税額計算・按分で使う（accounting-spec §4.2 / §6）。 */

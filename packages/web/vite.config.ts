@@ -20,7 +20,7 @@ const PDFJS_CONTENT_TYPES: Record<string, string> = {
 /**
  * pdf.js のデコード資材（CIDフォント cMap・JBIG2/CCITT 等の wasm・標準フォント・ICC）を
  * `{base}pdfjs/` 配下で配信する。官製様式テンプレートのフォント/画像の描画に必要
- * （PdfFormPreview が getDocument の cMapUrl/wasmUrl 等で参照）。
+ * （components/pdfSheets が getDocument の cMapUrl/wasmUrl 等で参照）。
  * dev はミドルウェア配信・build は dist へコピー。
  */
 export function pdfjsAssets(): Plugin {
@@ -65,7 +65,8 @@ export function pdfjsAssets(): Plugin {
 }
 
 export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, '../../')
+  // PORT（サーバの待ち受け）は VITE_ で始まらないので、明示して読む。
+  const env = loadEnv(mode, '../../', ['VITE_', 'PORT'])
   const serverPort = env.PORT || '10140'
   return {
     plugins: [react(), pdfjsAssets()],

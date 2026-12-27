@@ -1,30 +1,23 @@
 import type { JournalizeSummary } from '@kanean/shared'
 export type { JournalizeSummary }
 import { SUSPENSE_ACCOUNT } from '../import/precondition.js'
-import { and, eq, like } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import type { DataDb } from '../db/router.js'
-import { requireOpenFiscalYear } from '../db/lookups.js'
-import { findAccountIdByName as accountIdByName } from '../db/lookups.js'
-import {
-  importBatches,
-  rawTransactions,
-  subAccounts,
-  accounts,
-  autoJournalRules,
-  mappingHistory,
-} from '../db/data/schema.js'
-import { suggest, type RuleLike, type HistoryLike } from './suggest.js'
+import { openFiscalYears, requireOpenYearOn } from '../db/lookups.js'
+import { importBatches, rawTransactions, subAccounts, accounts } from '../db/data/schema.js'
+import { counterGuesser, proposalJson, type Guesser } from './counterAccount.js'
 import { createTwoLineDraftEntry } from './draftEntry.js'
-import { classifyInstitutionEntry } from './institutionRules.js'
-import { resolveLineTax } from './lineTax.js'
+import { lineTaxResolver, type LineTaxResolver } from './lineTax.js'
 import { isEcRaw, journalizeEcRow } from '../import/ecImport.js'
 import { isBankSkillRaw, journalizeBankRow } from '../import/bankImport.js'
-import { assertInFiscalPeriod, isInFiscalPeriod, type FiscalPeriod } from './fiscalPeriod.js'
+import { isReceiptRaw, journalizeReceiptRow } from '../import/receiptImport.js'
+import { moveAttachments } from '../attachments/service.js'
+import { isInFiscalPeriod } from './fiscalPeriod.js'
 
 /**
  * 取込明細（raw_transactions）→ draft 仕訳（journal_entries）。data-model §2.8/§2.9。
  * - 取込元口座（account_ref → linked_account_ref の補助科目）を相手の片側に置く。
- * - もう片側はルール/履歴のサジェスト。無ければ「未確定勘定」（後で確認画面で修正）。
+ * - もう片側は推測した相手科目（journal/counterAccount）。推測できなければ「未確定勘定」（確認画面で選ぶ）。
  * - direction: 入金=源泉口座を借方 / 出金=貸方（資産口座の増減）。未払金(カード)も out→貸方で整合。
  * 元帳・試算表・決算は confirmed のみ集計（D-10）。ここでは draft を作る。
  */
@@ -51,41 +44,21 @@ function suspenseAccountId(db: DataDb): number {
 
 type RawRow = typeof rawTransactions.$inferSelect
 
-/** 1バッチ分の仕訳化に共通な文脈（口座・年度・ルール/履歴・同日利息日）。バッチ単位で1回だけ構築する。 */
+/** 1バッチ分の仕訳化に共通な文脈（口座・推測器・税区分）。バッチ単位で1回だけ構築する。 */
 interface JournalizeContext {
-  sourceType: string
   source: SourceAccount
   suspense: number
-  openYearId: number
-  /** 開いている会計年度の範囲。会計期間ゲート（entry_date が範囲内か）に使う。 */
-  openPeriod: FiscalPeriod
-  rules: RuleLike[]
-  history: HistoryLike[]
-  interestDates: Set<string>
+  guess: Guesser
+  tax: LineTaxResolver
 }
 
 function buildContext(db: DataDb, batch: typeof importBatches.$inferSelect): JournalizeContext {
   if (!batch.accountRef) throw new Error(`batch ${batch.id} に account_ref がありません`)
-  const openYear = requireOpenFiscalYear(db)
-  // 同一口座(account_ref)で「税引前利息」入金がある日付の集合。利息源泉（国税/地方税）の同日判定に使う
-  // （同バッチ・既取込の別バッチをまたいで raw_transactions 全体から拾う。csv-format §3.2）。
-  const interestDates = new Set(
-    db
-      .select({ d: rawTransactions.txnDate })
-      .from(rawTransactions)
-      .where(and(eq(rawTransactions.accountRef, batch.accountRef), eq(rawTransactions.direction, 'in'), like(rawTransactions.description, '%税引前利息%')))
-      .all()
-      .map((r) => r.d),
-  )
   return {
-    sourceType: batch.sourceType,
     source: resolveSourceAccount(db, batch.accountRef),
     suspense: suspenseAccountId(db),
-    openYearId: openYear.id,
-    openPeriod: { startDate: openYear.startDate, endDate: openYear.endDate },
-    rules: db.select().from(autoJournalRules).all() as unknown as RuleLike[],
-    history: db.select().from(mappingHistory).all() as unknown as HistoryLike[],
-    interestDates,
+    guess: counterGuesser(db, batch.sourceType, batch.accountRef),
+    tax: lineTaxResolver(db),
   }
 }
 
@@ -93,49 +66,24 @@ function buildContext(db: DataDb, batch: typeof importBatches.$inferSelect): Jou
 function journalizeRow(db: DataDb, raw: RawRow, ctx: JournalizeContext): void {
   // 会計期間ゲート。entry_date に raw.txn_date をそのまま置くため、範囲外なら自分の会計年度の
   // 外に立つ仕訳ができてしまう（試算表には載るが推移表からは落ちる）。呼出側ではなくここで弾く。
-  assertInFiscalPeriod(ctx.openPeriod, raw.txnDate, '取込明細の日付')
+  const fiscalYear = requireOpenYearOn(db, raw.txnDate, '取込明細の日付')
 
   const direction = raw.direction as 'in' | 'out'
-  const s = suggest(
-    { description: raw.description ?? '', amount: raw.amount, direction },
-    { rules: ctx.rules, history: ctx.history, sourceType: ctx.sourceType },
-  )
+  const guess = ctx.guess({ ...raw, direction })
+  const counterAccountId = guess?.accountId ?? ctx.suspense
+  const counterSub = guess?.subAccountId ?? null
 
-  // 相手科目の決定: ユーザールール/履歴（suggest）→ 金融機関固有の既定自動仕訳 → 未確定勘定。
-  // ルール・履歴を最優先にして、ユーザーの明示指定/学習を既定より常に優先する。
-  let counterAccountId: number
-  let counterSub: number | null
-  let suggestedTaxId: number | null
-  let sourceTag: string
-  if (s) {
-    counterAccountId = s.accountId
-    counterSub = s.subAccountId
-    suggestedTaxId = s.taxCategoryId
-    sourceTag = 'auto_rule'
-  } else {
-    const inst = classifyInstitutionEntry(
-      { description: raw.description ?? '', direction, txnDate: raw.txnDate },
-      { sourceType: ctx.sourceType, hasSameDayInterest: (d) => ctx.interestDates.has(d) },
-    )
-    const instAccId = inst ? accountIdByName(db, inst.accountName) : null
-    counterAccountId = instAccId ?? ctx.suspense
-    counterSub = null
-    suggestedTaxId = null
-    sourceTag = instAccId != null ? 'auto_institution' : 'import'
-  }
-
-  // 相手行の税区分（サジェスト優先・無ければ科目/補助の既定）と税額（税込内税逆算）。
-  // 既定自動仕訳の相手（事業主借/事業主貸/租税公課）はチャート既定が対象外＝損益外/不課税で正しく解決される。
-  const counterResolved = resolveLineTax(db, {
+  // 相手行の税区分（推測に付いていればそれ・無ければ科目/補助の既定）と税額（税込内税逆算）。
+  const counterResolved = ctx.tax({
     accountId: counterAccountId,
     subAccountId: counterSub,
-    taxCategoryId: suggestedTaxId,
+    suggestedTaxCategoryId: guess?.taxCategoryId,
     amount: raw.amount,
+    date: raw.txnDate,
   })
-  const counterTax = counterResolved.taxCategoryId
 
   // 取込元口座（資産/負債）の税区分も既定で解決（通常は対象外）。手入力経路と表現を揃える。
-  const sourceResolved = resolveLineTax(db, { accountId: ctx.source.accountId, subAccountId: ctx.source.subAccountId, amount: raw.amount })
+  const sourceResolved = ctx.tax({ accountId: ctx.source.accountId, subAccountId: ctx.source.subAccountId, amount: raw.amount, date: raw.txnDate })
 
   // 資産口座の増減: 入金→借方 / 出金→貸方。相手は反対側。
   const sourceSide = direction === 'in' ? 'debit' : 'credit'
@@ -143,7 +91,7 @@ function journalizeRow(db: DataDb, raw: RawRow, ctx: JournalizeContext): void {
 
   const entryId = createTwoLineDraftEntry(
     db,
-    { fiscalYearId: ctx.openYearId, entryDate: raw.txnDate, description: raw.description, source: sourceTag, sourceRef: String(raw.id) },
+    { fiscalYearId: fiscalYear.id, entryDate: raw.txnDate, description: raw.description, source: guess?.source ?? 'import', sourceRef: String(raw.id) },
     { side: sourceSide, accountId: ctx.source.accountId, subAccountId: ctx.source.subAccountId, tax: sourceResolved, amount: raw.amount },
     { side: counterSide, accountId: counterAccountId, subAccountId: counterSub, tax: counterResolved, amount: raw.amount },
   )
@@ -152,10 +100,11 @@ function journalizeRow(db: DataDb, raw: RawRow, ctx: JournalizeContext): void {
     .set({
       status: 'journalized',
       journalEntryId: entryId,
-      // サジェスト（ルール/履歴）または既定自動仕訳で相手科目が決まった場合に記録（未確定勘定のみ null）。
-      suggestedAccountId: sourceTag === 'import' ? null : counterAccountId,
+      // 相手科目を推測できた場合に記録（未確定勘定のみ null）。
+      suggestedAccountId: guess?.accountId ?? null,
       suggestedSubAccountId: counterSub,
-      suggestedTaxCategoryId: counterTax,
+      suggestedTaxCategoryId: counterResolved.taxCategoryId,
+      proposalJson: guess && proposalJson(guess),
     })
     .where(eq(rawTransactions.id, raw.id))
     .run()
@@ -174,29 +123,37 @@ export function journalizeBatch(db: DataDb, batchId: number): JournalizeSummary 
     .where(and(eq(rawTransactions.batchId, batchId), eq(rawTransactions.status, 'pending')))
     .all()
 
-  // 会計期間ゲートはループの前に当てる。途中で投げると作り終えた draft が残る（ここは
-  // トランザクションで包まれていない）。1件の期間外で全体を落とさず、件数で可視化する。
-  const inPeriod = pending.filter((raw) => isInFiscalPeriod(ctx.openPeriod, raw.txnDate))
-  for (const raw of inPeriod) journalizeRow(db, raw, ctx)
+  // 会計期間ゲートはループの前に当てる。1件の期間外で全体を落とさず、件数で可視化する。
+  const open = openFiscalYears(db)
+  const inPeriod = pending.filter((raw) => open.some((y) => isInFiscalPeriod(y, raw.txnDate)))
+  // まとめて1回で書き込む（1件ずつだと、数千行の明細で待たせる）。
+  db.transaction(() => inPeriod.forEach((raw) => journalizeRow(db, raw, ctx)))
   return { drafted: inPeriod.length, skippedOutOfPeriod: pending.length - inPeriod.length }
 }
 
-/** 単一の pending 明細を draft 仕訳化する（ignored からの復帰で draft を作り直す経路。import/rawStatus）。 */
+/**
+ * 単一の pending 明細を draft 仕訳化する（除外からの復帰や、仕訳を消した明細から作り直す経路。import/rawStatus）。
+ * 前の仕訳に付いていた証憑は、新しい仕訳へ引き継ぐ。
+ */
 export function journalizeRawById(db: DataDb, rawId: number): void {
   const raw = db.select().from(rawTransactions).where(eq(rawTransactions.id, rawId)).all()[0]
   if (!raw) throw new Error(`取込明細 ${rawId} が見つかりません`)
   if (raw.status !== 'pending') throw new Error('未仕訳(pending)の明細のみ仕訳化できます')
-  // EC（スキル）トラックは銀行 suggest/institution を通さず、raw_payload のAI仕訳候補で再仕訳する（§7.1）。
-  if (isEcRaw(db, raw)) {
-    journalizeEcRow(db, raw)
-    return
+  db.transaction(() => {
+    journalizeByTrack(db, raw)
+    const { journalEntryId } = db.select({ journalEntryId: rawTransactions.journalEntryId }).from(rawTransactions).where(eq(rawTransactions.id, rawId)).all()[0]
+    if (journalEntryId !== null) moveAttachments(db, { type: 'raw_transaction', id: rawId }, { type: 'journal_entry', id: journalEntryId })
+  })
+}
+
+/** スキルで取り込んだ明細とレシートは、取り込んだときと同じく raw_payload の仕訳候補から作る（§7.1）。 */
+function journalizeByTrack(db: DataDb, raw: RawRow): void {
+  if (isReceiptRaw(raw)) journalizeReceiptRow(db, raw)
+  else if (isEcRaw(db, raw)) journalizeEcRow(db, raw)
+  else if (isBankSkillRaw(raw)) journalizeBankRow(db, raw)
+  else {
+    const batch = db.select().from(importBatches).where(eq(importBatches.id, raw.batchId)).all()[0]
+    if (!batch) throw new Error(`import batch ${raw.batchId} が見つかりません`)
+    journalizeRow(db, raw, buildContext(db, batch))
   }
-  // 銀行スキルトラック（普通預金一脚）も同様に suggest/institution を通さず raw_payload のAI仕訳候補で再仕訳する（§7.1）。
-  if (isBankSkillRaw(raw)) {
-    journalizeBankRow(db, raw)
-    return
-  }
-  const batch = db.select().from(importBatches).where(eq(importBatches.id, raw.batchId)).all()[0]
-  if (!batch) throw new Error(`import batch ${raw.batchId} が見つかりません`)
-  journalizeRow(db, raw, buildContext(db, batch))
 }

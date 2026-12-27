@@ -7,8 +7,7 @@ import { DbRouter, type DataDb } from '../../db/router.js'
 import { seedDataPlane } from '../../db/data/seed.js'
 import { fiscalYears, accounts, subAccounts, journalEntries, journalLines, mappingHistory, rawTransactions } from '../../db/data/schema.js'
 import { importRows } from '../importer.js'
-import { parseBankUfj } from '../parsers/bankUfj.js'
-import { parseBankShinsei } from '../parsers/bankShinsei.js'
+import { parseBankShinsei, parseBankUfj } from '../parsers/banks.js'
 import { journalizeBatch } from '../../journal/journalize.js'
 import { confirmEntry } from '../../journal/confirm.js'
 import { deleteEntry } from '../../journal/entries.js'
@@ -141,7 +140,17 @@ describe('口座間振替の名寄せ（settlement・Phase3）', () => {
     expect(() => linkTransfer(db, inn.id, out.id)).toThrow(/出金明細と入金明細/) // 引数の向き逆
     // 確定済み拒否: out の draft を確定してから名寄せ
     confirmEntry(db, out.journalEntryId!)
-    expect(() => linkTransfer(db, out.id, inn.id)).toThrow(/確定済み/)
+    expect(() => linkTransfer(db, out.id, inn.id)).toThrow(/確定した仕訳がある明細/)
+  })
+
+  it('まとめられないと分かったときは、もとの仕訳を1件も消さない', () => {
+    const { db } = setup()
+    const out = rawByAmount(db, 100000, 'out')
+    const inn = rawByAmount(db, 100000, 'in')
+    confirmEntry(db, inn.journalEntryId!)
+    expect(() => linkTransfer(db, out.id, inn.id)).toThrow(/確定した仕訳がある明細/)
+    const again = db.select().from(rawTransactions).where(eq(rawTransactions.id, out.id)).all()[0]
+    expect(again).toMatchObject({ status: 'journalized', journalEntryId: out.journalEntryId })
   })
 
   it('解除: 振替 1本を消し、両明細を個別 draft に戻す（settlement リンク解除）', () => {
@@ -182,7 +191,7 @@ describe('口座間振替の名寄せ（settlement・Phase3）', () => {
     const out = rawByAmount(db, 100000, 'out')
     const inn = rawByAmount(db, 100000, 'in')
     linkTransfer(db, out.id, inn.id)
-    expect(() => ignoreRawTransaction(db, out.id)).toThrow(/名寄せ/)
+    expect(() => ignoreRawTransaction(db, out.id)).toThrow(/先に振替をやめて/)
   })
 
   it('振替 entry を直接削除すると両明細の settlement_raw_id が解除され候補に復帰（宙吊り無し）', () => {

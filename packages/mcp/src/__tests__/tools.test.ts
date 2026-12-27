@@ -66,7 +66,9 @@ function bodyOf(result: CallToolResult): Record<string, unknown> {
 
 const ONE_BOOK = { books: [{ id: '01J', name: 'じぶんの帳簿', createdAt: '', archivedAt: null }] }
 const OPEN_YEAR = {
-  fiscalYears: [{ id: 1, startDate: '2026-01-01', endDate: '2026-12-31', status: 'open' }],
+  fiscalYears: [
+    { id: 1, year: 2026, startDate: '2026-01-01', endDate: '2026-12-31', status: 'open', isDefault: true, isProvisional: false },
+  ],
 }
 
 describe('露出する動詞の範囲', () => {
@@ -202,14 +204,20 @@ describe('帳票', () => {
           accountId: 5,
           accountName: '売掛金',
           normalBalance: 'debit',
+          opening: 0,
+          debit: 200000,
+          credit: 80000,
           balance: 120000,
-          totalDebit: 200000,
-          totalCredit: 80000,
+          subs: [
+            { subAccountId: 31, name: '株式会社ミナト', opening: 0, debit: 200000, credit: 0, balance: 200000 },
+            { subAccountId: null, name: '補助科目なし', opening: 0, debit: 0, credit: 80000, balance: -80000 },
+          ],
         },
       ],
       totalDebit: 200000,
       totalCredit: 200000,
       balanced: true,
+      openingDifference: 0,
     },
   }
 
@@ -239,7 +247,16 @@ describe('帳票', () => {
 
     expect(body.data).toMatchObject({
       asOf: '2026-07-31',
-      matches: [{ accountName: '売掛金', balance: 120000 }],
+      matches: [
+        {
+          accountName: '売掛金',
+          balance: 120000,
+          subs: [
+            { subAccountId: 31, name: '株式会社ミナト', balance: 200000 },
+            { subAccountId: null, name: '補助科目なし', balance: -80000 },
+          ],
+        },
+      ],
     })
     // 専用エンドポイントを足さず、試算表を期末で締めて取り出している。
     expect(seen.some((s) => s.includes('/api/reports/trial-balance?to=2026-07-31'))).toBe(true)
@@ -258,6 +275,19 @@ describe('帳票', () => {
 
     expect(result.isError).toBe(true)
     expect(JSON.stringify(body.data)).toContain('売掛金')
+  })
+
+  it('元帳は、補助科目を付けずに入れた分だけも、期間を区切っても読める', async () => {
+    const { client, seen } = await connectWithFakeApp({
+      '/api/reports/ledger/5': { report: { rows: [] } },
+      '/api/reports/sub-ledger/31': { report: { rows: [] } },
+      '/api/entries': { entries: [] },
+    })
+    const read = (args: Record<string, unknown>) => client.callTool({ name: 'kanean_get_ledger', arguments: args })
+    await read({ accountId: 5, subAccountId: 0 })
+    await read({ accountId: 5, subAccountId: 31, from: '2026-07-01', to: '2026-07-31' })
+    expect(seen.some((s) => s.endsWith('/api/reports/ledger/5?sub=none'))).toBe(true)
+    expect(seen.some((s) => s.endsWith('/api/reports/sub-ledger/31?from=2026-07-01&to=2026-07-31'))).toBe(true)
   })
 
   it('元帳は科目の指定が無ければ処理せず案内する', async () => {

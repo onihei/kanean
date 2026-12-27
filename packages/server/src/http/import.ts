@@ -1,4 +1,3 @@
-import type { ImportConflict } from '@kanean/shared'
 import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -7,12 +6,14 @@ import { pipeline } from 'node:stream/promises'
 import { Hono } from 'hono'
 import { tmpDir } from '../config.js'
 import type { DbRouter } from '../db/router.js'
+import { backupBooks } from '../ops/bookBackups.js'
 import {
   importBookData,
   ImportConflictError,
   ImportValidationError,
   type ImportMode,
 } from '../ops/importBook.js'
+import { conflictResponse } from './backups.js'
 
 /**
  * エクスポート zip の取り込み API（restorable-export）。`GET /api/export` の対であり、
@@ -35,7 +36,7 @@ const MODES: ImportMode[] = ['auto', 'new', 'replace']
 export function importRoutes(router: DbRouter): Hono {
   const app = new Hono()
 
-  app.post('/import', async (c) => {
+  app.post('/books/import', async (c) => {
     const rawMode = c.req.query('mode') ?? 'auto'
     if (!MODES.includes(rawMode as ImportMode)) {
       return c.json(
@@ -45,7 +46,7 @@ export function importRoutes(router: DbRouter): Hono {
     }
     const body = c.req.raw.body
     if (!body) {
-      return c.json({ error: { code: 'validation_error', message: 'zip ファイルが空です' } }, 400)
+      return c.json({ error: { code: 'validation_error', message: 'zip ファイルを選んでください' } }, 400)
     }
 
     // 受信は $DATA_DIR/tmp/（export と同じ。同一FS なので配置が rename で済み、権限も一貫する）。
@@ -60,28 +61,19 @@ export function importRoutes(router: DbRouter): Hono {
       })
       await pipeline(counted, fs.createWriteStream(tmpZip))
 
+      // 置き換える前の内容にも、控えの一覧から戻れるようにする。
+      if (rawMode === 'replace') await backupBooks(router)
       const result = await importBookData(router, tmpZip, { mode: rawMode as ImportMode })
       return c.json(result, 201)
     } catch (e) {
-      if (e instanceof ImportConflictError) {
-        // 黙って置換も採番もしない。利用者が選ぶための材料（両方の帳簿名）を返す（design.md §5）。
-        return c.json(
-          {
-            error: {
-              code: 'book_id_conflict',
-              message: '同じ帳簿IDが既に登録されています。別の帳簿として取り込むか、置換を選んでください',
-            },
-            conflict: { bookId: e.bookId, incomingName: e.incomingName, existingName: e.existingName } satisfies ImportConflict,
-          },
-          409,
-        )
-      }
+      if (e instanceof ImportConflictError) return conflictResponse(c, e)
       if (e instanceof ImportValidationError) {
-        // 取り込めない理由は利用者が対処できる情報なので、そのまま返す（既存データは無傷）。
+        // 取り込めない理由は利用者が対処できる情報なので、そのまま返す（既存データは無傷）。技術的な理由は記録にだけ残す。
+        if (e.cause !== undefined) console.warn('[import] 取り込めない zip', e.cause)
         return c.json({ error: { code: 'invalid_export', message: e.message } }, 400)
       }
       console.error('[import] 取り込みに失敗', e)
-      return c.json({ error: { code: 'import_failed', message: '取り込みに失敗しました' } }, 500)
+      return c.json({ error: { code: 'import_failed', message: '取り込めませんでした。いまの帳簿は変わっていません' } }, 500)
     } finally {
       fs.rmSync(tmpZip, { force: true })
     }

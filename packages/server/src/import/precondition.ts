@@ -1,7 +1,8 @@
 import { eq } from 'drizzle-orm'
 import type { DataDb } from '../db/router.js'
-import { fiscalYears, subAccounts } from '../db/data/schema.js'
-import { findAccountIdByName, getOpenFiscalYear } from '../db/lookups.js'
+import { subAccounts } from '../db/data/schema.js'
+import { findAccountIdByName, openFiscalPeriod } from '../db/lookups.js'
+import type { FiscalPeriod } from '../journal/fiscalPeriod.js'
 
 /**
  * 取込パイプラインの共有前提（B4=#117 ①）。
@@ -29,15 +30,11 @@ export class PreconditionError extends Error {
   }
 }
 
-/** 開いている会計年度（無ければ 409 相当）。hint は取込入口だけが付ける案内（行単位の再検証は素の文言）。 */
-export function requireOpenFiscalYear(db: DataDb, hint?: string): typeof fiscalYears.$inferSelect {
-  const open = getOpenFiscalYear(db)
-  if (!open)
-    throw new PreconditionError(
-      'no_open_fiscal_year',
-      hint ? `開いている会計年度がありません（${hint}）` : '開いている会計年度がありません',
-    )
-  return open
+/** 取り込める期間＝開いている会計年度の範囲（無ければ 409 相当）。hint は次に何をすればよいかの案内。 */
+export function requireOpenPeriod(db: DataDb, hint: string): FiscalPeriod {
+  const period = openFiscalPeriod(db)
+  if (!period) throw new PreconditionError('no_open_fiscal_year', `開いている会計年度がありません（${hint}）`)
+  return period
 }
 
 /** account_ref に紐づく連携サービス（＝取込口座の補助科目）。未登録の文言は経路ごとに違うため受け取る。 */

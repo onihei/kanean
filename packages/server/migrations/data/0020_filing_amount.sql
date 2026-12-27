@@ -1,0 +1,1 @@
+ALTER TABLE `filing_records` ADD `amount` integer;

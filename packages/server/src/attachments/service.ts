@@ -1,22 +1,25 @@
 import type { AttachmentMeta } from '@kanean/shared'
 export type { AttachmentMeta }
 import { and, eq } from 'drizzle-orm'
-import type { DataDb } from '../db/router.js'
+import type { DataDb, DataTx } from '../db/router.js'
 import { attachments, journalEntries } from '../db/data/schema.js'
 import { writeAttachmentFile, readAttachmentFile, deleteAttachmentFile } from './storage.js'
 
 /**
- * 証憑（添付）サービス（Phase5 Exit#1・電帳法）。仕訳（journal_entry）に領収書等を添付する。
+ * 証憑（添付）サービス（Phase5 Exit#1・電帳法）。仕訳の領収書・申告の控え・発行した請求書などの控えを保存する。
  * ストレージ層（storage.ts）でファイルを per-user ディレクトリへ保存し、メタを attachments へ記録。
  *
- * 対象は journal_entry のみ（document への添付はスコープ外）。
  * ⚠️ legalRisk:high — 電帳法の保存要件（検索要件・訂正削除履歴・タイムスタンプ相当・見読性）の
  *    充足判断は申告者/税理士の責任。本実装は真実性確保の基盤（SHA-256・サイズ・検索インデックス）を
  *    用意するのみで「電帳法準拠」をシステムが宣言しない。
  */
 
 /** 添付先（attachments.target_type）。存在検証は各ドメインの呼び出し側が行う。 */
-export type AttachmentTargetType = 'journal_entry' | 'filing_record'
+export type AttachmentTargetType = 'journal_entry' | 'filing_record' | 'document' | 'raw_transaction'
+export interface AttachmentTarget {
+  type: AttachmentTargetType
+  id: number
+}
 const TARGET = 'journal_entry'
 /** 受理する MIME（領収書・請求書の一般形式）。クライアント申告値ゆえ厳密判定ではない。 */
 const ALLOWED_CONTENT_TYPES = new Set(['application/pdf', 'image/jpeg', 'image/png', 'image/heic', 'image/heif'])
@@ -42,7 +45,7 @@ export interface AttachmentFileInput {
 export function addAttachmentTo(
   db: DataDb,
   bookId: string,
-  target: { type: AttachmentTargetType; id: number },
+  target: AttachmentTarget,
   input: AttachmentFileInput,
 ): AttachmentMeta {
   const fileName = input.fileName?.trim()
@@ -90,7 +93,7 @@ export function addAttachment(db: DataDb, bookId: string, input: AddAttachmentIn
 }
 
 /** 対象に紐づく証憑メタの一覧（storage_path は返さない）。 */
-export function listAttachmentsFor(db: DataDb, target: { type: AttachmentTargetType; id: number }): AttachmentMeta[] {
+export function listAttachmentsFor(db: DataDb, target: AttachmentTarget): AttachmentMeta[] {
   return db
     .select()
     .from(attachments)
@@ -102,6 +105,17 @@ export function listAttachmentsFor(db: DataDb, target: { type: AttachmentTargetT
 /** 仕訳に紐づく証憑メタの一覧（storage_path は返さない）。 */
 export function listAttachments(db: DataDb, entryId: number): AttachmentMeta[] {
   return listAttachmentsFor(db, { type: TARGET, id: entryId })
+}
+
+/**
+ * 証憑の付け先を移す。取込明細から作った仕訳を消したときは明細に預け、仕訳を作り直したらそちらへ戻す
+ * （消した仕訳に付いたままだと、どこからも見られなくなる）。
+ */
+export function moveAttachments(db: DataDb | DataTx, from: AttachmentTarget, to: AttachmentTarget): void {
+  db.update(attachments)
+    .set({ targetType: to.type, targetId: to.id })
+    .where(and(eq(attachments.targetType, from.type), eq(attachments.targetId, from.id)))
+    .run()
 }
 
 /** ダウンロード用に1件の行（storage_path 含む）を取得する。 */

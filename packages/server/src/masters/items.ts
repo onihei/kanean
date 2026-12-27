@@ -1,3 +1,4 @@
+import { isYen } from '@kanean/shared'
 import type { ItemInput, Item } from '@kanean/shared'
 export type { ItemInput }
 import { definedEntries, getByIdOrThrow, setActiveById, trimToNull as t } from '../db/crudHelpers.js'
@@ -15,15 +16,15 @@ export type ItemRow = typeof items.$inferSelect
 
 function assertNonNegativeInt(value: number | null | undefined, label: string): number | null {
   if (value == null) return null
-  if (!Number.isSafeInteger(value) || value < 0) throw new Error(`${label} は0以上の整数で指定してください`)
+  if (!isYen(value) || value < 0) throw new Error(`${label} は0以上の整数で指定してください`)
   return value
 }
 
 function buildFields(input: ItemInput) {
   const name = (input.name ?? '').trim()
   if (!name) throw new Error('品目名は必須です')
-  if (input.taxRate != null && ![8, 10].includes(input.taxRate)) {
-    throw new Error('消費税率は 10 / 8 で指定してください（非課税は未指定）')
+  if (input.taxRate != null && ![10, 8, 0].includes(input.taxRate)) {
+    throw new Error('消費税率は 10 / 8 / 0（輸出免税）で指定してください（対象外は未指定）')
   }
   return {
     name,

@@ -2,18 +2,15 @@ import { describe, it, expect } from 'vitest'
 import { yen } from '@kanean/shared'
 import {
   depreciationBasis,
+  depreciationFormColumns,
+  depreciationMonthsInYear,
   straightLineYear,
-  straightLineSchedule,
   straightLineRate,
-  lumpSumSchedule,
-  minorSpecialYear,
   decliningBalanceRate,
   decliningBalanceYear,
-  decliningBalanceSchedule,
-  retirementYearDepreciation,
+  oldResidual,
   usedAssetUsefulLife,
   DECLINING_BALANCE_RATES,
-  MEMO_VALUE,
 } from '../depreciation.js'
 
 describe('straightLineRate (§3 償却率表)', () => {
@@ -21,8 +18,13 @@ describe('straightLineRate (§3 償却率表)', () => {
     expect(straightLineRate(6)).toBe(0.167) // 普通自動車
     expect(straightLineRate(4)).toBe(0.25) // PC・軽自動車
   })
-  it('throws for missing life', () => {
-    expect(() => straightLineRate(13)).toThrow(RangeError)
+  it('公示表の値と一致する（端数のある年数・長い耐用年数）', () => {
+    // 国税庁「減価償却資産の償却率等表」より抜き書き。
+    const published = { 2: 0.5, 3: 0.334, 9: 0.112, 13: 0.077, 15: 0.067, 17: 0.059, 22: 0.046, 24: 0.042, 34: 0.03, 38: 0.027, 47: 0.022, 50: 0.02 }
+    for (const [life, rate] of Object.entries(published)) expect(straightLineRate(Number(life)), `${life}年`).toBe(rate)
+  })
+  it('公示表に無い耐用年数は RangeError', () => {
+    for (const life of [0, 1, 51, 2.5]) expect(() => straightLineRate(life)).toThrow(RangeError)
   })
 })
 
@@ -72,34 +74,8 @@ describe('straightLineYear — ゴールデン: マツダ2 初年度（中古2�
   })
 })
 
-describe('straightLineSchedule — ゴールデン: マツダ2 全年（取得→備忘1円）', () => {
-  // 初年5ヶ月 → 翌年以降12ヶ月。期首1,508,300 → 314,230, 754,150, 754,150, ... → 最終439,919, 残高1。
-  const years = straightLineSchedule({
-    acquisitionCost: yen(1_508_300),
-    rate: 0.5,
-    businessUseRatio: 50,
-    firstYearMonths: 5,
-  })
-  it('初年314,230 → 残高1,194,070', () => {
-    expect(years[0].depreciationAmount).toBe(314_230)
-    expect(years[0].closingBookValue).toBe(1_194_070)
-  })
-  it('2年目・3年目は満額 754,150', () => {
-    expect(years[1].depreciationAmount).toBe(754_150)
-    expect(years[1].closingBookValue).toBe(439_920)
-    // 最終年（=3年目）: 期首439,920 → 439,919 → 残高1
-    expect(years[2].depreciationAmount).toBe(439_919)
-    expect(years[2].businessAmount).toBe(219_960)
-    expect(years[2].closingBookValue).toBe(1)
-  })
-  it('全期間で取得価額−1を償却し切る', () => {
-    const total = years.reduce((acc, y) => acc + y.depreciationAmount, 0)
-    expect(total).toBe(1_508_300 - 1)
-  })
-})
-
 describe('straightLineYear — 初年度の月割（§2.2）', () => {
-  it('7月供用・暦年 → 6/12 で按分、円未満切捨て', () => {
+  it('7月供用・暦年 → 6/12 で按分', () => {
     // 取得価額 600,000 × 0.2 × 6/12 = 60,000
     const r = straightLineYear({
       acquisitionCost: yen(600_000),
@@ -111,57 +87,6 @@ describe('straightLineYear — 初年度の月割（§2.2）', () => {
     expect(r.depreciationAmount).toBe(60_000)
     expect(r.businessAmount).toBe(60_000) // 事業100%
     expect(r.closingBookValue).toBe(540_000)
-  })
-})
-
-describe('straightLineSchedule — 備忘1円まで償却し切る', () => {
-  it('耐用年数5年（rate0.2）・全額償却で最終残高は1円', () => {
-    const years = straightLineSchedule({
-      acquisitionCost: yen(1_000_000),
-      rate: 0.2,
-      businessUseRatio: 100,
-      firstYearMonths: 12,
-    })
-    const last = years[years.length - 1]
-    expect(last.closingBookValue).toBe(MEMO_VALUE)
-    // 償却費合計 = 取得価額 − 備忘1円
-    const totalDepreciation = years.reduce((acc, y) => acc + y.depreciationAmount, 0)
-    expect(totalDepreciation).toBe(1_000_000 - 1)
-  })
-})
-
-describe('lumpSumSchedule (一括償却資産・§5)', () => {
-  it('割り切れる: 180,000 → 60,000×3年・残高0', () => {
-    const years = lumpSumSchedule(yen(180_000))
-    expect(years.map((y) => y.depreciationAmount)).toEqual([60_000, 60_000, 60_000])
-    expect(years[2].closingBookValue).toBe(0)
-  })
-
-  it('割り切れない: 100,000 → 33,333/33,333/33,334（3年目が端数吸収）・合計=取得価額', () => {
-    const years = lumpSumSchedule(yen(100_000))
-    expect(years.map((y) => y.depreciationAmount)).toEqual([33_333, 33_333, 33_334])
-    expect(years.reduce((s, y) => s + y.depreciationAmount, 0)).toBe(100_000)
-    expect(years[2].closingBookValue).toBe(0)
-  })
-
-  it('按分しない（全額が必要経費・家事分0）', () => {
-    const years = lumpSumSchedule(yen(150_000))
-    expect(years[0]).toMatchObject({ businessAmount: 50_000, householdAmount: 0 })
-  })
-})
-
-describe('minorSpecialYear (少額減価償却資産特例・§6)', () => {
-  it('取得年に全額即時・残高0（事業100%）', () => {
-    const y = minorSpecialYear(yen(250_000), 100)
-    expect(y).toMatchObject({ depreciationAmount: 250_000, businessAmount: 250_000, householdAmount: 0, closingBookValue: 0 })
-  })
-
-  it('事業利用比率で按分（事業80% → 経費20万・家事5万）', () => {
-    const y = minorSpecialYear(yen(250_000), 80)
-    expect(y.depreciationAmount).toBe(250_000)
-    expect(y.householdAmount).toBe(50_000) // 250,000 × 20%
-    expect(y.businessAmount).toBe(200_000)
-    expect(y.closingBookValue).toBe(0)
   })
 })
 
@@ -178,57 +103,14 @@ describe('decliningBalanceRate (§4 200%定率法 償却率表・国税庁別表
     expect(decliningBalanceRate(2)).toEqual({ rate: 1.0, revisedRate: null, guaranteeRate: null })
   })
   it('未収載の耐用年数は RangeError', () => {
-    expect(() => decliningBalanceRate(30)).toThrow(RangeError)
+    expect(() => decliningBalanceRate(51)).toThrow(RangeError)
   })
-  it('表は 2〜20年を網羅し 償却率＝2/n を小数3桁に丸めた値に一致', () => {
-    for (let n = 2; n <= 20; n++) {
+  it('表は 2〜50年を網羅し 償却率＝2/n を小数3桁に丸めた値に一致', () => {
+    for (let n = 2; n <= 50; n++) {
       const r = DECLINING_BALANCE_RATES[n]
       expect(r, `耐用年数${n}`).toBeDefined()
       expect(r.rate, `耐用年数${n}の償却率`).toBe(Math.round((2 / n) * 1000) / 1000)
     }
-  })
-})
-
-describe('decliningBalanceSchedule — ゴールデン: 国税庁 No.5410 例（取得100万・耐用10年・事業100%）', () => {
-  // 公式の計算例。6年目までは残高×0.200、7年目に償却保証額(65,520)を下回り
-  // 改定取得価額262,144×改定償却率0.250=65,536の均等償却へ。最終年に備忘1円。
-  const years = decliningBalanceSchedule({
-    acquisitionCost: yen(1_000_000),
-    rate: 0.2,
-    revisedRate: 0.25,
-    guaranteeRate: 0.06552,
-    businessUseRatio: 100,
-    firstYearMonths: 12,
-  })
-  it('各年の償却費が公式例と一致', () => {
-    expect(years.map((y) => y.depreciationAmount)).toEqual([
-      200_000, 160_000, 128_000, 102_400, 81_920, 65_536, 65_536, 65_536, 65_536, 65_535,
-    ])
-  })
-  it('改定取得価額への切替後は均等（65,536）・最終年だけ1円分を残す', () => {
-    expect(years[6].depreciationAmount).toBe(65_536) // 7年目＝改定開始
-    expect(years[9].depreciationAmount).toBe(65_535) // 最終年＝65,536−1
-  })
-  it('全期間で取得価額−1を償却し切り、最終残高は備忘1円', () => {
-    expect(years.reduce((s, y) => s + y.depreciationAmount, 0)).toBe(1_000_000 - 1)
-    expect(years[years.length - 1].closingBookValue).toBe(1)
-    expect(years.length).toBe(10)
-  })
-})
-
-describe('decliningBalanceSchedule — 改定償却率1.000 の短期耐用年数（取得100万・耐用4年）', () => {
-  // 4年: 償却率0.5/改定1.000/保証0.12499。500k→250k→125k→残額124,999で備忘1円。
-  const years = decliningBalanceSchedule({
-    acquisitionCost: yen(1_000_000),
-    rate: 0.5,
-    revisedRate: 1.0,
-    guaranteeRate: 0.12499,
-    businessUseRatio: 100,
-    firstYearMonths: 12,
-  })
-  it('500,000 / 250,000 / 125,000 / 124,999（最終年）', () => {
-    expect(years.map((y) => y.depreciationAmount)).toEqual([500_000, 250_000, 125_000, 124_999])
-    expect(years[3].closingBookValue).toBe(1)
   })
 })
 
@@ -266,126 +148,6 @@ describe('decliningBalanceYear — 事業利用比率の按分（家事分切捨
   })
 })
 
-describe('decliningBalanceSchedule — 耐用年数2年（償却率1.000・改定/保証なし）', () => {
-  it('満額年は初年に備忘1円まで償却し1年で終了', () => {
-    const years = decliningBalanceSchedule({
-      acquisitionCost: yen(100_000),
-      rate: 1.0,
-      revisedRate: null,
-      guaranteeRate: null,
-      businessUseRatio: 100,
-      firstYearMonths: 12,
-    })
-    expect(years.length).toBe(1)
-    expect(years[0].depreciationAmount).toBe(99_999)
-    expect(years[0].closingBookValue).toBe(MEMO_VALUE)
-  })
-})
-
-describe('retirementYearDepreciation — 除却年度の月割償却（§7）', () => {
-  it('定額法・取得年に除却（index0・4ヶ月・事業80%）: 50,000×4/12 切上げ=16,667', () => {
-    // 器具 取得250,000・耐用5年(rate0.2)・6月供用・9月除却 → 6〜9月=4ヶ月。
-    const y = retirementYearDepreciation({
-      method: 'straight_line',
-      acquisitionCost: yen(250_000),
-      rate: 0.2,
-      businessUseRatio: 80,
-      firstYearMonths: 7,
-      retirementYearIndex: 0,
-      retirementMonths: 4,
-    })
-    expect(y).not.toBeNull()
-    expect(y!.depreciationAmount).toBe(16_667) // ceil(50,000×4/12)
-    expect(y!.householdAmount).toBe(3_333) // floor(16,667×20%)
-    expect(y!.businessAmount).toBe(13_334)
-    expect(y!.closingBookValue).toBe(233_333)
-  })
-
-  it('定額法・翌年以降の期中除却（index1・6ヶ月）: 期首残高から月割', () => {
-    // 取得600,000・耐用5年・初年度満額120,000 → 2年目を6ヶ月で除却。
-    const y = retirementYearDepreciation({
-      method: 'straight_line',
-      acquisitionCost: yen(600_000),
-      rate: 0.2,
-      businessUseRatio: 100,
-      firstYearMonths: 12,
-      retirementYearIndex: 1,
-      retirementMonths: 6,
-    })
-    expect(y!.depreciationAmount).toBe(60_000) // ceil(120,000×6/12)
-    expect(y!.closingBookValue).toBe(420_000) // 480,000(期首) − 60,000
-  })
-
-  it('定率法・通常フェーズの期中除却（NTA10年・index2・6ヶ月）: 期首640,000×0.2×6/12', () => {
-    const y = retirementYearDepreciation({
-      method: 'declining_balance',
-      acquisitionCost: yen(1_000_000),
-      rate: 0.2,
-      revisedRate: 0.25,
-      guaranteeRate: 0.06552,
-      businessUseRatio: 100,
-      firstYearMonths: 12,
-      retirementYearIndex: 2,
-      retirementMonths: 6,
-    })
-    expect(y!.depreciationAmount).toBe(64_000) // ceil(128,000×6/12)
-    expect(y!.closingBookValue).toBe(576_000)
-  })
-
-  it('定率法・改定フェーズの期中除却も月割される（NTA10年・index7・6ヶ月）', () => {
-    // index7は改定フェーズ（改定取得価額262,144×0.25=65,536/年）。期首196,608。
-    const y = retirementYearDepreciation({
-      method: 'declining_balance',
-      acquisitionCost: yen(1_000_000),
-      rate: 0.2,
-      revisedRate: 0.25,
-      guaranteeRate: 0.06552,
-      businessUseRatio: 100,
-      firstYearMonths: 12,
-      retirementYearIndex: 7,
-      retirementMonths: 6,
-    })
-    expect(y!.depreciationAmount).toBe(32_768) // ceil(65,536×6/12)
-    expect(y!.closingBookValue).toBe(163_840) // 196,608 − 32,768
-  })
-
-  it('償却終了後（備忘1円到達後）の年度に除却 → null（当期償却なし）', () => {
-    // 耐用2年(rate1.0)は初年に備忘1円。翌年(index1)に除却 → 当期償却なし。
-    const y = retirementYearDepreciation({
-      method: 'declining_balance',
-      acquisitionCost: yen(100_000),
-      rate: 1.0,
-      revisedRate: null,
-      guaranteeRate: null,
-      businessUseRatio: 100,
-      firstYearMonths: 12,
-      retirementYearIndex: 1,
-      retirementMonths: 6,
-    })
-    expect(y).toBeNull()
-  })
-
-  it('年度末除却（12ヶ月）は満額年と同じ（切捨て・月割なし）', () => {
-    const y = retirementYearDepreciation({
-      method: 'straight_line',
-      acquisitionCost: yen(600_000),
-      rate: 0.2,
-      businessUseRatio: 100,
-      firstYearMonths: 12,
-      retirementYearIndex: 1,
-      retirementMonths: 12,
-    })
-    expect(y!.depreciationAmount).toBe(120_000) // floor(120,000)
-  })
-
-  it('入力バリデーション（retirementMonths 範囲・index 負）', () => {
-    const base = { method: 'straight_line' as const, acquisitionCost: yen(600_000), rate: 0.2, businessUseRatio: 100, firstYearMonths: 12, retirementYearIndex: 0 }
-    expect(() => retirementYearDepreciation({ ...base, retirementMonths: 0 })).toThrow(RangeError)
-    expect(() => retirementYearDepreciation({ ...base, retirementMonths: 13 })).toThrow(RangeError)
-    expect(() => retirementYearDepreciation({ ...base, retirementYearIndex: -1, retirementMonths: 6 })).toThrow(RangeError)
-  })
-})
-
 describe('usedAssetUsefulLife — 中古資産の簡便法（耐用年数省令§3・No.5404）', () => {
   it('一部経過: 法定6年(72月)・経過46月 → (72−46)+46×0.2=35.2月 → 2年（マツダ2 相当）', () => {
     expect(usedAssetUsefulLife(6, 46)).toBe(2)
@@ -416,28 +178,28 @@ describe('usedAssetUsefulLife — 中古資産の簡便法（耐用年数省令�
 })
 
 describe('償却率の整数分数化（float 乗算の1円ズレ回帰）', () => {
-  // 0.143 / 0.334 / 0.286 は二進で表現不能な公示率。float 乗算は実害が実証済み:
-  //   floor(3,000×0.143) = 428（正値 429）/ ceil(100,800×0.334×5/12) = 14,029（正値 14,028）
-  //   floor(3,000×0.286) = 857（正値 858）
-  it('定額法 floor: 3,000×0.143（耐用7年）= 429（float なら 428 と1円過少）', () => {
-    const y = straightLineYear({ acquisitionCost: yen(3_000), rate: 0.143, openingBookValue: yen(3_000), businessUseRatio: 100 })
-    expect(y.depreciationAmount).toBe(429)
+  // 公示の率は二進で表せないものが多く、float のまま掛けて切り上げると、割り切れる額でも1円多くなる。
+  const full = (cost: number, rate: number, monthsInService = 12) =>
+    straightLineYear({ acquisitionCost: yen(cost), rate, openingBookValue: yen(cost), businessUseRatio: 100, monthsInService }).depreciationAmount
+
+  it('定額法: 3,000×0.334 = 1,002 ちょうど（float なら 1,003）', () => {
+    expect(Math.ceil(3_000 * 0.334)).toBe(1_003)
+    expect(full(3_000, 0.334)).toBe(1_002)
   })
-  it('定額法 月割 ceil: 100,800×0.334×5/12 = 14,028 ちょうど（float なら 14,029 と1円過大償却）', () => {
-    // 100,800×334×5 = 168,336,000 は 12,000 で割り切れる（端数なし＝切上げ不発生）。
-    const y = straightLineYear({ acquisitionCost: yen(100_800), rate: 0.334, openingBookValue: yen(100_800), businessUseRatio: 100, monthsInService: 5 })
-    expect(y.depreciationAmount).toBe(14_028)
+  it('定額法の月割: 100,800×0.334×5/12 = 14,028 ちょうど（float なら 14,029）', () => {
+    expect(full(100_800, 0.334, 5)).toBe(14_028)
   })
-  it('定率法 floor: 3,000×0.286（耐用7年）= 858 ちょうど（float なら 857 と1円過少）', () => {
+  it('定率法: 3,000×0.167（耐用12年）= 501 ちょうど（float なら 502）', () => {
     const y = decliningBalanceYear({
       acquisitionCost: yen(3_000),
-      rate: 0.286,
-      revisedRate: 0.334,
-      guaranteeRate: 0.0868,
+      rate: 0.167,
+      revisedRate: 0.2,
+      guaranteeRate: 0.05566,
       openingBookValue: yen(3_000),
       businessUseRatio: 100,
     })
-    expect(y.depreciationAmount).toBe(858)
+    expect(Math.ceil(3_000 * 0.167)).toBe(502)
+    expect(y.depreciationAmount).toBe(501)
   })
   it('保証額の境界（調整前償却額 == 償却保証額）は通常フェーズ（BigInt の正確比較）', () => {
     // 期首2,700×0.4 = 1,080 = 取得10,000×0.108。十進では等しい＝「下回らない」ので通常フェーズ。
@@ -464,18 +226,66 @@ describe('depreciationBasis — ロ償却の基礎になる金額（issue #113�
     expect(depreciationBasis('old_declining_balance', yen(1_000_000), yen(600_000))).toBe(600_000)
   })
 
-  it('旧定額法＝取得価額の90%（四捨五入）', () => {
+  it('旧定額法＝取得価額の90%（円未満切上げ）', () => {
     expect(depreciationBasis('old_straight_line', yen(1_000_000), yen(0))).toBe(900_000)
-    expect(depreciationBasis('old_straight_line', yen(999_999), yen(0))).toBe(899_999) // .1 → 切捨て側
-    expect(depreciationBasis('old_straight_line', yen(285_715), yen(0))).toBe(257_144) // .5 → 切上げ側
-  })
-
-  it('整数分数計算＝float 乗算の誤差を持ち込まない（35×0.9 は二進で 31.4999… に化ける）', () => {
-    // Math.round(35 * 0.9) === 31 だが、正しい 31.5 の四捨五入は 32。
-    expect(depreciationBasis('old_straight_line', yen(35), yen(0))).toBe(32)
+    expect(depreciationBasis('old_straight_line', yen(999_999), yen(0))).toBe(900_000) // 899,999.1
   })
 
   it('未知の方法は取得価額に倒す（様式を空欄にしない安全側）', () => {
     expect(depreciationBasis('future_method', yen(500_000), yen(300_000))).toBe(500_000)
+  })
+})
+
+describe('depreciationFormColumns — 決算書「減価償却費の計算」の欄', () => {
+  const base = { acquisitionCost: yen(1_000_000), serviceStart: '2020-01-10', disposedDate: null }
+
+  it('償却期間は日付から数える（最終年に償却費が少なくても12か月）', () => {
+    // マツダ2 の最終年: 償却費は残高までしか出ないが、使った期間は12か月。
+    const r = depreciationFormColumns({
+      method: 'straight_line', acquisitionCost: yen(1_508_300), openingBookValue: yen(439_920),
+      rates: { rate: 0.5 }, serviceStart: '2024-08-01', disposedDate: null, year: 2026,
+    })
+    expect(r).toEqual({ basis: 1_508_300, rateText: '0.500', months: 12, guaranteeAmount: null, stage: null })
+    expect(depreciationMonthsInYear('2026-02-14', null, 2026)).toBe(11)
+    expect(depreciationMonthsInYear('2024-02-14', '2026-06-20', 2026)).toBe(6)
+    expect(depreciationMonthsInYear('2026-03-31', '2026-06-01', 2026)).toBe(4)
+  })
+
+  it('定率法は償却保証額を書き、改定償却に入った年から改定取得価額と改定償却率に替わる（No.5410 の例）', () => {
+    const rates = decliningBalanceRate(10)
+    const at = (year: number, opening: number) =>
+      depreciationFormColumns({ ...base, method: 'declining_balance', openingBookValue: yen(opening), rates, year })
+    expect(at(2020, 1_000_000)).toEqual({ basis: 1_000_000, rateText: '0.200', months: 12, guaranteeAmount: 65_520, stage: null })
+    expect(at(2025, 327_680)).toMatchObject({ basis: 327_680, rateText: '0.200', stage: null })
+    expect(at(2026, 262_144)).toMatchObject({ basis: 262_144, rateText: '0.250', stage: '改定償却' })
+    expect(at(2028, 131_072)).toMatchObject({ basis: 262_144, rateText: '0.250', stage: '改定償却' })
+  })
+
+  it('旧定額法は取得価額の90%が基礎。95%まで償却した翌年からは5%を均等に償却する', () => {
+    const at = (openingBookValue: number) =>
+      depreciationFormColumns({ ...base, method: 'old_straight_line', acquisitionCost: yen(10_000_000), openingBookValue: yen(openingBookValue), rates: { rate: 0.046 }, serviceStart: '2005-04-01', disposedDate: null, year: 2026 })
+    expect(at(995_500)).toMatchObject({ basis: 9_000_000, rateText: '0.046', stage: null })
+    expect(at(500_000)).toMatchObject({ basis: 500_000, rateText: '', stage: '均等償却' })
+  })
+
+  it('円未満の端数は切り上げる（確定申告書等作成コーナーと同じ）', () => {
+    // 国税庁の手引きにある帳票の例。505,612×0.04448 = 22,489.6…、97,486×0.250 = 24,371.5（保証額より多いので通常の償却）。
+    const rates = { rate: 0.25, revisedRate: 0.334, guaranteeRate: 0.04448 }
+    expect(depreciationFormColumns({ ...base, method: 'declining_balance', acquisitionCost: yen(505_612), openingBookValue: yen(505_612), rates, year: 2020 }).guaranteeAmount).toBe(22_490)
+    const late = decliningBalanceYear({ acquisitionCost: yen(505_612), ...rates, openingBookValue: yen(97_486), businessUseRatio: 100 })
+    expect(late).toMatchObject({ depreciationAmount: 24_372, revisedBase: null })
+    expect(straightLineYear({ acquisitionCost: yen(21_022), rate: 0.25, openingBookValue: yen(21_022), businessUseRatio: 100 }).depreciationAmount).toBe(5_256)
+    // 95%相当額 3,333,333×95% = 3,166,666.35 → 3,166,667。残りの5%は 166,666。
+    expect(oldResidual(yen(3_333_333))).toBe(166_666)
+  })
+
+  it('一括償却は 1/3・少額特例は率も期間も書かない', () => {
+    const at = (method: string) => depreciationFormColumns({ ...base, method, openingBookValue: yen(0), rates: null, year: 2020 })
+    expect(at('lump_sum')).toMatchObject({ basis: 1_000_000, rateText: '1/3', months: null })
+    expect(at('minor_special')).toMatchObject({ basis: 1_000_000, rateText: '', months: null })
+  })
+
+  it('均等償却（礼金・権利金など）は率を書かず、償却した月数を書く', () => {
+    expect(depreciationFormColumns({ ...base, method: 'equal', serviceStart: '2020-04-01', openingBookValue: yen(1_000_000), rates: null, year: 2020 })).toMatchObject({ basis: 1_000_000, rateText: '', months: 9, stage: null })
   })
 })

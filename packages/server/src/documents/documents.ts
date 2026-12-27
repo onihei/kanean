@@ -1,81 +1,66 @@
-import type { DocumentInput, DocumentLineInput, DocumentLineView, DocumentView } from '@kanean/shared'
-export type { DocumentInput, DocumentLineInput, DocumentView }
-
-/** 書類詳細（lines 必須）。一覧応答は lines を持たない（shared DocumentView では optional）。 */
-export type DocumentDetail = DocumentView & { lines: DocumentLineView[] }
-import { and, asc, eq, ne } from 'drizzle-orm'
-import { yen } from '@kanean/shared'
-import { exclusiveTax, rewardWithholding } from '@kanean/core'
-import type { DataDb } from '../db/router.js'
-import { documents, documentLines } from '../db/data/schema.js'
+import { isYen } from '@kanean/shared'
+import { and, asc, desc, eq, inArray, ne, or } from 'drizzle-orm'
+import { containsText } from '../db/like.js'
+import {
+  DOCUMENT_LABELS,
+  documentLineAmount,
+  isDate,
+  isDocumentQuantity,
+  yen,
+  type DocumentDetail,
+  type DocumentInput,
+  type DocumentLineInput,
+  type DocumentLineView,
+  type DocumentReceipt,
+  type DocumentStatus,
+  type DocumentType,
+  type DocumentView,
+  type DocumentTaxRate,
+} from '@kanean/shared'
+import { documentTotals, type DocumentAmountLine } from '@kanean/core'
+import { listAttachmentsFor } from '../attachments/service.js'
+import { trimToNull as t } from '../db/crudHelpers.js'
+import type { DataDb, DataTx } from '../db/router.js'
+import { findWithheldAccount } from '../journal/withheldAccount.js'
+import { counterparties, documentLines, documents, journalEntries, journalLines, rawTransactions } from '../db/data/schema.js'
 
 /**
- * 書類（請求書・見積・納品・領収）の CRUD（F-INV・data-model §2.13）。
- * 税込経理前提。明細（document_lines）から合計（小計・消費税・源泉・総額）を**サーバ側で再計算**し、
- * クライアント送信値は信用しない。売掛金の複合仕訳起票・入金消込は invoicing.ts。
+ * 書類（見積書・納品書・請求書・領収書）の下書きと一覧（F-INV・data-model §2.13）。
  *
- * 本スライス（slice9）の対応 docType: invoice（起票トリガ）/ receipt（領収＝監査証跡クローン）。
- * quote/delivery も CRUD で作成可だが仕訳は生成しない準備書類。
+ * 合計は明細からサーバが計算し、送られてきた合計は使わない。下書きは書きかけのまま保存でき、
+ * 足りないところは発行するときに確かめる（check.ts）。発行は issue.ts、売掛金と入金の仕訳は invoicing.ts。
  * ⚠️ legalRisk:medium/high — 売上計上時期・源泉・消費税区分は税理士サインオフ対象。
  */
 
-export type DocumentRow = typeof documents.$inferSelect
-export type DocumentLineRow = typeof documentLines.$inferSelect
+type DocumentRow = typeof documents.$inferSelect
 
-export interface DocumentTotals {
-  subtotal: number
-  taxTotal: number
-  withholdingTotal: number
-  total: number
+const RATES: readonly number[] = [10, 8, 1, 0]
+
+function assertDate(value: string | null, label: string): void {
+  if (value !== null && !isDate(value)) throw new Error(`${label}の日付が正しくありません`)
 }
 
-const DOC_TYPES = new Set(['quote', 'delivery', 'invoice', 'receipt'])
-const t = (v?: string | null): string | null => {
-  const s = (v ?? '').trim()
-  return s === '' ? null : s
+/** 明細の金額。数量と単価があれば、そこから計算する。 */
+function amountOf(l: DocumentLineInput): number {
+  return l.quantity != null && l.unitPrice != null ? documentLineAmount(l.unitPrice, l.quantity) : (l.amount ?? 0)
 }
 
-function assertInteger(value: number, label: string): void {
-  if (!Number.isSafeInteger(value)) throw new Error(`${label} は安全な整数で指定してください（got ${value}）`)
+function assertLine(l: DocumentLineInput, n: number): void {
+  if (l.unitPrice != null && !isYen(l.unitPrice)) throw new Error(`明細${n}: 単価は円単位で指定してください`)
+  if (l.quantity != null && !isDocumentQuantity(l.quantity)) throw new Error(`明細${n}: 数量は小数第3位までで指定してください`)
+  if (l.amount != null && !isYen(l.amount)) throw new Error(`明細${n}: 金額は円単位で指定してください`)
+  if (l.taxRate != null && !RATES.includes(l.taxRate)) throw new Error(`明細${n}: 税率は 10 / 8 / 1 / 0（輸出免税）で指定してください。対象外は null です`)
 }
 
-/** 明細を検証する（金額は0以上の整数、税率は許容値）。 */
-function validateLines(lines: DocumentLineInput[]): void {
-  if (!Array.isArray(lines) || lines.length === 0) throw new Error('明細が1件以上必要です')
-  for (const [i, l] of lines.entries()) {
-    assertInteger(l.amount, `明細${i + 1} の金額`)
-    if (l.amount < 0) throw new Error(`明細${i + 1}: 金額は0以上で指定してください`)
-    if (l.taxRate != null && ![0, 8, 10].includes(l.taxRate)) {
-      throw new Error(`明細${i + 1}: 税率は 0 / 8 / 10 で指定してください`)
-    }
-  }
-}
+/** 明細を、金額の計算に使う形にする。 */
+export const amountLines = (lines: readonly DocumentLineInput[]): DocumentAmountLine[] =>
+  lines.map((l) => ({ amount: amountOf(l), taxRate: (l.taxRate ?? null) as DocumentTaxRate, withholding: l.withholding ?? false }))
 
-/** 明細から合計を再計算する（税込経理・税率別に税を加算、源泉は対象行の本体合計に1回適用）。 */
-export function recomputeTotals(lines: DocumentLineInput[]): DocumentTotals {
-  let subtotal = 0
-  let whBase = 0
-  const netByRate = new Map<number, number>()
-  for (const l of lines) {
-    subtotal += l.amount
-    const rate = l.taxRate ?? 0
-    netByRate.set(rate, (netByRate.get(rate) ?? 0) + l.amount)
-    if (l.withholding) whBase += l.amount
-  }
-  let taxTotal = 0
-  for (const [rate, net] of netByRate) {
-    if (rate > 0) taxTotal += exclusiveTax(yen(net), rate)
-  }
-  // 源泉は対象行の本体合計に対し1回（段階税率の二重適用を避ける）。
-  const withholdingTotal = whBase > 0 ? rewardWithholding(yen(whBase)) : 0
-  return { subtotal, taxTotal, withholdingTotal, total: subtotal + taxTotal }
-}
-
-function buildHeader(input: DocumentInput, totals: DocumentTotals) {
-  const docType = (input.docType ?? '').trim()
-  if (!DOC_TYPES.has(docType)) throw new Error(`docType は ${[...DOC_TYPES].join('/')} のいずれかで指定してください`)
-  return {
-    docType,
+function headerOf(input: DocumentInput) {
+  if (!Object.hasOwn(DOCUMENT_LABELS, input.docType)) throw new Error(`docType は ${Object.keys(DOCUMENT_LABELS).join('/')} のいずれかで指定してください`)
+  input.lines.forEach((l, i) => assertLine(l, i + 1))
+  const header = {
+    docType: input.docType,
     docNo: t(input.docNo),
     counterpartyId: input.counterpartyId ?? null,
     honorific: t(input.honorific),
@@ -86,15 +71,17 @@ function buildHeader(input: DocumentInput, totals: DocumentTotals) {
     paymentInfo: t(input.paymentInfo),
     remarks: t(input.remarks),
     memo: t(input.memo),
-    subtotal: totals.subtotal,
-    taxTotal: totals.taxTotal,
-    withholdingTotal: totals.withholdingTotal,
-    total: totals.total,
   }
+  assertDate(header.issueDate, DOCUMENT_LABELS[input.docType])
+  assertDate(header.dueDate, input.docType === 'quote' ? '有効期限' : '支払期限')
+  assertDate(header.revenueRecognitionDate, '取引日')
+  const { subtotal, taxTotal, withholdingTotal, total } = documentTotals(amountLines(input.lines))
+  return { ...header, subtotal, taxTotal, withholdingTotal, total }
 }
 
-function insertLines(db: DataDb, documentId: number, lines: DocumentLineInput[]): void {
-  db.insert(documentLines)
+function insertLines(tx: DataTx, documentId: number, lines: readonly DocumentLineInput[]): void {
+  if (lines.length === 0) return
+  tx.insert(documentLines)
     .values(
       lines.map((l, i) => ({
         documentId,
@@ -104,7 +91,8 @@ function insertLines(db: DataDb, documentId: number, lines: DocumentLineInput[])
         deliveryDate: t(l.deliveryDate),
         unitPrice: l.unitPrice ?? null,
         quantity: l.quantity ?? null,
-        amount: l.amount,
+        unit: t(l.unit),
+        amount: amountOf(l),
         taxRate: l.taxRate ?? null,
         withholding: l.withholding ?? false,
         deliveryDocNo: t(l.deliveryDocNo),
@@ -113,122 +101,145 @@ function insertLines(db: DataDb, documentId: number, lines: DocumentLineInput[])
     .run()
 }
 
+function requireRow(db: DataDb | DataTx, id: number): DocumentRow {
+  const row = db.select().from(documents).where(eq(documents.id, id)).get()
+  if (!row) throw new Error(`書類 ${id} が見つかりません`)
+  return row
+}
 
-/** 書類1件（ヘッダ＋明細を同梱）。 */
+const viewQuery = (db: DataDb) =>
+  db
+    .select({ doc: documents, counterpartyName: counterparties.name, paymentDate: journalEntries.entryDate })
+    .from(documents)
+    .leftJoin(counterparties, eq(documents.counterpartyId, counterparties.id))
+    .leftJoin(journalEntries, eq(documents.paymentEntryId, journalEntries.id))
+
+const toView = ({ doc, counterpartyName, paymentDate }: { doc: DocumentRow; counterpartyName: string | null; paymentDate: string | null }): DocumentView => ({
+  ...doc,
+  docType: doc.docType as DocumentType,
+  status: doc.status as DocumentStatus,
+  counterpartyName,
+  paymentDate,
+})
+
+/** 入金の仕訳（最初の借方が入金、ほかの借方は差し引かれた源泉徴収と手数料）から、入った額を読む。 */
+function receiptOf(db: DataDb, entryId: number | null): DocumentReceipt | null {
+  if (entryId === null) return null
+  const [deposit, ...cuts] = db
+    .select({ amount: journalLines.amount, subAccountId: journalLines.subAccountId })
+    .from(journalLines)
+    .where(and(eq(journalLines.entryId, entryId), eq(journalLines.side, 'debit')))
+    .orderBy(asc(journalLines.lineNo))
+    .all()
+  const withheld = findWithheldAccount(db)?.subAccountId
+  const sum = (lines: typeof cuts) => yen(lines.reduce((total, l) => total + l.amount, 0))
+  return {
+    amount: yen(deposit?.amount ?? 0),
+    withholding: sum(cuts.filter((l) => l.subAccountId !== null && l.subAccountId === withheld)),
+    fee: sum(cuts.filter((l) => l.subAccountId === null || l.subAccountId !== withheld)),
+    invoices: db.select({ id: documents.id }).from(documents).where(eq(documents.paymentEntryId, entryId)).all().length,
+    from: paymentOrigin(db, entryId),
+  }
+}
+
+/** 入金の仕訳の出どころ。 */
+export function paymentOrigin(db: DataDb, entryId: number): DocumentReceipt['from'] {
+  const row = db
+    .select({ source: journalEntries.source, rawId: rawTransactions.id })
+    .from(journalEntries)
+    .leftJoin(rawTransactions, eq(rawTransactions.journalEntryId, journalEntries.id))
+    .where(eq(journalEntries.id, entryId))
+    .get()
+  return row?.source === 'invoice' ? 'here' : row?.rawId != null ? 'imported' : 'entry'
+}
+
+/** 書類1件（明細・金額・入金・つながる書類・発行した控え）。 */
 export function getDocument(db: DataDb, id: number): DocumentDetail {
-  const doc = db.select().from(documents).where(eq(documents.id, id)).all()[0]
-  if (!doc) throw new Error(`書類 ${id} が見つかりません`)
-  const lines = db.select().from(documentLines).where(eq(documentLines.documentId, id)).orderBy(asc(documentLines.lineNo)).all()
-  return { ...doc, lines }
+  requireRow(db, id)
+  const view = toView(viewQuery(db).where(eq(documents.id, id)).get()!)
+  const lines: DocumentLineView[] = db.select().from(documentLines).where(eq(documentLines.documentId, id)).orderBy(asc(documentLines.lineNo)).all()
+  const linked = db
+    .select({ id: documents.id, docType: documents.docType, docNo: documents.docNo, status: documents.status })
+    .from(documents)
+    .where(and(ne(documents.status, 'void'), or(eq(documents.convertedFromId, id), eq(documents.id, view.convertedFromId ?? -1))))
+    .orderBy(asc(documents.id))
+    .all()
+  return {
+    ...view,
+    lines,
+    totals: documentTotals(amountLines(lines)),
+    received: receiptOf(db, view.paymentEntryId),
+    linked: linked.map((d) => ({ ...d, docType: d.docType as DocumentType, status: d.status as DocumentStatus })),
+    copies: listAttachmentsFor(db, { type: 'document', id }),
+  }
 }
 
 export interface ListDocumentsFilter {
   docType?: string
   status?: string
   counterpartyId?: number
-  includeVoid?: boolean
+  /** 番号・件名・取引先の部分一致。数字なら合計の額も見る。 */
+  q?: string
+  limit?: number
 }
 
-/** 書類一覧（ヘッダのみ・発行日降順）。既定で void を除外。 */
-export function listDocuments(db: DataDb, filter: ListDocumentsFilter = {}): DocumentRow[] {
-  const conds = []
-  if (filter.docType) conds.push(eq(documents.docType, filter.docType))
-  if (filter.status) conds.push(eq(documents.status, filter.status))
-  if (filter.counterpartyId != null) conds.push(eq(documents.counterpartyId, filter.counterpartyId))
-  if (!filter.includeVoid && !filter.status) conds.push(ne(documents.status, 'void'))
-  const where = conds.length === 0 ? undefined : conds.length === 1 ? conds[0] : and(...conds)
-  const q = db.select().from(documents)
-  return (where ? q.where(where) : q).orderBy(asc(documents.issueDate), asc(documents.id)).all()
+/** 書類の一覧（新しい順）。削除したものは、status で指定したときだけ返す。 */
+export function listDocuments(db: DataDb, filter: ListDocumentsFilter = {}): DocumentView[] {
+  const { q } = filter
+  const amount = q && /^[\d,]+$/.test(q) ? Number(q.replaceAll(',', '')) : null
+  return viewQuery(db)
+    .where(
+      and(
+        filter.docType ? eq(documents.docType, filter.docType) : undefined,
+        filter.status ? eq(documents.status, filter.status) : ne(documents.status, 'void'),
+        filter.counterpartyId != null ? eq(documents.counterpartyId, filter.counterpartyId) : undefined,
+        q ? or(containsText(documents.docNo, q), containsText(documents.subject, q), containsText(counterparties.name, q), amount === null ? undefined : eq(documents.total, amount)) : undefined,
+      ),
+    )
+    .orderBy(desc(documents.issueDate), desc(documents.id))
+    .limit(filter.limit ?? -1)
+    .all()
+    .map(toView)
 }
 
-/** 書類を作成する（status='draft'・合計はサーバ再計算）。 */
+/** 下書きを作る。 */
 export function createDocument(db: DataDb, input: DocumentInput): number {
-  validateLines(input.lines)
-  const totals = recomputeTotals(input.lines)
-  const header = buildHeader(input, totals)
+  const header = headerOf(input)
   const now = new Date().toISOString()
   return db.transaction((tx) => {
-    const doc = tx.insert(documents).values({ ...header, status: 'draft', createdAt: now, updatedAt: now }).returning().all()[0]
-    insertLines(tx as unknown as DataDb, doc.id, input.lines)
+    if (input.convertedFromId != null) requireRow(tx, input.convertedFromId)
+    const doc = tx
+      .insert(documents)
+      .values({ ...header, convertedFromId: input.convertedFromId ?? null, status: 'draft', createdAt: now, updatedAt: now })
+      .returning()
+      .get()
+    insertLines(tx, doc.id, input.lines)
     return doc.id
   })
 }
 
-/** 書類を更新する（draft のみ。明細は全置換し合計を再計算）。 */
+/** 下書きを直す（明細は丸ごと入れ替える）。もとにした書類は変えない。 */
 export function updateDocument(db: DataDb, id: number, input: DocumentInput): void {
-  const existing = db.select().from(documents).where(eq(documents.id, id)).all()[0]
-  if (!existing) throw new Error(`書類 ${id} が見つかりません`)
-  if (existing.status !== 'draft') throw new Error('起票・確定済みの書類は編集できません（draft のみ編集可）')
-  validateLines(input.lines)
-  const totals = recomputeTotals(input.lines)
-  const header = buildHeader(input, totals)
-  const now = new Date().toISOString()
+  if (requireRow(db, id).status !== 'draft') throw new Error('発行済みの書類は直せません（先に下書きに戻してください）')
+  const header = headerOf(input)
   db.transaction((tx) => {
-    tx.update(documents).set({ ...header, updatedAt: now }).where(eq(documents.id, id)).run()
+    tx.update(documents).set({ ...header, updatedAt: new Date().toISOString() }).where(eq(documents.id, id)).run()
     tx.delete(documentLines).where(eq(documentLines.documentId, id)).run()
-    insertLines(tx as unknown as DataDb, id, input.lines)
+    insertLines(tx, id, input.lines)
   })
 }
 
-/**
- * 論理削除（status='void'）。draft のみ可。起票済み(issued)/入金済(collected)は仕訳を先に削除して
- * draft へ戻す必要がある（deleteEntry が journalEntryId を null 化＋status='draft' に戻す）。
- * status を条件にすることで「仕訳削除で孤立した issued（journalEntryId=null）」も誤って void できない。
- */
+export function setDocumentStatus(db: DataDb | DataTx, ids: readonly number[], status: DocumentStatus): void {
+  db.update(documents).set({ status, updatedAt: new Date().toISOString() }).where(inArray(documents.id, [...ids])).run()
+}
+
+/** 下書きを削除する（論理削除。{@link restoreDocument} で戻せる）。 */
 export function voidDocument(db: DataDb, id: number): void {
-  const doc = db.select().from(documents).where(eq(documents.id, id)).all()[0]
-  if (!doc) throw new Error(`書類 ${id} が見つかりません`)
-  if (doc.status !== 'draft') throw new Error('下書き(draft)の書類のみ無効化できます（起票済みは先に仕訳を削除してください）')
-  db.update(documents).set({ status: 'void', updatedAt: new Date().toISOString() }).where(eq(documents.id, id)).run()
+  if (requireRow(db, id).status !== 'draft') throw new Error('発行済みの書類は削除できません（先に下書きに戻してください）')
+  setDocumentStatus(db, [id], 'void')
 }
 
-/** 請求書から領収書を複製する（新規仕訳なし・元 invoice の journalEntryId を参照）。 */
-export function createReceiptFromInvoice(db: DataDb, invoiceId: number): number {
-  const inv = getDocument(db, invoiceId)
-  if (inv.docType !== 'invoice') throw new Error('領収書は請求書(invoice)からのみ作成できます')
-  const now = new Date().toISOString()
-  return db.transaction((tx) => {
-    const receipt = tx
-      .insert(documents)
-      .values({
-        docType: 'receipt',
-        docNo: inv.docNo,
-        counterpartyId: inv.counterpartyId,
-        honorific: inv.honorific,
-        subject: inv.subject,
-        issueDate: now.slice(0, 10),
-        dueDate: inv.dueDate,
-        revenueRecognitionDate: inv.revenueRecognitionDate,
-        paymentInfo: inv.paymentInfo,
-        remarks: inv.remarks,
-        memo: inv.memo,
-        subtotal: inv.subtotal,
-        taxTotal: inv.taxTotal,
-        withholdingTotal: inv.withholdingTotal,
-        total: inv.total,
-        status: 'issued',
-        convertedFromId: inv.id,
-        journalEntryId: inv.journalEntryId, // 元invoiceの仕訳を参照（新規起票しない）。
-        createdAt: now,
-        updatedAt: now,
-      })
-      .returning()
-      .all()[0]
-    insertLines(
-      tx as unknown as DataDb,
-      receipt.id,
-      inv.lines.map((l) => ({
-        itemId: l.itemId,
-        description: l.description,
-        deliveryDate: l.deliveryDate,
-        unitPrice: l.unitPrice,
-        quantity: l.quantity,
-        amount: l.amount ?? 0,
-        taxRate: l.taxRate,
-        withholding: l.withholding,
-        deliveryDocNo: l.deliveryDocNo,
-      })),
-    )
-    return receipt.id
-  })
+export function restoreDocument(db: DataDb, id: number): void {
+  if (requireRow(db, id).status !== 'void') throw new Error('削除した書類ではありません')
+  setDocumentStatus(db, [id], 'draft')
 }

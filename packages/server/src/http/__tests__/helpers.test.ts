@@ -7,8 +7,8 @@ import { parseEntriesFilter, lossyShiftJisChars, rfc5987, csvResponse, pdfRespon
 describe('parseEntriesFilter', () => {
   const q = (map: Record<string, string>) => (k: string) => map[k]
 
-  it('既定は confirmed・他キー null/undefined', () => {
-    expect(parseEntriesFilter(q({}))).toEqual({ status: 'confirmed', from: null, to: null, q: null, accountId: null, limit: undefined })
+  it('既定は confirmed・日付の古い順で、絞り込みなし', () => {
+    expect(parseEntriesFilter(q({}))).toEqual({ status: 'confirmed', order: 'asc' })
   })
 
   it('status は all/draft/confirmed のみ許可・不正値は confirmed に倒す', () => {
@@ -19,7 +19,7 @@ describe('parseEntriesFilter', () => {
 
   it('from/to/q は素通し、accountId/limit は数値化', () => {
     const f = parseEntriesFilter(q({ from: '2026-01-01', to: '2026-12-31', q: '入金', accountId: '7', limit: '50' }))
-    expect(f).toEqual({ status: 'confirmed', from: '2026-01-01', to: '2026-12-31', q: '入金', accountId: 7, limit: 50 })
+    expect(f).toEqual({ status: 'confirmed', order: 'asc', from: '2026-01-01', to: '2026-12-31', q: '入金', accountId: 7, limit: 50 })
   })
 })
 

@@ -1,73 +1,37 @@
-# 官製様式PDF（青色申告決算書 一般用）
+# 官製様式のテンプレート PDF
 
-`aoiro_r05.pdf` は国税庁「所得税青色申告決算書（一般用）令和5年分以降用」の **提出用4ページ**
-（p1 損益計算書 / p2 月別売上仕入・各種内訳・特別控除額の計算 / p3 売上仕入明細・減価償却費の計算 /
-p4 貸借対照表）。pdf-lib で座標オーバーレイ（金額差込）するテンプレートとして同梱する。
+申告書類の PDF は、国税庁が配布する様式に帳簿の数値を書き込んで作る。ここにあるのは、その背景にする様式。
+出典はすべて国税庁ホームページ（政府標準利用規約に準拠し、出典を示せば複製・改変・再配布できる）。
 
-## 出典・ライセンス
-- 出典: 国税庁 https://www.nta.go.jp/taxes/shiraberu/shinkoku/yoshiki/01/shinkokusho/pdf/r05/10.pdf
-- 国税庁の様式は政府標準利用規約に準じ、出典明示で複製・改変・再配布可。
-- 様式は令和5年分以降共通。年度様式が変わったら下記手順で差し替える。
+| ファイル | 様式 | 使う年分 | 出典 |
+|---|---|---|---|
+| `kakutei_r07.pdf` | 確定申告書 第一表・第二表 | 令和7年分 | `…/yoshiki/01/shinkokusho/pdf/r07/01.pdf` |
+| `kakutei_r08.pdf` | 同上 | 令和8年分以降 | `…/yoshiki/01/shinkokusho/pdf/r08/01.pdf` |
+| `aoiro_r05.pdf` | 青色申告決算書（一般用）4ページ | 令和5〜7年分 | `…/yoshiki/01/shinkokusho/pdf/r07/10.pdf` |
+| `aoiro_r08.pdf` | 同上 | 令和8年分以降 | `…/yoshiki/01/shinkokusho/pdf/r08/10.pdf` |
+| `shohi_r08.pdf` | 消費税の申告書 第一表（簡易課税用・一般用）・第二表・付表6 | 令和5〜8年分 | `…/951225/pdf/youshiki_008.pdf`・`003`・`010`・`029` |
+| `shohi_fuhyo_kani.pdf` | 付表4-3・付表5-3 | 令和5〜8年分 | `…/951225/pdf/youshiki_027.pdf`・`028` |
 
-## 再生成手順
-配布PDFは **暗号化（/Encrypt）＋圧縮xref** で pdf-lib が直接読めないため、ghostscript で
-復号・正規化し提出用4ページを抽出する（控用5〜8ページは除外）。
+所得税の様式は https://www.nta.go.jp/taxes/shiraberu/shinkoku/yoshiki/01/shinkokusho/pdf/ 、消費税の様式は
+https://www.nta.go.jp/law/tsutatsu/kobetsu/kansetsu/951225/pdf/ の下にある。
 
-```sh
-curl -fsSL -o /tmp/aoiro_form.pdf \
-  https://www.nta.go.jp/taxes/shiraberu/shinkoku/yoshiki/01/shinkokusho/pdf/r05/10.pdf
-gs -q -o packages/server/assets/forms/aoiro_r05.pdf -sDEVICE=pdfwrite \
-  -dCompatibilityLevel=1.4 -dFirstPage=1 -dLastPage=4 /tmp/aoiro_form.pdf
-```
+消費税の令和9年分は、飲食料品の税率 1%（令和9年4月〜）の欄が加わり、第一表・第二表・付表がすべて変わる
+（令和8年12月に様式案が公表された）。同じ欄に書き込めないので、確定した様式を入れるまでは令和9年分の PDF を作らない。
 
-正規化済みPDFをリポジトリに同梱するため、**本番・CI に ghostscript は不要**（再生成時のみ必要）。
-座標定義は `src/pdf/templates/aoiroOverlay.ts`。
+どの年分にどのファイルを使うかと、欄の位置（様式画像の px）は `src/pdf/templates/{kakutei,aoiro,shohi}.ts` が持つ。
 
----
+## 様式が改まったとき
 
-# 官製様式PDF（確定申告書 第一表・第二表 一般用）
-
-`kakutei_r05.pdf` は国税庁「申告書第一表・第二表【令和5年分以降用】」の **提出用2ページ**
-（p1 第一表 / p2 第二表）。控用（3〜4ページ・モノクロ）は除外。pdf-lib で座標オーバーレイする
-テンプレートとして同梱する。
-
-## 出典・ライセンス
-- 出典: 国税庁 https://www.nta.go.jp/taxes/shiraberu/shinkoku/yoshiki/01/shinkokusho/pdf/r05/01.pdf
-- 政府標準利用規約に準じ、出典明示で複製・改変・再配布可。様式は令和5年分以降共通。
-
-## 再生成手順
-配布PDFは暗号化（/Encrypt）されており pdf-lib が直接読めないため、ghostscript で復号・正規化し
-提出用2ページを抽出する。
+配布 PDF は暗号化されていて pdf-lib では開けない。ページ全体が1枚の画像なので、画像を取り出して PDF を作り直す
+（poppler の `pdfimages` が要る。アプリの実行には不要）。
 
 ```sh
-curl -fsSL -o /tmp/shinkoku_form.pdf \
-  https://www.nta.go.jp/taxes/shiraberu/shinkoku/yoshiki/01/shinkokusho/pdf/r05/01.pdf
-gs -q -o packages/server/assets/forms/kakutei_r05.pdf -sDEVICE=pdfwrite \
-  -dCompatibilityLevel=1.4 -dFirstPage=1 -dLastPage=2 /tmp/shinkoku_form.pdf
+cd packages/server
+node scripts/build-form-templates.mjs assets/forms/kakutei_r08.pdf 01.pdf
+# 白黒の様式は --gray を付けると小さくなる。複数の PDF を渡すと、その順に1つにまとまる
+node scripts/build-form-templates.mjs --gray assets/forms/shohi_r08.pdf \
+  youshiki_008.pdf youshiki_003.pdf youshiki_010.pdf youshiki_029.pdf
 ```
 
-座標定義は `src/pdf/templates/kakuteiOverlay.ts`。万円単位の事前印字（0000）欄は value/10000 を
-0000 の左へ右寄せ記入する（基礎控除㉔・扶養控除㉓）。扶養控除㉓には配偶者・扶養の lump 値を寄せる
-（細目区別は未対応）。万円の倍数でない値は安全側でスキップ。事前印字のない欄は社保⑬/生命⑮/医療㉗。
-
----
-
-# 官製様式PDF（消費税及び地方消費税確定申告書 簡易課税用 第一表）
-
-`shohi_kani_r05.pdf` は国税庁「消費税及び地方消費税確定申告書（簡易課税用）」の **提出用 第一表 1ページ**
-（控用は除外）。pdf-lib で座標オーバーレイするテンプレートとして同梱。
-
-## 出典・ライセンス
-- 出典: 国税庁 https://www.nta.go.jp/taxes/tetsuzuki/shinsei/shinkoku/shohi/yoshiki01/18.pdf
-- 政府標準利用規約に準じ、出典明示で複製・改変・再配布可。
-
-## 再生成手順
-```sh
-curl -fsSL -o /tmp/shohi_form.pdf \
-  https://www.nta.go.jp/taxes/tetsuzuki/shinsei/shinkoku/shohi/yoshiki01/18.pdf
-gs -q -o packages/server/assets/forms/shohi_kani_r05.pdf -sDEVICE=pdfwrite \
-  -dCompatibilityLevel=1.4 -dFirstPage=1 -dLastPage=1 /tmp/shohi_form.pdf
-```
-
-座標定義は `src/pdf/templates/shohiOverlay.ts`。国税①〜⑪・地方（差引税額の基礎/譲渡割/納付）・合計60を記入。
-事業区分別売上・付表4-3/5-3 は対象外（簡易課税の単一区分前提・数値層の制約を踏襲）。
+作り直したら、罫線の位置を実測して `src/pdf/templates/` の座標を合わせ、国税庁の「記載例」と同じ数値で描いて見比べる。
+様式を持たない年分は、似た様式に書き込まず 422（「令和N年分の…の様式には対応していません」）を返す。

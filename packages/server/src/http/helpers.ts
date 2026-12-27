@@ -1,15 +1,18 @@
 import iconv from 'iconv-lite'
 import { eq } from 'drizzle-orm'
+import { FISCAL_YEAR_HEADER } from '@kanean/shared'
+import { syncCarryForward } from '../closing/carryForward.js'
+import { syncOutsideDepreciation } from '../fixedAssets/outside.js'
 import type { DbRouter, DataDb } from '../db/router.js'
 import { fiscalYears } from '../db/data/schema.js'
-import { getOpenFiscalYear, requireOpenFiscalYear } from '../db/lookups.js'
+import { closedYearMessage, getOpenFiscalYear, requireOpenFiscalYear, type FiscalYearRow } from '../db/lookups.js'
 import { priorFiscalYearId } from '../reports/reports.js'
 import type { ListEntriesFilter } from '../journal/entries.js'
+import { DomainError } from './errors.js'
 
 /**
- * /api ルーター群の共有ヘルパ（issue #114 の分割で api.ts から切り出し）。
- * ここに置くのは「どのドメインでも同じでなければならない規約」だけ:
- * id ガード・CSV/PDF レスポンスの形・open 年度の解決。
+ * /api ルーター群の共有ヘルパ。ここに置くのは「どのドメインでも同じでなければならない規約」だけ:
+ * id ガード・CSV/PDF レスポンスの形・会計年度の解決。
  */
 
 /**
@@ -24,16 +27,27 @@ export function intParam(c: { req: { param: (name: string) => string | undefined
 
 /** クエリ（status/from/to/q/accountId/limit）→ 仕訳一覧フィルタ。/entries と /reports/journal.csv で共有。 */
 export function parseEntriesFilter(q: (key: string) => string | undefined): ListEntriesFilter {
-  const statusRaw = q('status')
-  const accountId = q('accountId')
-  const limit = q('limit')
+  const status = q('status')
+  const order = q('order')
+  const int = (key: string): number | undefined => {
+    const raw = q(key)
+    return raw && /^\d+$/.test(raw) ? Number(raw) : undefined
+  }
   return {
-    status: statusRaw === 'all' || statusRaw === 'draft' || statusRaw === 'confirmed' ? statusRaw : 'confirmed',
-    from: q('from') ?? null,
-    to: q('to') ?? null,
-    q: q('q') ?? null,
-    accountId: accountId ? Number(accountId) : null,
-    limit: limit ? Number(limit) : undefined,
+    status: status === 'all' || status === 'draft' ? status : 'confirmed',
+    from: q('from'),
+    to: q('to'),
+    q: q('q'),
+    accountId: int('accountId'),
+    subAccountId: int('subAccountId'),
+    counterpartyId: q('counterpartyId') === 'none' ? 'none' : int('counterpartyId'),
+    taxCategoryId: int('taxCategoryId'),
+    amountMin: int('amountMin'),
+    amountMax: int('amountMax'),
+    order: order === 'desc' || order === 'recent' ? order : 'asc',
+    source: q('source'),
+    offset: int('offset'),
+    limit: int('limit'),
   }
 }
 
@@ -89,56 +103,85 @@ export function pdfResponse(
   return c.body(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer)
 }
 
-/** 開いている会計年度（1本だけ open の運用）。実体は db/lookups.ts（B9=#121）。 */
-export function openYear(db: DataDb) {
-  return getOpenFiscalYear(db)
-}
-
-/**
- * 前期比較: 当期＝fiscalYearId（省略時 open 年度）、比較対象＝compareTo（省略時 前期を自動解決）。
- * 当期・比較対象とも実在する年度 id のみ採用（NaN/存在しない id は当期=年度なし／比較=前期なし＝hasPrior:false）。
- */
-export function compareYears(
-  db: DataDb,
-  reqYear?: string,
-  compareTo?: string,
-): { fyId: number; priorFyId: number | null } | null {
-  const yearById = (raw: string): { id: number } | undefined => {
-    const n = Number(raw)
-    if (!Number.isInteger(n)) return undefined
-    return db.select({ id: fiscalYears.id }).from(fiscalYears).where(eq(fiscalYears.id, n)).all()[0]
-  }
-  const fy = reqYear ? yearById(reqYear) : openYear(db)
-  if (!fy) return null
-  const priorFyId = compareTo ? (yearById(compareTo)?.id ?? null) : priorFiscalYearId(db, fy.id)
-  return { fyId: fy.id, priorFyId }
-}
-
-/** c.get('bookId') を受け取るハンドラのコンテキスト最小形。 */
+/** 帳簿を特定するのに使うコンテキストの最小形。 */
 export type BookContext = { get: (k: 'bookId') => string }
+/** 会計年度を特定するのに使うコンテキストの最小形。 */
+export type YearContext = BookContext & {
+  req: { header: (name: string) => string | undefined; query: (name: string) => string | undefined }
+}
 
 /**
- * ルーターに束ねた帳簿ヘルパ。各ドメインルーターが冒頭で1回作る。
- * open 年度なしの契約は2つだけ（issue #119 = B7）:
- * - withOpenYearOrNull: 200＋null（JSON 参照系の意図的契約。web は「会計年度がありません」表示に落とす）
- * - requireOpenYear: throw → onError が 400 {error:'開いている会計年度がありません'}（更新系・ファイル出力系。
- *   文言はこの1本＝db/lookups.requireOpenFiscalYear が正）
+ * リクエストが対象にする会計年度。`X-Fiscal-Year` ヘッダ →`?fiscalYear=`（どちらも西暦4桁）→ 既定の年度の順。
+ * 帳簿に無い年度を指定されたら、別の年度の数字を黙って返さずに 400 にする。
+ */
+function selectedYear(db: DataDb, c: YearContext): FiscalYearRow | undefined {
+  const raw = c.req.header(FISCAL_YEAR_HEADER) || c.req.query('fiscalYear')
+  if (!raw) return getOpenFiscalYear(db)
+  const fy = /^\d{4}$/.test(raw)
+    ? db.select().from(fiscalYears).where(eq(fiscalYears.startDate, `${raw}-01-01`)).all()[0]
+    : undefined
+  if (!fy) throw new DomainError(`${raw}年度はこの帳簿にありません`)
+  return fy
+}
+
+/**
+ * 前期比較の比較対象。`?compareTo=`（年度の id）が実在すればそれ、無指定なら前期を自動で選ぶ。
+ * 実在しない id は「前期なし」として扱う。
+ */
+export function compareToYear(db: DataDb, fiscalYearId: number, compareTo?: string): number | null {
+  if (!compareTo) return priorFiscalYearId(db, fiscalYearId)
+  const id = Number(compareTo)
+  if (!Number.isInteger(id)) return null
+  return db.select({ id: fiscalYears.id }).from(fiscalYears).where(eq(fiscalYears.id, id)).all()[0]?.id ?? null
+}
+
+/**
+ * ルーターに束ねた帳簿・年度のヘルパ。各ドメインルーターが冒頭で1回作る。
+ *
+ * 年度の扱いは3つだけ:
+ * - withYearOrNull … JSON の参照。締めた年度も見られる。年度が1つも無ければ 200＋null
+ *   （オンボーディング前の正常な状態なので、エラーにしない）
+ * - requireYear … ファイル出力（CSV・PDF）。締めた年度も出せる。年度が無ければ 400
+ * - requireOpenYear … 更新。締めた年度は 400
+ *
+ * どれも読む前に、帳簿から決まるもの（前年度を締めていない年度の開始残高、台帳の外から入れた償却の仕訳の結び付け）を合わせる
+ * （closing/carryForward・fixedAssets/outside）。
  */
 export function bookHelpers(router: DbRouter): {
   dbOf: (c: BookContext) => DataDb
-  withOpenYearOrNull: <T>(c: BookContext, fn: (db: DataDb, fyId: number) => T) => T | null
-  requireOpenYear: (c: BookContext) => { db: DataDb; fyId: number }
+  /** 対象の会計年度の行（年度が1つも無ければ undefined）。 */
+  yearOf: (c: YearContext) => FiscalYearRow | undefined
+  withYearOrNull: <T>(c: YearContext, fn: (db: DataDb, fyId: number) => T) => T | null
+  requireYear: (c: YearContext) => { db: DataDb; fyId: number }
+  requireOpenYear: (c: YearContext) => { db: DataDb; fyId: number }
 } {
   const dbOf = (c: BookContext): DataDb => router.bookDb(c.get('bookId'))
-  const withOpenYearOrNull = <T>(c: BookContext, fn: (db: DataDb, fyId: number) => T): T | null => {
+  const resolve = (c: YearContext): { db: DataDb; fy: FiscalYearRow | undefined } => {
     const db = dbOf(c)
-    const fy = openYear(db)
-    if (!fy) return null
-    return fn(db, fy.id)
+    const fy = selectedYear(db, c)
+    syncOutsideDepreciation(db)
+    syncCarryForward(db)
+    return { db, fy }
   }
-  const requireOpenYear = (c: BookContext): { db: DataDb; fyId: number } => {
-    const db = dbOf(c)
-    return { db, fyId: requireOpenFiscalYear(db).id }
+  const required = (c: YearContext): { db: DataDb; fy: FiscalYearRow } => {
+    const { db, fy } = resolve(c)
+    return { db, fy: fy ?? requireOpenFiscalYear(db) }
   }
-  return { dbOf, withOpenYearOrNull, requireOpenYear }
+  return {
+    dbOf,
+    yearOf: (c) => resolve(c).fy,
+    withYearOrNull: (c, fn) => {
+      const { db, fy } = resolve(c)
+      return fy ? fn(db, fy.id) : null
+    },
+    requireYear: (c) => {
+      const { db, fy } = required(c)
+      return { db, fyId: fy.id }
+    },
+    requireOpenYear: (c) => {
+      const { db, fy } = required(c)
+      if (fy.status !== 'open') throw new DomainError(closedYearMessage(fy.startDate))
+      return { db, fyId: fy.id }
+    },
+  }
 }

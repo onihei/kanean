@@ -1,10 +1,8 @@
 import type { CapitalTransferPreview } from '@kanean/shared'
 export type { CapitalTransferPreview }
-import { eq } from 'drizzle-orm'
 import { type Yen, yen } from '@kanean/shared'
-import { ownerCapitalRollforward } from '@kanean/core'
+import { ownerCapitalRollforward, type Side } from '@kanean/core'
 import type { DataDb } from '../db/router.js'
-import { fiscalYears } from '../db/data/schema.js'
 import { accountAggregates, profitAndLoss } from '../reports/reports.js'
 
 /**
@@ -14,27 +12,22 @@ import { accountAggregates, profitAndLoss } from '../reports/reports.js'
  * これは **計算のみ**（read-only）で仕訳起票・残高書込みは行わない。年度繰越（closing/rollover.ts）が
  * この計算結果を翌期 opening_balances の元入金として実反映する。
  *
- * 「前期末元入金」は元入金の**期末残高**（accountAggregates の元入金 balance）。事業主貸/事業主借も
- * 期末残高。当期所得は profitAndLoss().netIncome（控除前所得 ㊸）。
+ * 元入金・事業主借・事業主貸は、どれも**期末残高**。当期所得は profitAndLoss().netIncome（控除前所得 ㊸）。
+ * 科目名ではなく貸借対照表の分類で合わせるので、自分で足した科目（「生活費」を事業主貸に置いたものなど）や
+ * 資産譲渡損も入る。どれか1つでも漏れると、翌期首の貸借が合わなくなる。
  *
  * legalRisk:high — 税理士サインオフを経るまで確定値として扱わない。
  */
 
-const MOTOIRE = '元入金'
-const OWNER_DRAW = '事業主貸'
-const OWNER_LOAN = '事業主借'
-
 export function previewCapitalTransfer(db: DataDb, fiscalYearId: number): CapitalTransferPreview {
-  const fy = db.select().from(fiscalYears).where(eq(fiscalYears.id, fiscalYearId)).all()[0]
-  if (!fy) throw new Error(`会計年度 ${fiscalYearId} が見つかりません`)
-
-  // 期末残高（period 未指定＝開始残高＋当期 confirmed の累計）を科目名で引く。
+  // 期末残高（period 未指定＝開始残高＋当期 confirmed の累計）。
   const rows = accountAggregates(db, fiscalYearId)
-  const balanceByName = (name: string): Yen => rows.find((r) => r.accountName === name)?.balance ?? yen(0)
+  const total = (category: string, side: Side): Yen =>
+    yen(rows.filter((r) => r.categoryName === category).reduce((sum, r) => sum + (r.normalBalance === side ? r.balance : -r.balance), 0))
 
-  const priorMotoire = balanceByName(MOTOIRE)
-  const ownerLoan = balanceByName(OWNER_LOAN)
-  const ownerDraw = balanceByName(OWNER_DRAW)
+  const priorMotoire = total('資本の部', 'credit')
+  const ownerLoan = total('事業主借', 'credit')
+  const ownerDraw = total('事業主貸', 'debit')
   const incomeBeforeDeduction = profitAndLoss(db, fiscalYearId).netIncome
 
   const r = ownerCapitalRollforward({ priorMotoire, incomeBeforeDeduction, ownerLoan, ownerDraw })

@@ -1,65 +1,59 @@
-/**
- * じぶんの帳簿モードの不変条件（アクティブちょうど1冊）が壊れているときの修復導線
- * （app-mode spec「じぶんの帳簿ではアクティブが常に1冊である」・design 参照）。
- *
- * 外からファイルを足した・バックアップから復元した等で2冊以上になった状態で、
- * `list[0]` を黙って選んで進むのは「気づかないうちにどれかの帳簿へ書き込む」そのもの。
- * どれを自分の帳簿として残すかを人に選ばせ、残りはアーカイブする（**削除はしない**）。
- */
-import { COLORS, selectableRow } from '../lib/styles.js'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api, type BookInfo } from '../api.js'
+import { dateTime } from '../lib/history.js'
+import { Icon } from '../ui/Icon.js'
+import { ask, toastError } from '../ui/overlay.js'
+import { Welcome } from '../ui/Welcome.js'
 
+/**
+ * じぶんの帳簿モードなのに、使っている帳簿が2冊以上あるとき（app-mode spec）。
+ * バックアップから戻したときなどに起こる。黙ってどれかを開くと、気づかないうちに
+ * 別の帳簿へ書き込むことになるので、使う帳簿を選んでもらい、ほかはアーカイブする（消さない）。
+ */
 export function PersonalBookRepair({ books, onDone }: { books: BookInfo[]; onDone: () => void }) {
-  const [keepId, setKeepId] = useState<string>(books[0]?.id ?? '')
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  const apply = async () => {
+  /** 帳簿ごとの、記帳している年度。同じ名前の帳簿が並んでも見分けられるように出す。 */
+  const [years, setYears] = useState<Record<string, string>>({})
+  useEffect(() => {
+    for (const { id } of books) {
+      api.fiscalYears(id).then(
+        (list) => setYears((known) => ({ ...known, [id]: list.length > 0 ? `${list.map((y) => y.year).join('・')}年度` : 'まだ何も入っていません' })),
+        () => {}, // 読めなくても、名前と日時で選べる
+      )
+    }
+  }, [books])
+  const keep = async (book: BookInfo) => {
+    const others = books.filter((b) => b.id !== book.id)
+    const { ok } = await ask({
+      title: 'この帳簿を使いますか？',
+      body: `${dateTime(book.createdAt)} に追加した「${book.name}」${years[book.id] ? `（${years[book.id]}）` : ''}を開きます。${others.length === 1 ? 'もう1冊' : `ほかの${others.length}冊`}はアーカイブします。データは消えず、設定の「帳簿」から戻せます。`,
+      okLabel: 'この帳簿を使う',
+    })
+    if (!ok) return
     setBusy(true)
-    setError(null)
     try {
-      for (const b of books) {
-        if (b.id !== keepId) await api.archiveBook(b.id)
-      }
+      for (const b of others) await api.archiveBook(b.id)
       onDone()
     } catch (e) {
-      setError((e as Error).message)
+      toastError(e)
       setBusy(false)
     }
   }
-
   return (
-    <main style={{ padding: 32, maxWidth: 720, margin: '0 auto' }}>
-      <h1 style={{ color: COLORS.ok, margin: '0 0 4px' }}>Kanean</h1>
-      <h2 style={{ margin: '0 0 4px', fontSize: 20 }}>帳簿が{books.length}冊あります</h2>
-      <p style={{ color: COLORS.sub, fontSize: 13, marginTop: 0, lineHeight: 1.7 }}>
-        「じぶんの帳簿」モードでは帳簿を1冊だけ扱います。どれを使うか選んでください。
-        <br />
-        選ばなかった帳簿は<strong>アーカイブ</strong>されます（一覧から下がるだけで、データは削除されません。
-        「各種設定 → 帳簿」からいつでも戻せます）。
-      </p>
-      {error && <p style={{ color: COLORS.error, fontSize: 13 }}>{error}</p>}
-
-      <ul style={{ listStyle: 'none', padding: 0, margin: '20px 0 0' }}>
-        {books.map((b) => (
-          <li key={b.id} style={{ marginBottom: 8 }}>
-            <label style={{ ...selectableRow(keepId === b.id), fontSize: 15 }}>
-              <input type="radio" name="keep" checked={keepId === b.id} onChange={() => setKeepId(b.id)} />
-              <span style={{ flex: 1 }}>{b.name}</span>
-              {keepId === b.id && <span style={{ color: COLORS.ok, fontSize: 13, fontWeight: 600 }}>これを使う</span>}
-            </label>
-          </li>
-        ))}
-      </ul>
-
-      <button
-        onClick={apply}
-        disabled={busy || !keepId}
-        className="btn btn-ok" style={{ marginTop: 16, fontWeight: 600, padding: '8px 16px', cursor: busy ? 'default' : 'pointer' }}
-      >
-        {busy ? '処理中…' : `この帳簿を使う（他の${books.length - 1}冊をアーカイブ）`}
-      </button>
-    </main>
+    <Welcome title={`帳簿が${books.length}冊あります`} lead="「じぶんの帳簿」では、帳簿を1冊だけ使います。使う帳簿を選んでください。">
+      {books.map((b) => (
+        <button key={b.id} type="button" className="choice" disabled={busy} onClick={() => void keep(b)}>
+          <Icon name="journal" size={22} />
+          <span className="grow">
+            <strong>{b.name}</strong>
+            <span className="sub small">
+              {years[b.id] && `${years[b.id]}　`}
+              {dateTime(b.createdAt)} に追加
+            </span>
+          </span>
+          <Icon name="right" />
+        </button>
+      ))}
+    </Welcome>
   )
 }

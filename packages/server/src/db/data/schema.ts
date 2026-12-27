@@ -1,3 +1,4 @@
+import type { BusinessCategory, FamilyWorkers, RuleDirection, RuleTextMatch, Salary } from '@kanean/shared'
 import { sqliteTable, text, integer, real, uniqueIndex, index, primaryKey } from 'drizzle-orm/sqlite-core'
 
 /**
@@ -10,22 +11,29 @@ export const businessSettings = sqliteTable('business_settings', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   businessName: text('business_name'),
   ownerName: text('owner_name'),
+  ownerNameKana: text('owner_name_kana'),
   phone: text('phone'),
+  // 納税地・請求書の差出人。申告書の様式と請求書 PDF に差し込む。
+  postalCode: text('postal_code'),
+  address: text('address'),
+  email: text('email'),
+  // 提出先の税務署名（「渋谷」のように「税務署」を除いた名前）。
+  taxOffice: text('tax_office'),
+  // 適格請求書発行事業者の登録番号（T＋13桁）。未登録なら null。
+  invoiceRegNo: text('invoice_reg_no'),
+  // 請求書に載せる振込先（自由記入・改行可）。
+  bankAccount: text('bank_account'),
   entityType: text('entity_type').notNull().default('individual'),
-  filingType: text('filing_type').notNull().default('blue'), // blue / white
   filingForm: text('filing_form'), // general / real_estate
   industry: text('industry'),
   prefecture: text('prefecture'),
+  /** 開業した日。帳簿より前から続けている事業なら null のままでよい（開業した年の月割りに使う）。 */
+  openedOn: text('opened_on'),
   ebookStorage: integer('ebook_storage', { mode: 'boolean' }).notNull().default(false),
-  // 青色申告特別控除65万円の要件（e-Tax電子申告 または 優良な電子帳簿の保存）を満たすか。
-  // 既定 false＝保守的に55万円（複式簿記）。true で65万円。事実認定は申告者/税理士の責任。
-  blueDeductionETax: integer('blue_deduction_e_tax', { mode: 'boolean' }).notNull().default(false),
   // 連携サービス取込時に証憑（注文明細のスクショ/HTML）を保存するか（電帳法・電子取引データ保存ピラー）。
   // 既定 false＝保存せず取込を速くする。true で取込スキルが証跡を保存。e-Tax申告なら65万控除に電子帳簿保存は
   // 不要だが、電子取引データの保存義務は控除要件とは別。対応要否は申告者/税理士判断（システムは電帳法準拠を宣言しない）。
   evidenceCapture: integer('evidence_capture', { mode: 'boolean' }).notNull().default(false),
-  taxMethod: text('tax_method').notNull().default('simplified'),
-  taxBusinessCategory: text('tax_business_category'), // 第1〜6種
   accountingMethod: text('accounting_method').notNull().default('tax_included'),
   roundingSales: text('rounding_sales').notNull().default('floor'),
   roundingPurchase: text('rounding_purchase').notNull().default('floor'),
@@ -42,6 +50,23 @@ export const fiscalYears = sqliteTable(
     startDate: text('start_date').notNull(),
     endDate: text('end_date').notNull(),
     status: text('status').notNull().default('open'), // open / closed
+    /** 決算の手順で「確かめた」と印を付けた項目（shared の CLOSING_CHECKS）。 */
+    closingChecks: text('closing_checks', { mode: 'json' }).$type<string[]>().notNull().default([]),
+    /** 固定資産ではないと確かめた、購入の仕訳の id。 */
+    notAssets: text('not_assets', { mode: 'json' }).$type<number[]>().notNull().default([]),
+    // その年分の申告のしかた（shared の TaxProfile）。青色か白色か・消費税の計算方法は年ごとに決まるので、
+    // 帳簿に1つではなく年度に持つ。次の年度は、前の年度と同じ内容で始まる。
+    filingType: text('filing_type').$type<'blue' | 'white'>().notNull().default('blue'),
+    // 青色申告特別控除の要件。限度額は年分ごとに core（blueDeductionLimits）が決める。
+    // 既定はどちらも false＝保守的な額。事実認定は申告者/税理士の責任。
+    // blue_deduction_e_tax: 期限内に e-Tax で提出する / blue_qualified_books: 優良な電子帳簿（届出済み）。
+    blueDeductionETax: integer('blue_deduction_e_tax', { mode: 'boolean' }).notNull().default(false),
+    blueQualifiedBooks: integer('blue_qualified_books', { mode: 'boolean' }).notNull().default(false),
+    taxMethod: text('tax_method').$type<'simplified' | 'general' | 'exempt'>().notNull().default('simplified'),
+    /** 簡易課税の、既定の事業区分（1〜6）。 */
+    taxBusinessCategory: integer('tax_business_category').$type<BusinessCategory>(),
+    /** 年の途中で課税事業者になった日（インボイスの登録日など）。1年を通して同じなら null。 */
+    taxableFrom: text('taxable_from'),
     createdAt: text('created_at').notNull(),
   },
   // 同一開始日の年度の二重作成を防ぐ（ensureOpenFiscalYear・年度繰越の冪等性）。
@@ -73,9 +98,10 @@ export const taxCategories = sqliteTable('tax_categories', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   code: text('code').notNull().unique(),
   label: text('label').notNull(),
-  taxability: text('taxability').notNull(), // taxable / non_taxable / out_of_scope
+  taxability: text('taxability').notNull(), // taxable / zero_rated（輸出免税） / non_taxable / out_of_scope
   direction: text('direction').notNull(), // sale / purchase / none
-  rate: integer('rate'), // 10 / 8 / 0 / NULL
+  rate: integer('rate'), // 10 / 8 / 1（飲食料品・令和9年4月〜令和11年3月） / 0 / NULL
+  // 簡易課税の事業区分（第1種〜第6種）。NULL は、その年度の既定の事業区分に従う。
   simplifiedCategory: text('simplified_category'),
   adjustment: text('adjustment').notNull().default('none'), // none / return / bad_debt
   isActive: integer('is_active', { mode: 'boolean' }).notNull().default(true),
@@ -193,18 +219,53 @@ export const taxReturnInputs = sqliteTable(
     fiscalYearId: integer('fiscal_year_id')
       .notNull()
       .references(() => fiscalYears.id),
-    basicDeduction: integer('basic_deduction').notNull().default(480000), // 基礎控除（既定48万）
-    socialInsurance: integer('social_insurance').notNull().default(0), // 社会保険料控除
-    lifeInsurance: integer('life_insurance').notNull().default(0), // 生命保険料控除
-    medical: integer('medical').notNull().default(0), // 医療費控除
-    spouseDependents: integer('spouse_dependents').notNull().default(0), // 配偶者・扶養控除
-    otherDeductions: integer('other_deductions').notNull().default(0), // その他の所得控除
-    estimatedPrepaid: integer('estimated_prepaid').notNull().default(0), // 予定納税額
+    // 廃止: 基礎控除は年分と合計所得金額から core が決める。値は読まない（列は旧版との互換で残す）。
+    basicDeduction: integer('basic_deduction').notNull().default(480000),
+    // 以下は控除額の直接入力。worksheet_json に同じ欄の計算欄があれば、そちらが優先される。
+    // null の欄は、帳簿の支払いの合計を使う（⑬ ⑭ と予定納税額）。
+    socialInsurance: integer('social_insurance'), // ⑬ 社会保険料控除
+    smallBusinessMutualAid: integer('small_business_mutual_aid'), // ⑭ 小規模企業共済等掛金控除
+    lifeInsurance: integer('life_insurance').notNull().default(0), // ⑮ 生命保険料控除
+    earthquakeInsurance: integer('earthquake_insurance').notNull().default(0), // ⑯ 地震保険料控除
+    widowSingleParent: integer('widow_single_parent').notNull().default(0), // ⑰⑱ 寡婦・ひとり親控除
+    studentDisability: integer('student_disability').notNull().default(0), // ⑲⑳ 勤労学生・障害者控除
+    spouse: integer('spouse').notNull().default(0), // ㉑㉒ 配偶者（特別）控除
+    dependents: integer('spouse_dependents').notNull().default(0), // ㉓ 扶養控除（列名は旧「配偶者・扶養」）
+    specificRelatives: integer('specific_relatives').notNull().default(0), // ㉔ 特定親族特別控除
+    casualtyLoss: integer('casualty_loss').notNull().default(0), // ㉗ 雑損控除
+    medical: integer('medical').notNull().default(0), // ㉘ 医療費控除
+    donation: integer('donation').notNull().default(0), // ㉙ 寄附金控除
+    other: integer('other_deductions').notNull().default(0), // 欄を分ける前の「その他の所得控除」
+    housingLoanCredit: integer('housing_loan_credit').notNull().default(0), // ㉟ 住宅借入金等特別控除（税額控除）
+    estimatedPrepaid: integer('estimated_prepaid'), // 予定納税額
+    worksheetJson: text('worksheet_json'), // 控除額の計算欄（shared DeductionWorksheet）
+    /** 会社などから受け取った給与（源泉徴収票1枚につき1件）。 */
+    salaries: text('salaries', { mode: 'json' }).$type<Salary[]>().notNull().default([]),
+    /** 給与のほかにも所得がある（年金・株式・不動産など）。合計はこのアプリでは計算しない。 */
+    otherIncome: integer('other_income', { mode: 'boolean' }).notNull().default(false),
+    /** 前の年から繰り越した赤字の入力（年 → 額）。入力の無い年は、この帳簿の前の年度から求める。 */
+    carriedLosses: text('carried_losses', { mode: 'json' }).$type<Record<number, number>>(),
+    /** 白色申告の事業専従者。いなければ null。 */
+    familyWorkers: text('family_workers', { mode: 'json' }).$type<FamilyWorkers>(),
+    /** 決算書の「本年中における特殊事情」。 */
+    specialNotes: text('special_notes'),
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull(),
   },
   (t) => [uniqueIndex('tax_return_inputs_fy_uq').on(t.fiscalYearId)],
 )
+
+// 消費税の申告で、帳簿から分からない年ごとの入力
+export const consumptionTaxInputs = sqliteTable('consumption_tax_inputs', {
+  fiscalYearId: integer('fiscal_year_id')
+    .primaryKey()
+    .references(() => fiscalYears.id),
+  specialRelief: integer('special_relief', { mode: 'boolean' }).notNull().default(false), // 2割特例・3割特例を使う
+  basePeriodSales: integer('base_period_sales'), // 基準期間（前々年）の課税売上高
+  interimNational: integer('interim_national').notNull().default(0), // 中間納付税額（国税）
+  interimLocal: integer('interim_local').notNull().default(0), // 中間納付譲渡割額（地方）
+  updatedAt: text('updated_at').notNull(),
+})
 
 // 2.8.1 仕訳ヘッダ
 export const journalEntries = sqliteTable(
@@ -266,7 +327,7 @@ export const attachments = sqliteTable(
   'attachments',
   {
     id: integer('id').primaryKey({ autoIncrement: true }),
-    targetType: text('target_type').notNull(), // journal_entry / filing_record（document は将来）
+    targetType: text('target_type').notNull(), // journal_entry / raw_transaction（仕訳を消した明細の証憑） / filing_record / document（発行した書類の控え）
     targetId: integer('target_id').notNull(),
     fileName: text('file_name'),
     storagePath: text('storage_path'), // attachmentDir(bookId) 配下の相対リーフ名（自前生成。クライアント名は使わない）
@@ -293,6 +354,7 @@ export const filingRecords = sqliteTable(
     submittedOn: text('submitted_on').notNull(), // YYYY-MM-DD
     receiptNumber: text('receipt_number'),
     memo: text('memo'),
+    amount: integer('amount'), // 記録したときの帳簿で計算した税額（戻るときは負）
     createdAt: text('created_at').notNull(),
   },
   (t) => [index('filing_records_fy_idx').on(t.fiscalYearId)],
@@ -320,13 +382,19 @@ export const entryTags = sqliteTable(
 // 2.9.1 自動仕訳ルール
 export const autoJournalRules = sqliteTable('auto_journal_rules', {
   id: integer('id').primaryKey({ autoIncrement: true }),
-  name: text('name').notNull(),
-  priority: integer('priority').notNull().default(100),
-  matchField: text('match_field').notNull(), // description / amount / source
-  matchOp: text('match_op').notNull(), // contains / equals / regex / range
-  matchValue: text('match_value').notNull(),
-  direction: text('direction').notNull().default('any'), // in / out / any
-  resultAccountId: integer('result_account_id').references(() => accounts.id),
+  memo: text('memo'),
+  /** 小さいものから順に当てはめる。 */
+  priority: integer('priority').notNull(),
+  // 条件。書いたものすべてに合う明細に当てはめる。
+  matchOp: text('match_op').$type<RuleTextMatch>().notNull(), // contains / equals / regex
+  matchValue: text('match_value').notNull(), // 空なら摘要は問わない
+  direction: text('direction').$type<RuleDirection>().notNull(), // in / out / any
+  amountMin: integer('amount_min'),
+  amountMax: integer('amount_max'),
+  accountRef: text('account_ref'), // 取込口座（sub_accounts.linked_account_ref）。null はすべて
+  resultAccountId: integer('result_account_id')
+    .notNull()
+    .references(() => accounts.id),
   resultSubAccountId: integer('result_sub_account_id').references(() => subAccounts.id),
   resultTaxCategoryId: integer('result_tax_category_id').references(() => taxCategories.id),
   isActive: integer('is_active', { mode: 'boolean' }).notNull().default(true),
@@ -344,14 +412,28 @@ export const mappingHistory = sqliteTable('mapping_history', {
     .references(() => accounts.id),
   subAccountId: integer('sub_account_id').references(() => subAccounts.id),
   taxCategoryId: integer('tax_category_id').references(() => taxCategories.id),
+  // 直近の仕訳が複数の科目に分かれていた（借入金の返済＝元金と利息など）。同じ科目1つで確定させない目印。
+  isSplit: integer('is_split', { mode: 'boolean' }).notNull().default(false),
   hitCount: integer('hit_count').notNull().default(0),
   lastUsedAt: text('last_used_at'),
 })
 
+/** 取込のために作った行の id。 */
+export interface ImportMade {
+  years: number[]
+  items: number[]
+  accounts: number[]
+  subAccounts: number[]
+  partners: number[]
+  departments: number[]
+  /** 減価償却の記帳方法を、この取り込みに合わせて直接法に変えた。 */
+  directMethod?: boolean
+}
+
 // 2.10.1 取込バッチ
 export const importBatches = sqliteTable('import_batches', {
   id: integer('id').primaryKey({ autoIncrement: true }),
-  sourceType: text('source_type').notNull(), // bank_ufj / bank_shinsei / card_mufg_visa / amazon / rakuten
+  sourceType: text('source_type').notNull(), // bank_ufj / bank_shinsei / card_mufg_visa / amazon / rakuten / journal_csv（仕訳帳）
   accountRef: text('account_ref'),
   fileName: text('file_name'),
   importedAt: text('imported_at'),
@@ -359,6 +441,8 @@ export const importBatches = sqliteTable('import_batches', {
   status: text('status').notNull().default('done'), // done / partial / failed
   errorCount: integer('error_count').notNull().default(0), // 行単位の取込失敗件数（部分取込）
   errorSample: text('error_sample'), // 失敗行の内訳サンプル JSON（先頭 N 件・[{rowNo,raw,message}]）
+  /** この取込のために作った年度・科目・取引先など。取り消すときに、使っていないものを一緒に消す（仕訳帳の取込だけが使う）。 */
+  made: text('made', { mode: 'json' }).$type<ImportMade>(),
 })
 
 // 2.10.2 取込明細（原データ）
@@ -400,14 +484,12 @@ export const rawTransactions = sqliteTable(
   ],
 )
 
-// 2.10.3 取込フォーマット定義（汎用列マッピング・ユーザー定義の新フォーマット。Phase3「対応フォーマット拡充」）
-// config = ColumnMappingConfig の JSON（列番号マッピング・金額モード・エンコーディング等）。
+// 2.10.3 一覧に無い銀行・カードの CSV の読み方（csv-format §8）。
 // source_type 文字列空間では `format:{id}`（types.customSourceType）として組込3形式と共存する。
 export const importFormats = sqliteTable('import_formats', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   name: text('name').notNull(),
-  config: text('config').notNull(), // ColumnMappingConfig の JSON
-  isActive: integer('is_active', { mode: 'boolean' }).notNull().default(true),
+  layout: text('layout').notNull(), // CsvLayout の JSON（見出しと、列ごとの役割）
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
 })
@@ -425,14 +507,24 @@ export const fixedAssets = sqliteTable('fixed_assets', {
   quantityOrArea: real('quantity_or_area').notNull().default(1),
   acquiredDate: text('acquired_date'),
   businessStartDate: text('business_start_date'),
-  depreciationMethod: text('depreciation_method').notNull(), // straight_line / declining_balance / lump_sum / minor_special / old_*
+  depreciationMethod: text('depreciation_method').notNull(), // shared の DEPRECIATION_METHODS（計算しない old_declining_balance も入りうる）
   usefulLife: integer('useful_life'),
   depreciationRate: real('depreciation_rate'),
   businessUseRatio: real('business_use_ratio').notNull().default(100),
   realEstateRatio: real('real_estate_ratio'),
+  /** この年のはじめ（使い始めた年なら使い始めた日）の未償却残高。帳簿より前からある物・家で使っていた物に入れる。 */
+  openingYear: integer('opening_year'),
   openingBookValue: integer('opening_book_value'),
+  /** 中古で買った物の、最初に使われた年月（YYYY-MM）と、新品としての耐用年数。 */
+  firstUsedMonth: text('first_used_month'),
+  legalLife: integer('legal_life'),
+  /** 任意償却で決めた、年ごとの償却額（{"2026": 100000}）。 */
+  chosenAmounts: text('chosen_amounts', { mode: 'json' }).$type<Record<string, number>>().notNull().default({}),
+  purchaseEntryId: integer('purchase_entry_id').references(() => journalEntries.id),
   specialDepreciationAmount: integer('special_depreciation_amount'),
+  /** 除却・売却した日と、売った代金。 */
   retiredDate: text('retired_date'),
+  salePrice: integer('sale_price'),
   includeInBlueReturn: integer('include_in_blue_return', { mode: 'boolean' })
     .notNull()
     .default(true),
@@ -455,6 +547,8 @@ export const depreciationEntries = sqliteTable('depreciation_entries', {
   depreciationAmount: integer('depreciation_amount').notNull(),
   businessAmount: integer('business_amount').notNull(),
   closingBookValue: integer('closing_book_value').notNull(),
+  /** 償却したときの事業割合（%）。 */
+  businessUseRatio: real('business_use_ratio').notNull().default(100),
   journalEntryId: integer('journal_entry_id').references(() => journalEntries.id),
 })
 
@@ -471,6 +565,17 @@ export const prorationSettings = sqliteTable('proration_settings', {
   businessRatio: real('business_ratio').notNull(),
   method: text('method').notNull().default('year_end'), // year_end / each
   note: text('note'),
+})
+
+// 2.12.1 家事按分のうち、支払先だけの割合。取引先か摘要のどちらかで見分ける（摘要は月や番号の違いを無視して比べる）
+export const prorationPayees = sqliteTable('proration_payees', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  settingId: integer('setting_id')
+    .notNull()
+    .references(() => prorationSettings.id, { onDelete: 'cascade' }),
+  counterpartyId: integer('counterparty_id').references(() => counterparties.id),
+  description: text('description'),
+  businessRatio: real('business_ratio').notNull(),
 })
 
 // 2.13.1 帳票（見積/納品/請求/領収）
@@ -494,6 +599,8 @@ export const documents = sqliteTable('documents', {
   status: text('status').notNull().default('draft'),
   convertedFromId: integer('converted_from_id'),
   journalEntryId: integer('journal_entry_id').references(() => journalEntries.id),
+  // 入金の仕訳。まとめて振り込まれたときは、複数の請求書が同じ仕訳を指す。
+  paymentEntryId: integer('payment_entry_id').references(() => journalEntries.id),
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
 })
@@ -528,8 +635,9 @@ export const documentLines = sqliteTable('document_lines', {
   deliveryDate: text('delivery_date'),
   unitPrice: integer('unit_price'),
   quantity: real('quantity'),
-  amount: integer('amount'),
-  taxRate: integer('tax_rate'),
+  unit: text('unit'), // 時間・式・個など
+  amount: integer('amount'), // 税抜。値引きはマイナス
+  taxRate: integer('tax_rate'), // 10 / 8 / 1 / 0=輸出免税 / NULL=対象外
   withholding: integer('withholding', { mode: 'boolean' }).notNull().default(false),
   deliveryDocNo: text('delivery_doc_no'),
 })

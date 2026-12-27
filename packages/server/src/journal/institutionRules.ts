@@ -1,3 +1,5 @@
+import { foldBankText } from './bankText.js'
+
 /**
  * 金融機関特有取引の既定自動仕訳（roadmap Phase3 / csv-format §3.2・§5）。純関数。
  *
@@ -14,8 +16,8 @@
  * - 新生(bank_shinsei) 出金「国税」「地方税」   → 利息の源泉（同日に税引前利息がある時のみ）。
  *     借)事業主貸 / 貸)普通預金。源泉(国税15.315%＋地方税5%＝20.315%)も損益外（§3.2）。
  *     ⚠ 同日の税引前利息と対になっているもののみ。予定納税等の国税/地方税は対象外（誤分類回避）。
- * - UFJ(bank_ufj) 出金「シヨウヒゼイ」          → 消費税の納付。借)租税公課 / 貸)普通預金（税込経理）。
- *     ⚠ UFJ の国税/地方税は対象にしない（新生の利息源泉と取り違えない・§5）。
+ * - どの銀行でも 出金「シヨウヒゼイ」「消費税」 → 消費税の納付。借)租税公課 / 貸)普通預金（税込経理）。
+ *     ⚠ 裸の「国税」「地方税」は、どの税金か分からないので対象にしない（§5）。
  */
 
 export interface InstitutionRawLike {
@@ -26,6 +28,7 @@ export interface InstitutionRawLike {
 
 export interface InstitutionContext {
   sourceType: string
+  isBank: boolean
   /** 同日・同口座に「税引前利息」入金があるか（利息源泉の判定用）。 */
   hasSameDayInterest: (txnDate: string) => boolean
 }
@@ -60,16 +63,8 @@ export function classifyInstitutionEntry(raw: InstitutionRawLike, ctx: Instituti
     if (raw.direction === 'out' && (desc === '国税' || desc === '地方税') && ctx.hasSameDayInterest(raw.txnDate)) {
       return { accountName: '事業主貸', reason: 'interest_withholding' }
     }
-    return null
   }
 
-  if (ctx.sourceType === 'bank_ufj') {
-    // 消費税の納付（出金・摘要にシヨウヒゼイ）。UFJ の国税/地方税は対象にしない。
-    if (raw.direction === 'out' && desc.includes('シヨウヒゼイ')) {
-      return { accountName: '租税公課', reason: 'consumption_tax_payment' }
-    }
-    return null
-  }
-
+  if (ctx.isBank && raw.direction === 'out' && /消費税|シヨウヒゼイ/.test(foldBankText(desc))) return { accountName: '租税公課', reason: 'consumption_tax_payment' }
   return null
 }

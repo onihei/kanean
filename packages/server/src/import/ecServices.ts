@@ -1,9 +1,10 @@
 import { desc, eq } from 'drizzle-orm'
 import type { DataDb } from '../db/router.js'
 import { importBatches, rawTransactions } from '../db/data/schema.js'
-import { getOpenFiscalYear } from '../db/lookups.js'
+import { openFiscalPeriod } from '../db/lookups.js'
 import { listServices } from '../masters/services.js'
 import { getBusinessSettings } from '../masters/businessSettings.js'
+import { getCatalogEntry } from '../services/catalog.js'
 
 /**
  * 連携サービス一覧（[ec-import-api.md §1]）。レジストリは本体DBが正（口座マスタ/F-IMP-8・カタログ駆動）。
@@ -55,7 +56,8 @@ export interface LinkedCardAccount extends LinkedChannelBase {
 }
 
 export interface LinkedServicesResult {
-  openFiscalYear: { id: number; startDate: string; endDate: string } | null
+  /** 取り込める期間（開いている年度が複数あれば、まとめた範囲）。 */
+  openFiscalYear: { startDate: string; endDate: string } | null
   /** 取込時に証憑（証跡）を保存するか（電帳法・電子取引データ保存。business_settings.evidence_capture）。スキルが分岐に使う。 */
   evidenceCapture: boolean
   /** EC連携サービス（未払金チャネル）。投入先＝POST /skill/ec/journal-candidates。 */
@@ -87,11 +89,11 @@ function accountTimeline(db: DataDb, accountRef: string, start: string | null): 
 }
 
 export function listLinkedServices(db: DataDb): LinkedServicesResult {
-  const open = getOpenFiscalYear(db)
-  const openInfo = open ? { id: open.id, startDate: open.startDate, endDate: open.endDate } : null
-  const start = openInfo?.startDate ?? null
+  const period = openFiscalPeriod(db) ?? null
+  const start = period?.startDate ?? null
   const evidenceCapture = getBusinessSettings(db).evidenceCapture
-  const all = listServices(db)
+  // 巡回して取りに行けるのはカタログにあるサービスだけ。CSV の読み方を登録した口座は、利用者がファイルを渡す。
+  const all = listServices(db).filter((s) => getCatalogEntry(s.serviceKey))
 
   // kind 毎の差分は補助科目フィールド名（payable/deposit）だけ。共通部を1回で組む。
   const base = (s: (typeof all)[number]): LinkedChannelBase => ({
@@ -114,5 +116,5 @@ export function listLinkedServices(db: DataDb): LinkedServicesResult {
     .filter((s) => s.kind === 'card')
     .map((s) => ({ ...base(s), payableSubAccount: subName(s) }))
 
-  return { openFiscalYear: openInfo, evidenceCapture, services, bankAccounts, cards }
+  return { openFiscalYear: period, evidenceCapture, services, bankAccounts, cards }
 }

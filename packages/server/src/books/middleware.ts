@@ -1,8 +1,9 @@
 import type { MiddlewareHandler } from 'hono'
+import { BOOK_HEADER } from '@kanean/shared'
 import type { DbRouter } from '../db/router.js'
 import { listBooks, findBook } from './resolve.js'
 
-export const BOOK_HEADER = 'X-Book-Id'
+export { BOOK_HEADER }
 
 export interface BookVariables {
   bookId: string

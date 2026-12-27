@@ -3,8 +3,9 @@ export type { TransferSide, TransferCandidateView, LinkedTransferView }
 import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm'
 import type { DataDb } from '../db/router.js'
 import { accounts, journalEntries, rawTransactions, subAccounts } from '../db/data/schema.js'
-import { requireOpenFiscalYear } from '../db/lookups.js'
+import { requireOpenYearOn } from '../db/lookups.js'
 import { deleteEntry } from '../journal/entries.js'
+import { moveAttachments } from '../attachments/service.js'
 import { resolveSourceAccount, journalizeRawById } from '../journal/journalize.js'
 import { resolveLineTax } from '../journal/lineTax.js'
 import { createTwoLineDraftEntry } from '../journal/draftEntry.js'
@@ -181,15 +182,15 @@ function getRaw(db: DataDb, id: number) {
 function detachDraft(db: DataDb, raw: typeof rawTransactions.$inferSelect): void {
   if (raw.journalEntryId == null) return
   const entry = db.select().from(journalEntries).where(eq(journalEntries.id, raw.journalEntryId)).all()[0]
-  if (entry?.status === 'confirmed') throw new Error('確定済みの仕訳がある明細は名寄せできません（先に確定取消・削除してください）')
-  if (entry) deleteEntry(db, raw.journalEntryId, '口座間振替の名寄せ')
+  if (entry?.status === 'confirmed') throw new Error('確定した仕訳がある明細は、振替にまとめられません。先に仕訳の確定を取り消してください')
+  if (entry) deleteEntry(db, raw.journalEntryId, '口座間の振替にまとめたため')
 }
 
 /**
  * 出金明細(account A) と入金明細(account B) を口座間振替として名寄せする。
- * 既存の個別 draft を削除し、1本の振替 draft（借)B / 貸)A）を作って両明細を相互リンクする。
+ * 既存の個別 draft を削除し、1本の振替 draft（借)B / 貸)A）を作って両明細を相互リンクする。作った仕訳の id を返す。
  */
-export function linkTransfer(db: DataDb, outRawId: number, inRawId: number): void {
+export function linkTransfer(db: DataDb, outRawId: number, inRawId: number): number {
   const out = getRaw(db, outRawId)
   const inn = getRaw(db, inRawId)
   if (out.direction !== 'out' || inn.direction !== 'in') throw new Error('出金明細と入金明細のペアを指定してください')
@@ -197,53 +198,46 @@ export function linkTransfer(db: DataDb, outRawId: number, inRawId: number): voi
   if (out.amount !== inn.amount) throw new Error('金額が一致しません')
   // 日付近接も書込み側で検証する（候補抽出と同じ不変条件を write gate に集約。API 直叩きで離れたペアの併合を防ぐ）。
   if (daysBetween(out.txnDate, inn.txnDate) > MAX_TRANSFER_DAYS) throw new Error('出金日と入金日が離れすぎています（振替とみなせません）')
-  if (out.settlementRawId != null || inn.settlementRawId != null) throw new Error('既に名寄せ済みの明細です')
-  if (out.status === 'ignored' || inn.status === 'ignored') throw new Error('除外済みの明細は名寄せできません')
-
-  // 既存の個別 draft を削除（確定済みは detachDraft が拒否）。deleteEntry は自前 db.transaction を持ち
-  // better-sqlite3 はネスト不可のため、後段の振替作成トランザクションの外で先に実行する。両者は非原子だが、
-  // 後段が失敗しても deleteEntry が両明細を pending(settlement_raw_id=null) に戻すため、個別 draft も振替も無い
-  // 宙吊りは残らず再び候補に戻る良性の失敗で済む（rawStatus.ignoreRawTransaction と同方針）。
-  detachDraft(db, out)
-  detachDraft(db, inn)
+  if (out.settlementRawId != null || inn.settlementRawId != null) throw new Error('もう振替にまとめてある明細です')
+  if (out.status === 'ignored' || inn.status === 'ignored') throw new Error('帳簿に載せないことにした明細は、振替にまとめられません')
 
   // 振替仕訳の科目・税区分・年度を読取で解決（書込み前）。
   const aAcc = resolveSourceAccount(db, out.accountRef) // 出金側 A
   const bAcc = resolveSourceAccount(db, inn.accountRef) // 入金側 B
-  const openYear = requireOpenFiscalYear(db)
-  const debit = resolveLineTax(db, { accountId: bAcc.accountId, subAccountId: bAcc.subAccountId, amount: out.amount })
-  const credit = resolveLineTax(db, { accountId: aAcc.accountId, subAccountId: aAcc.subAccountId, amount: out.amount })
-  const description = `口座間振替 ${out.accountRef}→${inn.accountRef}`
+  const fiscalYear = requireOpenYearOn(db, out.txnDate, '出金日')
+  const debit = resolveLineTax(db, { accountId: bAcc.accountId, subAccountId: bAcc.subAccountId, amount: out.amount, date: out.txnDate })
+  const credit = resolveLineTax(db, { accountId: aAcc.accountId, subAccountId: aAcc.subAccountId, amount: out.amount, date: out.txnDate })
+  const labels = accountLabelByRef(db)
+  const nameOf = (ref: string) => labels.get(ref)?.split('/')[1] ?? ref
+  const description = `口座間の振替 ${nameOf(out.accountRef)}→${nameOf(inn.accountRef)}`
 
-  // create + link を1トランザクションに（tx で全書込み。読取は前段で完了済み）。
-  db.transaction((tx) => {
+  return db.transaction((tx) => {
+    // それぞれの明細から作ってあった仕訳は消す（確定した仕訳があれば断る）。
+    detachDraft(db, out)
+    detachDraft(db, inn)
     const entryId = createTwoLineDraftEntry(
       tx,
-      { fiscalYearId: openYear.id, entryDate: out.txnDate, description, source: 'transfer', sourceRef: `${out.id}:${inn.id}` },
+      { fiscalYearId: fiscalYear.id, entryDate: out.txnDate, description, source: 'transfer', sourceRef: `${out.id}:${inn.id}` },
       { side: 'debit', accountId: bAcc.accountId, subAccountId: bAcc.subAccountId, tax: debit, amount: out.amount },
       { side: 'credit', accountId: aAcc.accountId, subAccountId: aAcc.subAccountId, tax: credit, amount: out.amount },
     )
     tx.update(rawTransactions).set({ status: 'journalized', journalEntryId: entryId, settlementRawId: inn.id, suggestedAccountId: bAcc.accountId }).where(eq(rawTransactions.id, out.id)).run()
     tx.update(rawTransactions).set({ status: 'journalized', journalEntryId: entryId, settlementRawId: out.id, suggestedAccountId: aAcc.accountId }).where(eq(rawTransactions.id, inn.id)).run()
+    for (const { id } of [out, inn]) moveAttachments(tx, { type: 'raw_transaction', id }, { type: 'journal_entry', id: entryId })
+    return entryId
   })
 }
 
 /** 振替名寄せを解除する。振替 draft を削除し、両明細を個別 draft に戻す（確定済みは拒否）。 */
 export function unlinkTransfer(db: DataDb, rawId: number): void {
   const raw = getRaw(db, rawId)
-  if (raw.settlementRawId == null) throw new Error('この明細は名寄せされていません')
-  const otherId = raw.settlementRawId
-  if (raw.journalEntryId != null) {
-    const entry = db.select().from(journalEntries).where(eq(journalEntries.id, raw.journalEntryId)).all()[0]
-    if (entry?.status === 'confirmed') throw new Error('確定済みの振替仕訳は解除できません（先に確定取消してください）')
-    // deleteEntry は当該 entry を参照する全 raw（両明細）を pending に戻す。
-    if (entry) deleteEntry(db, raw.journalEntryId, '口座間振替の名寄せ解除')
-  }
-  // 相互リンクを解除し、両明細を pending として個別 draft に作り直す。
-  db.update(rawTransactions).set({ settlementRawId: null }).where(inArray(rawTransactions.id, [rawId, otherId])).run()
-  for (const id of [rawId, otherId]) {
-    const r = getRaw(db, id)
-    if (r.status !== 'pending') db.update(rawTransactions).set({ status: 'pending', journalEntryId: null }).where(eq(rawTransactions.id, id)).run()
-    journalizeRawById(db, id)
-  }
+  if (raw.settlementRawId == null) throw new Error('振替にまとめた明細ではありません')
+  const pair = [rawId, raw.settlementRawId]
+  const entry = raw.journalEntryId === null ? undefined : db.select().from(journalEntries).where(eq(journalEntries.id, raw.journalEntryId)).all()[0]
+  if (entry?.status === 'confirmed') throw new Error('確定した振替です。先に仕訳の確定を取り消してください')
+  db.transaction((tx) => {
+    if (entry) deleteEntry(db, entry.id, '口座間の振替をやめたため')
+    tx.update(rawTransactions).set({ status: 'pending', journalEntryId: null, settlementRawId: null }).where(inArray(rawTransactions.id, pair)).run()
+    for (const id of pair) journalizeRawById(db, id)
+  })
 }

@@ -1,32 +1,37 @@
-import type { AuditLogView } from '@kanean/shared'
-export type { AuditLogView }
-import { and, asc, desc, eq, gte, inArray, lte } from 'drizzle-orm'
-import type { EntryLineView, EntryView, ListEntriesFilter } from '@kanean/shared'
+import { and, asc, desc, eq, gte, inArray, isNotNull, lte, ne, notInArray, or, sql, type SQL } from 'drizzle-orm'
+import { MADE_ON, type EntryDetail, type EntryLineView, type EntryListPage, type EntryView, type ListEntriesFilter, type Side } from '@kanean/shared'
 
-export type { EntryLineView, EntryView, ListEntriesFilter }
-import type { DataDb } from '../db/router.js'
-import { containsEscaped } from '../db/like.js'
+export type { EntryLineView, EntryListPage, EntryView, ListEntriesFilter }
+import type { DataDb, DataTx } from '../db/router.js'
+import { containsText } from '../db/like.js'
+import { requireAccountIdByName, requireOpenYearId, requireOpenYearOn } from '../db/lookups.js'
+import { SUSPENSE_ACCOUNT } from '../import/precondition.js'
+import { moveAttachments } from '../attachments/service.js'
+import { snapshot, writeAudit } from './audit.js'
 import {
   accounts,
-  auditLogs,
+  attachments,
   counterparties,
   departments,
   depreciationEntries,
+  fixedAssets,
   documents,
   entryTags,
-  fiscalYears,
   importBatches,
   journalEntries,
   journalLines,
   mappingHistory,
   rawTransactions,
   subAccounts,
+  taxCategories,
 } from '../db/data/schema.js'
 import {
   validateAndResolveLines,
   toLineValues,
   type ManualEntryLineInput,
 } from './manualEntry.js'
+import { recordMappingFromEntry } from './confirm.js'
+import { resolveLineTax } from './lineTax.js'
 
 /**
  * 確定済み仕訳の一覧・検索・編集・確定取消・削除（roadmap Phase1 F-JNL-5）。
@@ -34,198 +39,223 @@ import {
  * before/after スナップショット付きで残す（電子帳簿保存法の訂正・削除履歴の土台）。
  *
  * 不変条件:
- * - 確定済み仕訳は直接編集しない。訂正は「確定取消 → 編集 → 確定」の経路を通す
- *   （痕跡なし改変の防止。confirm.updateLineAccount と同方針）。
+ * - 確定済みの仕訳も確定のまま直せるが、直す前後の内容を必ず監査ログに残す（痕跡なし改変の防止）。
  * - 編集・確定取消・削除は open 年度に限る（closed 年度は不可）。
  * - 削除は物理削除だが before スナップショットで原状を保持＝削除履歴を残す。
  */
 
 type EntryRow = typeof journalEntries.$inferSelect
 
-
-
-/** 1仕訳を明細（科目名・補助科目名つき）込みのビューへ整形。 */
-function buildEntryView(db: DataDb, e: EntryRow): EntryView {
-  const lines = db
-    .select({
-      id: journalLines.id,
-      lineNo: journalLines.lineNo,
-      side: journalLines.side,
-      accountId: journalLines.accountId,
-      accountName: accounts.name,
-      subAccountId: journalLines.subAccountId,
-      counterpartyId: journalLines.counterpartyId,
-      departmentId: journalLines.departmentId,
-      taxCategoryId: journalLines.taxCategoryId,
-      taxAmount: journalLines.taxAmount,
-      amount: journalLines.amount,
-      description: journalLines.description,
-    })
-    .from(journalLines)
-    .innerJoin(accounts, eq(journalLines.accountId, accounts.id))
-    .where(eq(journalLines.entryId, e.id))
-    .orderBy(asc(journalLines.lineNo))
-    .all()
-
-  // 補助科目・取引先・部門の名称を必要分だけ一括解決（N+1 回避）。
-  const uniq = (vs: Array<number | null>) => [...new Set(vs.filter((v): v is number => v != null))]
-  const subNameById = new Map<number, string>()
-  const subIds = uniq(lines.map((l) => l.subAccountId))
-  if (subIds.length > 0) {
-    for (const s of db.select({ id: subAccounts.id, name: subAccounts.name }).from(subAccounts).where(inArray(subAccounts.id, subIds)).all()) {
-      subNameById.set(s.id, s.name)
-    }
-  }
-  const cpNameById = new Map<number, string>()
-  const cpIds = uniq(lines.map((l) => l.counterpartyId))
-  if (cpIds.length > 0) {
-    for (const c of db.select({ id: counterparties.id, name: counterparties.name }).from(counterparties).where(inArray(counterparties.id, cpIds)).all()) {
-      cpNameById.set(c.id, c.name)
-    }
-  }
-  const depNameById = new Map<number, string>()
-  const depIds = uniq(lines.map((l) => l.departmentId))
-  if (depIds.length > 0) {
-    for (const d of db.select({ id: departments.id, name: departments.name }).from(departments).where(inArray(departments.id, depIds)).all()) {
-      depNameById.set(d.id, d.name)
-    }
-  }
-
-  const viewLines: EntryLineView[] = lines.map((l) => ({
-    ...l,
-    side: l.side as 'debit' | 'credit',
-    subAccountName: l.subAccountId != null ? (subNameById.get(l.subAccountId) ?? null) : null,
-    counterpartyName: l.counterpartyId != null ? (cpNameById.get(l.counterpartyId) ?? null) : null,
-    departmentName: l.departmentId != null ? (depNameById.get(l.departmentId) ?? null) : null,
-  }))
-  const debitTotal = viewLines.filter((l) => l.side === 'debit').reduce((s, l) => s + l.amount, 0)
-  const creditTotal = viewLines.filter((l) => l.side === 'credit').reduce((s, l) => s + l.amount, 0)
-
-  return {
-    id: e.id,
-    fiscalYearId: e.fiscalYearId,
-    entryDate: e.entryDate,
-    description: e.description,
-    memo: e.memo,
-    slipNo: e.slipNo,
-    source: e.source,
-    status: e.status as 'draft' | 'confirmed',
-    createdAt: e.createdAt,
-    updatedAt: e.updatedAt,
-    debitTotal,
-    creditTotal,
-    lines: viewLines,
-  }
+/** SQLite のバインド変数上限に触れないよう、IN 句に渡す id を分割する。 */
+function chunked<T>(items: readonly T[], size = 500): T[][] {
+  const out: T[][] = []
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size))
+  return out
 }
 
+/** 仕訳を明細（科目・補助科目・取引先・部門の名前つき）込みのビューへ整形する。明細はまとめて読む。 */
+function toEntryViews(db: DataDb, entries: readonly EntryRow[]): EntryView[] {
+  const linesOf = new Map<number, EntryLineView[]>()
+  const attachmentsOf = new Map<number, number>()
+  for (const ids of chunked(entries.map((e) => e.id))) {
+    const lines = db
+      .select({
+        entryId: journalLines.entryId,
+        id: journalLines.id,
+        lineNo: journalLines.lineNo,
+        side: journalLines.side,
+        accountId: journalLines.accountId,
+        accountName: accounts.name,
+        subAccountId: journalLines.subAccountId,
+        subAccountName: subAccounts.name,
+        counterpartyId: journalLines.counterpartyId,
+        counterpartyName: counterparties.name,
+        departmentId: journalLines.departmentId,
+        departmentName: departments.name,
+        taxCategoryId: journalLines.taxCategoryId,
+        taxCategoryLabel: taxCategories.label,
+        taxAmount: journalLines.taxAmount,
+        amount: journalLines.amount,
+        description: journalLines.description,
+      })
+      .from(journalLines)
+      .innerJoin(accounts, eq(journalLines.accountId, accounts.id))
+      .leftJoin(subAccounts, eq(journalLines.subAccountId, subAccounts.id))
+      .leftJoin(counterparties, eq(journalLines.counterpartyId, counterparties.id))
+      .leftJoin(departments, eq(journalLines.departmentId, departments.id))
+      .leftJoin(taxCategories, eq(journalLines.taxCategoryId, taxCategories.id))
+      .where(inArray(journalLines.entryId, ids))
+      .orderBy(asc(journalLines.entryId), asc(journalLines.lineNo))
+      .all()
+    for (const { entryId, ...l } of lines) {
+      const list = linesOf.get(entryId) ?? []
+      list.push({ ...l, side: l.side as Side })
+      linesOf.set(entryId, list)
+    }
+    const counts = db
+      .select({ entryId: attachments.targetId, n: sql<number>`count(*)` })
+      .from(attachments)
+      .where(and(eq(attachments.targetType, 'journal_entry'), inArray(attachments.targetId, ids)))
+      .groupBy(attachments.targetId)
+      .all()
+    for (const c of counts) attachmentsOf.set(c.entryId, c.n)
+  }
 
-/** open（指定）年度の仕訳一覧。日付昇順、検索条件で絞り込み。 */
-export function listEntries(db: DataDb, fiscalYearId: number, filter: ListEntriesFilter = {}): EntryView[] {
+  return entries.map((e) => {
+    const lines = linesOf.get(e.id) ?? []
+    const total = (side: Side): number => lines.reduce((sum, l) => (l.side === side ? sum + l.amount : sum), 0)
+    return {
+      id: e.id,
+      fiscalYearId: e.fiscalYearId,
+      entryDate: e.entryDate,
+      description: e.description,
+      memo: e.memo,
+      slipNo: e.slipNo,
+      source: e.source,
+      status: e.status as 'draft' | 'confirmed',
+      createdAt: e.createdAt,
+      updatedAt: e.updatedAt,
+      debitTotal: total('debit'),
+      creditTotal: total('credit'),
+      attachmentCount: attachmentsOf.get(e.id) ?? 0,
+      lines,
+    }
+  })
+}
+
+/** 検索語の条件。文字は摘要・メモ・科目・補助科目・取引先の部分一致、数字なら金額と伝票番号も見る。 */
+function textCondition(db: DataDb, q: string): SQL {
+  const number = /^[\d,]+$/.test(q) ? Number(q.replaceAll(',', '')) : null
+  // 名前は、明細ごとにではなくマスタの側で1度だけ比べる。
+  const lineHit = db
+    .select({ id: journalLines.entryId })
+    .from(journalLines)
+    .where(
+      or(
+        inArray(journalLines.accountId, db.select({ id: accounts.id }).from(accounts).where(containsText(accounts.name, q))),
+        inArray(journalLines.subAccountId, db.select({ id: subAccounts.id }).from(subAccounts).where(containsText(subAccounts.name, q))),
+        inArray(journalLines.counterpartyId, db.select({ id: counterparties.id }).from(counterparties).where(containsText(counterparties.name, q))),
+        number === null ? undefined : eq(journalLines.amount, number),
+      ),
+    )
+  return or(
+    containsText(journalEntries.description, q),
+    containsText(journalEntries.memo, q),
+    eq(journalEntries.slipNo, q),
+    inArray(journalEntries.id, lineHit),
+  )!
+}
+
+/** 絞り込みを SQL の条件にする。 */
+function entryConditions(db: DataDb, fiscalYearId: number, filter: ListEntriesFilter): SQL | undefined {
   const status = filter.status ?? 'confirmed'
-  const conds = [eq(journalEntries.fiscalYearId, fiscalYearId)]
-  if (status !== 'all') conds.push(eq(journalEntries.status, status))
-  if (filter.from) conds.push(gte(journalEntries.entryDate, filter.from))
-  if (filter.to) conds.push(lte(journalEntries.entryDate, filter.to))
-  // 「素の substring 一致」（メタ文字エスケープ）。listDrafts と共有（db/like.ts・issue #143）。
-  if (filter.q) conds.push(containsEscaped(journalEntries.description, filter.q))
+  const conds: (SQL | undefined)[] = [
+    eq(journalEntries.fiscalYearId, fiscalYearId),
+    status === 'all' ? undefined : eq(journalEntries.status, status),
+    filter.source ? eq(journalEntries.source, filter.source) : undefined,
+    filter.from ? gte(journalEntries.entryDate, filter.from) : undefined,
+    filter.to ? lte(journalEntries.entryDate, filter.to) : undefined,
+    filter.q?.trim() ? textCondition(db, filter.q.trim()) : undefined,
+    filter.counterpartyId === 'none' ? notInArray(journalEntries.id, db.select({ id: journalLines.entryId }).from(journalLines).where(isNotNull(journalLines.counterpartyId))) : undefined,
+  ]
+  // 明細への条件は、同じ1行がすべてを満たすものを探す（科目 A の行の金額、のように読めるため）。
+  const line = [
+    filter.accountId != null ? eq(journalLines.accountId, filter.accountId) : undefined,
+    filter.subAccountId != null ? eq(journalLines.subAccountId, filter.subAccountId) : undefined,
+    typeof filter.counterpartyId === 'number' ? eq(journalLines.counterpartyId, filter.counterpartyId) : undefined,
+    filter.taxCategoryId != null ? eq(journalLines.taxCategoryId, filter.taxCategoryId) : undefined,
+    filter.amountMin != null ? gte(journalLines.amount, filter.amountMin) : undefined,
+    filter.amountMax != null ? lte(journalLines.amount, filter.amountMax) : undefined,
+  ].filter((c) => c !== undefined)
+  // 仕訳ごとに明細を探すと（exists）、科目の索引をたどるときに件数の2乗の時間がかかる。
+  if (line.length > 0) conds.push(inArray(journalEntries.id, db.select({ id: journalLines.entryId }).from(journalLines).where(and(...line))))
+  return and(...conds)
+}
 
-  let rows = db
+/** 仕訳の一覧（1ページ分）と、絞り込み全体の件数・金額。 */
+export function listEntriesPage(db: DataDb, fiscalYearId: number, filter: ListEntriesFilter = {}): EntryListPage {
+  const where = entryConditions(db, fiscalYearId, filter)
+  const dir = filter.order === 'desc' ? desc : asc
+  const order = filter.order === 'recent' ? [desc(journalEntries.id)] : [dir(journalEntries.entryDate), dir(journalEntries.id)]
+  const rows = db
     .select()
     .from(journalEntries)
-    .where(and(...conds))
-    .orderBy(asc(journalEntries.entryDate), asc(journalEntries.id))
+    .where(where)
+    .orderBy(...order)
+    .limit(filter.limit ?? -1)
+    .offset(filter.offset ?? 0)
     .all()
+  const { total } = db.select({ total: sql<number>`count(*)` }).from(journalEntries).where(where).all()[0]
+  const { amountTotal } = db
+    .select({ amountTotal: sql<number>`coalesce(sum(${journalLines.amount}), 0)` })
+    .from(journalEntries)
+    .innerJoin(journalLines, and(eq(journalLines.entryId, journalEntries.id), eq(journalLines.side, 'debit')))
+    .where(where)
+    .all()[0]
+  return { entries: toEntryViews(db, rows), total, amountTotal }
+}
 
-  if (filter.accountId != null) {
-    const hit = new Set(
-      db
-        .select({ entryId: journalLines.entryId })
-        .from(journalLines)
-        .where(eq(journalLines.accountId, filter.accountId))
-        .all()
-        .map((r) => r.entryId),
-    )
-    rows = rows.filter((e) => hit.has(e.id))
+export function listEntries(db: DataDb, fiscalYearId: number, filter: ListEntriesFilter = {}): EntryView[] {
+  return listEntriesPage(db, fiscalYearId, filter).entries
+}
+
+/**
+ * 入力の手本にする過去の仕訳。摘要に q を含む確定済みの仕訳を年度をまたいで新しい順に見て、
+ * 摘要と科目の組が同じものは1件にまとめる（毎月の電気代が12件並ばないように）。
+ */
+export function recallEntries(db: DataDb, q: string, limit: number): EntryView[] {
+  const recent = db
+    .select()
+    .from(journalEntries)
+    .where(and(eq(journalEntries.status, 'confirmed'), containsText(journalEntries.description, q)))
+    .orderBy(desc(journalEntries.entryDate), desc(journalEntries.id))
+    .limit(200)
+    .all()
+  const byShape = new Map<string, EntryView>()
+  for (const e of toEntryViews(db, recent)) {
+    const shape = JSON.stringify([e.description, e.lines.map((l) => [l.side, l.accountId, l.subAccountId])])
+    if (!byShape.has(shape)) byShape.set(shape, e)
   }
-  if (filter.limit && rows.length > filter.limit) rows = rows.slice(0, filter.limit)
-
-  return rows.map((e) => buildEntryView(db, e))
+  return [...byShape.values()].slice(0, limit)
 }
 
 /** 1仕訳の詳細。 */
-export function getEntry(db: DataDb, entryId: number): EntryView {
+export function getEntry(db: DataDb, entryId: number): EntryDetail {
   const e = db.select().from(journalEntries).where(eq(journalEntries.id, entryId)).all()[0]
   if (!e) throw new Error(`仕訳 ${entryId} が見つかりません`)
-  return buildEntryView(db, e)
-}
-
-// --- 監査ログ --------------------------------------------------------------
-
-/** entry のスナップショット（JSON 文字列）。ヘッダ＋明細を原状保持する。 */
-function snapshot(db: DataDb, entryId: number): string | null {
-  const e = db.select().from(journalEntries).where(eq(journalEntries.id, entryId)).all()[0]
-  if (!e) return null
-  const lines = db.select().from(journalLines).where(eq(journalLines.entryId, entryId)).orderBy(asc(journalLines.lineNo)).all()
-  return JSON.stringify({ entry: e, lines })
-}
-
-function writeAudit(
-  db: DataDb,
-  log: { targetId: number; action: 'update' | 'unconfirm' | 'delete'; before: string | null; after: string | null; note?: string | null },
-): void {
-  db.insert(auditLogs)
-    .values({
-      targetType: 'journal_entry',
-      targetId: log.targetId,
-      action: log.action,
-      before: log.before,
-      after: log.after,
-      note: log.note ?? null,
-      at: new Date().toISOString(),
-    })
-    .run()
-}
-
-/** 監査ログ（新しい順）。targetId 指定でその仕訳の履歴に限定。 */
-export function listAuditLogs(db: DataDb, targetId?: number): AuditLogView[] {
-  const rows = (
-    targetId != null
-      ? // targetType の等値条件は audit_logs_target_idx（target_type, target_id）を効かせるため。
-        // writeAudit は常に 'journal_entry' を書くので挙動は不変（attachments/service.ts と同パターン）。
-        db
-          .select()
-          .from(auditLogs)
-          .where(and(eq(auditLogs.targetType, 'journal_entry'), eq(auditLogs.targetId, targetId)))
-      : db.select().from(auditLogs)
-  )
-    .orderBy(desc(auditLogs.id))
+  const linked = db
+    .select({ id: documents.id, docNo: documents.docNo, paymentEntryId: documents.paymentEntryId })
+    .from(documents)
+    .where(or(eq(documents.journalEntryId, entryId), eq(documents.paymentEntryId, entryId)))
+    .orderBy(asc(documents.id))
     .all()
-  return rows.map((r) => ({
-    id: r.id,
-    targetId: r.targetId,
-    action: r.action,
-    note: r.note,
-    at: r.at,
-    before: r.before ? JSON.parse(r.before) : null,
-    after: r.after ? JSON.parse(r.after) : null,
-  }))
+    .map(({ paymentEntryId, ...d }) => ({ ...d, use: paymentEntryId === entryId ? ('payment' as const) : ('sale' as const) }))
+  const ofAsset = ['depreciation', 'retirement', 'sale'].includes(e.source) ? eq(fixedAssets.id, Number(e.sourceRef)) : eq(fixedAssets.purchaseEntryId, entryId)
+  const assets = db.select({ id: fixedAssets.id, name: fixedAssets.name }).from(fixedAssets).where(ofAsset).orderBy(asc(fixedAssets.id)).all()
+  return { ...toEntryViews(db, [e])[0], documents: linked, assets }
 }
 
 // --- 変更系（編集 / 確定取消 / 削除） --------------------------------------
 
-/** entry の属する年度を取り、open でなければ拒否（変更は open 年度に限る）。 */
-function requireOpenYearFor(db: DataDb, entry: EntryRow): { startDate: string; endDate: string } {
-  const fy = db.select().from(fiscalYears).where(eq(fiscalYears.id, entry.fiscalYearId)).all()[0]
-  if (!fy) throw new Error(`会計年度 ${entry.fiscalYearId} が見つかりません`)
-  if (fy.status !== 'open') throw new Error(`会計年度が ${fy.status} のため変更できません（対象年度を開いてください）`)
-  return { startDate: fy.startDate, endDate: fy.endDate }
+/**
+ * 仕訳帳から変えてよい仕訳か。ほかの画面の記録（資産の償却や売却・請求書の発行や入金など）から作った仕訳は、
+ * その画面で直す。仕訳だけを変えると記録と食い違い、二重に入金したり、次の処理で元に戻ったりする。
+ */
+export function requireStandalone(db: DataDb, entryId: number): void {
+  const entry = getEntry(db, entryId)
+  const screen = MADE_ON[entry.source]?.label
+  if (screen) throw new Error(`${screen}の画面で入れた仕訳です。直すときは、${screen}の画面で取り消すか、入れ直してください`)
+  const [doc] = entry.documents
+  if (!doc || entry.status !== 'confirmed') return
+  const [what, how] = doc.use === 'sale' ? ['売上', '下書きに戻して'] : ['入金', '入金を取り消して']
+  throw new Error(`請求書${doc.docNo ? ` ${doc.docNo} ` : ''}の${what}の仕訳です。直すときは、請求書の画面で${how}ください`)
 }
 
 /**
  * 確定時に学習した mapping_history を取り消す（hit_count 連動取消）。
  * 取込由来（raw_transactions 紐付き）の仕訳のみ対象。hit_count を1減算、0なら行削除。
  */
-function reverseMappingLearning(db: DataDb, entryId: number): void {
+function reverseMappingLearning(db: DataDb | DataTx, entryId: number): void {
   const raw = db.select().from(rawTransactions).where(eq(rawTransactions.journalEntryId, entryId)).all()[0]
   if (!raw || !raw.description) return
   const batch = db.select().from(importBatches).where(eq(importBatches.id, raw.batchId)).all()[0]
@@ -254,23 +284,27 @@ export interface UpdateEntryInput {
 }
 
 /**
- * draft 仕訳を編集（ヘッダ＋明細を差し替え）。確定済みは確定取消が前提（直接編集不可）。
- * 明細は validateAndResolveLines で再検証（貸借一致・期間ゲート・税区分再解決）。
+ * 仕訳を編集（ヘッダ＋明細を差し替え）。明細は validateAndResolveLines で再検証
+ * （貸借一致・期間ゲート・税区分再解決）。
+ * 確定済みの仕訳は確定のまま直す。直す前後の内容は監査ログに残り、取込由来なら
+ * 科目の学習も直したあとの科目で覚え直す。返すのは、変更の記録の id。
  */
-export function updateEntry(db: DataDb, entryId: number, input: UpdateEntryInput): void {
+export function updateEntry(db: DataDb, entryId: number, input: UpdateEntryInput): number {
   const entry = db.select().from(journalEntries).where(eq(journalEntries.id, entryId)).all()[0]
   if (!entry) throw new Error(`仕訳 ${entryId} が見つかりません`)
-  if (entry.status !== 'draft') {
-    throw new Error('確定済み仕訳は直接編集できません（確定取消してから編集してください）')
-  }
-  const fy = requireOpenYearFor(db, entry)
+  requireOpenYearId(db, entry.fiscalYearId)
+  // 取引日を直すと年度が変わることがある（年をまたぐ取込の日付違いなど）ので、年度も選び直す。
+  const fy = requireOpenYearOn(db, input.entryDate ?? '', '取引日')
   const resolved = validateAndResolveLines(db, fy, input.entryDate, input.lines)
 
+  const confirmed = entry.status === 'confirmed'
   const before = snapshot(db, entryId)
   const now = new Date().toISOString()
   db.transaction((tx) => {
+    if (confirmed) reverseMappingLearning(tx, entryId)
     tx.update(journalEntries)
       .set({
+        fiscalYearId: fy.id,
         entryDate: input.entryDate,
         description: input.description ?? null,
         memo: input.memo ?? null,
@@ -281,52 +315,79 @@ export function updateEntry(db: DataDb, entryId: number, input: UpdateEntryInput
       .run()
     tx.delete(journalLines).where(eq(journalLines.entryId, entryId)).run()
     tx.insert(journalLines).values(toLineValues(entryId, input.lines, resolved)).run()
+    if (confirmed) recordMappingFromEntry(tx, entryId)
   })
   const after = snapshot(db, entryId)
-  writeAudit(db, { targetId: entryId, action: 'update', before, after, note: input.note })
+  return writeAudit(db, { targetId: entryId, action: 'update', before, after, note: input.note })
 }
 
-/** 確定取消（confirmed → draft）。学習を取り消し、監査ログを残す。 */
-export function unconfirmEntry(db: DataDb, entryId: number, note?: string | null): void {
+/**
+ * 確定取消（confirmed → draft）。学習を取り消し、監査ログを残す。
+ * asImported なら、確定のときに分けた科目もやめ、取り込んだときの2行に戻す（確認の一覧の「元に戻す」）。
+ */
+export function unconfirmEntry(db: DataDb, entryId: number, note?: string | null, { asImported = false } = {}): void {
   const entry = db.select().from(journalEntries).where(eq(journalEntries.id, entryId)).all()[0]
   if (!entry) throw new Error(`仕訳 ${entryId} が見つかりません`)
   if (entry.status !== 'confirmed') throw new Error('確定済みの仕訳のみ確定取消できます')
-  requireOpenYearFor(db, entry)
+  requireOpenYearId(db, entry.fiscalYearId)
 
   const before = snapshot(db, entryId)
   const now = new Date().toISOString()
-  db.update(journalEntries).set({ status: 'draft', updatedAt: now }).where(eq(journalEntries.id, entryId)).run()
-  reverseMappingLearning(db, entryId)
+  db.transaction((tx) => {
+    tx.update(journalEntries).set({ status: 'draft', updatedAt: now }).where(eq(journalEntries.id, entryId)).run()
+    reverseMappingLearning(tx, entryId)
+    if (reopenInvoices(tx, entryId) > 0 || asImported) restoreImportedLines(tx, entryId, entry.entryDate)
+  })
   const after = snapshot(db, entryId)
   writeAudit(db, { targetId: entryId, action: 'unconfirm', before, after, note })
 }
 
+/** 入金の仕訳が無くなった（下書きに戻った）請求書を、入金待ちに戻す。戻した枚数を返す。 */
+export function reopenInvoices(db: DataDb | DataTx, paymentEntryId: number): number {
+  return db.update(documents).set({ paymentEntryId: null, status: 'issued', updatedAt: new Date().toISOString() }).where(eq(documents.paymentEntryId, paymentEntryId)).run().changes
+}
+
+/** 確定のときに入れ替えた相手の行（請求書ごとの売掛金・分けた科目）をやめ、取り込んだときの2行に戻す。すでに2行なら変えない。 */
+function restoreImportedLines(tx: DataTx, entryId: number, date: string): void {
+  const raw = tx.select().from(rawTransactions).where(eq(rawTransactions.journalEntryId, entryId)).all()[0]
+  const [own, ...rest] = tx.select().from(journalLines).where(eq(journalLines.entryId, entryId)).orderBy(asc(journalLines.lineNo)).all()
+  if (!raw || rest.length === 0) return
+  const counter = { accountId: raw.suggestedAccountId ?? requireAccountIdByName(tx, SUSPENSE_ACCOUNT), subAccountId: raw.suggestedSubAccountId }
+  tx.delete(journalLines).where(and(eq(journalLines.entryId, entryId), ne(journalLines.id, own.id))).run()
+  tx.insert(journalLines)
+    .values({ entryId, lineNo: 2, side: own.side === 'debit' ? 'credit' : 'debit', ...counter, ...resolveLineTax(tx, { ...counter, amount: own.amount, date }), amount: own.amount, prorationApplied: false })
+    .run()
+}
+
 /**
  * 仕訳を削除（物理削除）。before スナップショットで原状を監査ログに残す。
- * - 取込由来の明細（raw_transactions）は pending に戻し再仕訳可能にする（FK 解除も兼ねる）。
+ * - 取込由来の明細（raw_transactions）は pending に戻し再仕訳可能にする（FK 解除も兼ねる）。証憑は明細に預ける。
  * - 償却・帳票からの参照（journal_entry_id）も解除してから削除。
  * - 確定済みなら学習を取り消す。
  */
 export function deleteEntry(db: DataDb, entryId: number, note?: string | null): void {
   const entry = db.select().from(journalEntries).where(eq(journalEntries.id, entryId)).all()[0]
   if (!entry) throw new Error(`仕訳 ${entryId} が見つかりません`)
-  requireOpenYearFor(db, entry)
+  requireOpenYearId(db, entry.fiscalYearId)
 
   const before = snapshot(db, entryId)
-  if (entry.status === 'confirmed') reverseMappingLearning(db, entryId)
-
   db.transaction((tx) => {
+    if (entry.status === 'confirmed') reverseMappingLearning(db, entryId)
+    const [raw] = tx.select({ id: rawTransactions.id }).from(rawTransactions).where(eq(rawTransactions.journalEntryId, entryId)).orderBy(asc(rawTransactions.id)).all()
+    if (raw) moveAttachments(tx, { type: 'journal_entry', id: entryId }, { type: 'raw_transaction', id: raw.id })
     // 取込明細を pending に戻す（FK 解除＋再仕訳可能化）。決済リンク（口座間振替）も解除し、
     // 振替 entry を削除した時に settlement_raw_id が相互に宙吊りで残らないようにする（名寄せ整合の維持）。
     tx.update(rawTransactions).set({ status: 'pending', journalEntryId: null, settlementRawId: null }).where(eq(rawTransactions.journalEntryId, entryId)).run()
     // 他テーブルからの参照を解除（FK 制約回避）。
     tx.update(depreciationEntries).set({ journalEntryId: null }).where(eq(depreciationEntries.journalEntryId, entryId)).run()
+    tx.update(fixedAssets).set({ purchaseEntryId: null }).where(eq(fixedAssets.purchaseEntryId, entryId)).run()
     // 請求書等は起票仕訳の削除で未起票(draft)へ戻す（status と journalEntryId の整合を保つ。slice9）。
     tx.update(documents).set({ journalEntryId: null, status: 'draft', updatedAt: new Date().toISOString() }).where(eq(documents.journalEntryId, entryId)).run()
+    reopenInvoices(tx, entryId)
     // 付与済みタグ（entry_tags）は FK で entry を縛るため先に外す。
     tx.delete(entryTags).where(eq(entryTags.entryId, entryId)).run()
     tx.delete(journalLines).where(eq(journalLines.entryId, entryId)).run()
     tx.delete(journalEntries).where(eq(journalEntries.id, entryId)).run()
+    writeAudit(tx, { targetId: entryId, action: 'delete', before, after: null, note })
   })
-  writeAudit(db, { targetId: entryId, action: 'delete', before, after: null, note })
 }

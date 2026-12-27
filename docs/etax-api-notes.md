@@ -1,6 +1,9 @@
 # e-Tax 連携 調査メモ（Web-API / データ形式）
 
-> リポジトリ `etaxapi/` の調査結果。Phase 5（e-Tax電子提出）の設計前提。
+> **採用していない**。このアプリは e-Tax へ送信せず、値は確定申告書等作成コーナーの画面へ入れる
+> （[PRD.md](./PRD.md) §4.7・[architecture.md](./architecture.md) §10）。以下は、送信を検討したときの調査の記録。
+>
+> リポジトリ `etaxapi/` の調査結果。
 > - `etaxapi/api/`（API I/F定義書 43本, xlsx）= **新Web-API `UF_API/v1`（REST / JSON, 参照系中心）** … §1〜5
 > - `etaxapi/format/`（データ形式等仕様書 ほか）= **送信データのXML形式の正本** … §6
 

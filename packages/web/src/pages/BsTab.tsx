@@ -1,144 +1,113 @@
-import { useState, Fragment } from 'react'
-import { COLORS } from '../lib/styles.js'
+import { api, qsOf } from '../api.js'
+import { MonthPicker } from '../components/MonthPicker.js'
+import { NoEntries } from '../components/NoEntries.js'
+import { columnWidth, compareColumns, CompareNote, ReportPage, StatementTable, useCompare, type StatementColumn } from '../components/report.js'
 import { yen } from '../lib/format.js'
-import { useReport } from '../lib/hooks.js'
-import { AccountLink, NoYear, TaxAdvisorBanner, CsvButton, SegTabs } from '../components/common.js'
-import { CompareCells, COMPARE_TH, NoPriorNote, useCompare } from '../components/compare.js'
-import { api } from '../api.js'
-import type { BalanceSheet, ComparativeBalanceSheet, CompareCell } from '../api.js'
+import { useReportPeriod } from '../lib/period.js'
+import { useQuery } from '../lib/query.js'
+import { bsLines, compareBsLines, type StatementLine } from '../lib/statement.js'
+import { useWorkspace } from '../lib/workspace.js'
+import { Callout, Loaded } from '../ui/layout.js'
 
+/** 貸借対照表。月を選ぶと、その月末の残高になる。 */
 export function BsTab() {
-  const [view, setView] = useState<'normal' | 'compare'>('normal')
+  const { year } = useWorkspace()
+  const { period, setPeriod } = useReportPeriod()
+  const [compare, compareCheck] = useCompare()
+  const base = compare ? '/api/reports/comparison/bs' : '/api/reports/bs'
+  const at = period.month ? `${year.year}年${Number(period.month.slice(5))}月末` : `${year.year}年12月31日`
   return (
-    <>
-      <h2>貸借対照表{view === 'normal' && <CsvButton path="/api/reports/bs.csv" filename="貸借対照表.csv" />}</h2>
-      <SegTabs
-        value={view}
-        onChange={setView}
-        options={[{ value: 'normal', label: '当期' }, { value: 'compare', label: '前期比較' }]}
-      />
-      {view === 'normal' ? <BsNormalView /> : <BsCompareView />}
-    </>
+    <ReportPage
+      title="貸借対照表"
+      period={at}
+      csv={{ path: `${base}.csv${qsOf({ to: useClosingDate() })}`, filename: `貸借対照表${compare ? '_前年比較' : ''}_${at}.csv` }}
+      views={compareCheck}
+      controls={{ below: <MonthPicker value={period.month} allLabel="期末" onChange={(month) => setPeriod({ ...period, month })} /> }}
+    >
+      {compare ? <Compare /> : <Standard />}
+    </ReportPage>
   )
 }
 
-function BsNormalView() {
-  const { data, err, loading } = useReport<BalanceSheet>(api.bs)
-  if (loading) return <p>…</p>
-  if (err) return <p style={{ color: COLORS.error }}>{err}</p>
-  if (!data) return <NoYear />
+/** 残高を見る日。期末なら undefined。 */
+const useClosingDate = (): string | undefined => useReportPeriod().range.to
 
-  const Side = ({ sections, extra }: { sections: BalanceSheet['assets']; extra?: { label: string; amount: number } }) => (
-    <table className="tbl" style={{ width: '100%' }}>
-      <tbody>
-        {sections.map((sec) => (
-          <Fragment key={sec.section}>
-            <tr style={{ background: COLORS.bgSubtle, fontWeight: 600 }}>
-              <td>{sec.section}</td>
-              <td className="num">{yen(sec.total)}</td>
-            </tr>
-            {sec.rows.map((r) => (
-              <tr key={r.accountId}>
-                <td style={{ paddingLeft: 28 }}><AccountLink id={r.accountId} name={r.accountName} /></td>
-                <td className="num">{yen(r.balance)}</td>
-              </tr>
-            ))}
-          </Fragment>
-        ))}
-        {extra && (
-          <tr style={{ fontWeight: 600, color: COLORS.ok }}>
-            <td>{extra.label}</td>
-            <td className="num">{yen(extra.amount)}</td>
-          </tr>
-        )}
-      </tbody>
-    </table>
-  )
-
+interface Parts {
+  columns: readonly StatementColumn[]
+  assets: StatementLine[]
+  liabilities: StatementLine[]
+}
+/** 左右に並べる。短い側は締めの行の前をあけて、合計を同じ高さにそろえる。 */
+function SideBySide({ columns, assets, liabilities }: Parts) {
+  const closed = (lines: StatementLine[]) => lines.toSpliced(-1, 0, { kind: 'filler', label: '' })
+  const same = columns.map((c, i) => ({ ...c, width: columnWidth(c, [...assets, ...liabilities].map((l) => l.values?.[i])) }))
   return (
-    <>
-      <TaxAdvisorBanner note="期首は「決算整理」タブの開始残高で駆動。控除前所得金額は損益㊸の連結算出行です。" />
-      {!data.balanced && <p style={{ color: COLORS.error }}>⚠ 借方計 ≠ 貸方計</p>}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24 }}>
-        <div>
-          <h3 style={{ color: COLORS.sub }}>資産の部 <span style={{ marginLeft: 8 }}>{yen(data.totalAssets)}</span></h3>
-          <Side sections={data.assets} />
-        </div>
-        <div>
-          <h3 style={{ color: COLORS.sub }}>負債・資本の部 <span style={{ marginLeft: 8 }}>{yen(data.totalLiabilities + data.totalEquity)}</span></h3>
-          <Side sections={data.liabilities} />
-          <Side sections={data.equity} extra={{ label: '当期所得（控除前所得金額）', amount: data.netIncome }} />
-        </div>
-      </div>
-    </>
+    <div className="bs-sides">
+      <StatementTable heading="資産の部" columns={same} lines={closed(assets)} />
+      <StatementTable heading="負債・資本の部" columns={same} lines={closed(liabilities)} />
+    </div>
+  )
+}
+/** 列が多いときは上下に並べる。 */
+const Stacked = ({ columns, assets, liabilities }: Parts) => (
+  <div className="stack">
+    <StatementTable heading="資産の部" columns={columns} lines={assets} />
+    <StatementTable heading="負債・資本の部" columns={columns} lines={liabilities} />
+  </div>
+)
+
+const Nothing = () => <NoEntries icon="bs">資産・負債と元入金の残高を、期首と並べて出します。</NoEntries>
+const isEmpty = ({ assets, liabilities, equity }: Record<'assets' | 'liabilities' | 'equity', readonly { rows: readonly unknown[] }[]>): boolean =>
+  [...assets, ...liabilities, ...equity].every((s) => s.rows.length === 0)
+
+function Standard() {
+  const { period } = useReportPeriod()
+  const to = useClosingDate()
+  const query = useQuery('bs', { to }, () => api.bs(to))
+  const columns: StatementColumn[] = [
+    { label: '期首', kind: 'money', width: 90 },
+    { label: period.month ? `${Number(period.month.slice(5))}月末` : '期末', kind: 'balance', width: 90 },
+    { label: '構成比', kind: 'ratio', width: 74 },
+  ]
+  return (
+    <Loaded query={query}>
+      {(bs) =>
+        bs &&
+        (isEmpty(bs) ? (
+          <Nothing />
+        ) : (
+          <>
+            {!bs.balanced && (
+              <Callout kind="error">
+                資産と負債・資本の合計が {yen(Math.abs(bs.totalAssets - bs.totalLiabilities - bs.totalEquity))} 合っていません。開始残高を確かめてください。
+              </Callout>
+            )}
+            <SideBySide columns={columns} {...bsLines(bs)} />
+          </>
+        ))
+      }
+    </Loaded>
   )
 }
 
-function BsCompareView() {
-  const { data, err, loading, picker, csvQs } = useCompare<ComparativeBalanceSheet>(api.compareBs)
-
-  const SideTable = ({ sections, extra }: { sections: ComparativeBalanceSheet['assets']; extra?: { label: string; cell: CompareCell } }) => (
-    <table className="tbl" style={{ width: '100%' }}>
-      <thead>
-        <tr>
-          <th>区分 / 科目</th>
-          {COMPARE_TH}
-        </tr>
-      </thead>
-      <tbody>
-        {sections.map((sec) => (
-          <Fragment key={sec.section}>
-            <tr style={{ background: COLORS.bgSubtle, fontWeight: 600 }}>
-              <td>{sec.section}</td>
-              <CompareCells c={sec.total} />
-            </tr>
-            {sec.rows.map((r) => (
-              <tr key={r.accountId}>
-                <td style={{ paddingLeft: 28 }}><AccountLink id={r.accountId} name={r.accountName} /></td>
-                <CompareCells c={r} />
-              </tr>
-            ))}
-          </Fragment>
-        ))}
-        {extra && (
-          <tr style={{ fontWeight: 600, color: COLORS.ok }}>
-            <td>{extra.label}</td>
-            <CompareCells c={extra.cell} />
-          </tr>
-        )}
-      </tbody>
-    </table>
-  )
-
+function Compare() {
+  const { year } = useWorkspace()
+  const { period } = useReportPeriod()
+  const to = useClosingDate()
+  const query = useQuery('bsCompare', { to }, () => api.compareBs(to))
   return (
-    <>
-      <section style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-        {picker}
-        <CsvButton path={`/api/reports/comparison/bs.csv${csvQs()}`} filename="貸借対照表_前期比較.csv" />
-      </section>
-      <p style={{ color: COLORS.muted, fontSize: 13, margin: '0 0 0.5rem' }}>期末残高の当期/前期比較。</p>
-      {loading ? (
-        <p>…</p>
-      ) : err ? (
-        <p style={{ color: COLORS.error }}>{err}</p>
-      ) : !data ? (
-        <NoYear />
-      ) : (
-        <>
-          {!data.hasPrior && <NoPriorNote />}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24 }}>
-            <div>
-              <h3 style={{ color: COLORS.sub }}>資産の部</h3>
-              <SideTable sections={data.assets} />
-            </div>
-            <div>
-              <h3 style={{ color: COLORS.sub }}>負債・資本の部</h3>
-              <SideTable sections={data.liabilities} />
-              <SideTable sections={data.equity} extra={{ label: '当期所得（控除前所得金額）', cell: data.netIncome }} />
-            </div>
-          </div>
-        </>
-      )}
-    </>
+    <Loaded query={query}>
+      {(bs) =>
+        bs &&
+        (isEmpty(bs) ? (
+          <Nothing />
+        ) : (
+          <>
+            <CompareNote hasPrior={bs.hasPrior} period={period} />
+            <Stacked columns={compareColumns(`${year.year}年`, `${year.year - 1}年`, 132)} {...compareBsLines(bs)} />
+          </>
+        ))
+      }
+    </Loaded>
   )
 }

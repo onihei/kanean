@@ -1,9 +1,10 @@
+import { asc } from 'drizzle-orm'
 import type { FiscalYearView } from '@kanean/shared'
 export type { FiscalYearView }
+import { isFiledElsewhere } from '../closing/checks.js'
 import type { DataDb } from '../db/router.js'
 import { fiscalYears } from '../db/data/schema.js'
-
-type FiscalYearRow = typeof fiscalYears.$inferSelect
+import { getOpenFiscalYear, type FiscalYearRow } from '../db/lookups.js'
 
 const MIN_YEAR = 2000
 const MAX_YEAR = 2100
@@ -31,11 +32,27 @@ export function createInitialFiscalYear(db: DataDb, year: number, now = new Date
   }
   const existing = db.select({ id: fiscalYears.id }).from(fiscalYears).all()
   if (existing.length > 0) {
-    throw new Error('会計年度は既に設定されています（翌年度の追加は「決算・繰越」から行います）')
+    throw new Error('会計年度は既に設定されています（翌年度は「次の年度を始める」から追加します）')
   }
   return db
     .insert(fiscalYears)
     .values({ startDate: `${year}-01-01`, endDate: `${year}-12-31`, status: 'open', createdAt: now.toISOString() })
     .returning()
     .all()[0]
+}
+
+/** 会計年度の一覧（古い順）。既定の年度と、開始残高が暫定値の年度に印を付ける。 */
+export function listFiscalYears(db: DataDb): FiscalYearView[] {
+  const defaultId = getOpenFiscalYear(db)?.id
+  const rows = db.select().from(fiscalYears).orderBy(asc(fiscalYears.startDate)).all()
+  return rows.map((y, i) => ({
+    id: y.id,
+    year: Number(y.startDate.slice(0, 4)),
+    startDate: y.startDate,
+    endDate: y.endDate,
+    status: y.status,
+    isDefault: y.id === defaultId,
+    isProvisional: i > 0 && rows[i - 1].status === 'open',
+    filedElsewhere: isFiledElsewhere(y),
+  }))
 }

@@ -1,11 +1,10 @@
-import type { SubAccountInput, ImportAccount, SubAccount } from '@kanean/shared'
-export type { SubAccountInput, ImportAccount }
+import { PARTNER_ACCOUNTS, type SubAccountInput, type SubAccount } from '@kanean/shared'
+export type { SubAccountInput }
 import { getByIdOrThrow, setActiveById } from '../db/crudHelpers.js'
 import { requireAccountIdByName } from '../db/lookups.js'
-import { and, asc, eq, isNotNull, sql } from 'drizzle-orm'
+import { and, asc, eq, inArray, sql } from 'drizzle-orm'
 import type { DataDb } from '../db/router.js'
-import { accounts, counterparties, importFormats, subAccounts, taxCategories } from '../db/data/schema.js'
-import { SOURCE_TYPES, customFormatId, type SourceType } from '../import/types.js'
+import { accounts, counterparties, subAccounts, taxCategories } from '../db/data/schema.js'
 
 /**
  * 補助科目マスタ CRUD（data-model §2.3.4 / roadmap Phase1）。
@@ -18,7 +17,7 @@ import { SOURCE_TYPES, customFormatId, type SourceType } from '../import/types.j
 
 export type SubAccountRow = typeof subAccounts.$inferSelect
 
-export type SubAccountPatch = Omit<SubAccountInput, 'accountId'>
+export type SubAccountPatch = Partial<Omit<SubAccountInput, 'accountId'>>
 
 /** 参照（勘定科目・税区分・取引先）の存在を検証する。 */
 function validateRefs(db: DataDb, accountId: number, defaultTaxCategoryId?: number | null, counterpartyId?: number | null): void {
@@ -56,7 +55,7 @@ export function getSubAccount(db: DataDb, id: number): SubAccountRow {
 }
 
 /** 同一勘定で同じ取引先に紐づく補助科目（有効/無効問わず）。重複防止・get-or-create の判定に使う。 */
-function findCounterpartySubAccount(db: DataDb, accountId: number, counterpartyId: number): number | undefined {
+export function findCounterpartySubAccount(db: DataDb, accountId: number, counterpartyId: number): number | undefined {
   return db
     .select({ id: subAccounts.id })
     .from(subAccounts)
@@ -72,6 +71,9 @@ export function createSubAccount(db: DataDb, input: SubAccountInput): number {
   if (input.counterpartyId != null && findCounterpartySubAccount(db, input.accountId, input.counterpartyId) != null) {
     throw new Error('この勘定科目には同じ取引先の補助科目が既にあります')
   }
+  if (input.counterpartyId == null && db.select().from(subAccounts).where(and(eq(subAccounts.accountId, input.accountId), eq(subAccounts.name, name))).all().length > 0) {
+    throw new Error(`この勘定科目には、補助科目「${name}」が既にあります`)
+  }
 
   // 同一勘定の末尾へ。sort_order は現状の最大+1。
   const [{ next }] = db
@@ -79,7 +81,6 @@ export function createSubAccount(db: DataDb, input: SubAccountInput): number {
     .from(subAccounts)
     .where(eq(subAccounts.accountId, input.accountId))
     .all()
-  const linkedAccountRef = (input.linkedAccountRef ?? '').trim() || null
   const now = new Date().toISOString()
   return db
     .insert(subAccounts)
@@ -88,7 +89,6 @@ export function createSubAccount(db: DataDb, input: SubAccountInput): number {
       name,
       defaultTaxCategoryId: input.defaultTaxCategoryId ?? null,
       counterpartyId: input.counterpartyId ?? null,
-      linkedAccountRef,
       isActive: true,
       sortOrder: next,
       createdAt: now,
@@ -110,23 +110,34 @@ export function getOrCreateCounterpartySubAccount(db: DataDb, accountId: number,
   return createSubAccount(db, { accountId, name: cp.name, counterpartyId })
 }
 
-/** 補助科目を更新（親勘定 account_id は不変。名称・既定税区分・取引先・取込参照のみ）。 */
+/** 取引先を付けた売掛金などの行を、その取引先の補助科目に入れる。相手ごとの残高と、入金の突き合わせに要る。 */
+export function placeByPartner<L extends { accountId: number; subAccountId?: number | null; counterpartyId?: number | null }>(db: DataDb, lines: readonly L[]): L[] {
+  const kept = new Set(
+    db
+      .select({ id: accounts.id })
+      .from(accounts)
+      .where(inArray(accounts.name, [...PARTNER_ACCOUNTS]))
+      .all()
+      .map((a) => a.id),
+  )
+  return lines.map((l) => (l.subAccountId == null && l.counterpartyId != null && kept.has(l.accountId) ? { ...l, subAccountId: getOrCreateCounterpartySubAccount(db, l.accountId, l.counterpartyId) } : l))
+}
+
+/** 補助科目の、渡した項目だけを変える。親の科目と、取込口座の目印は変えられない。 */
 export function updateSubAccount(db: DataDb, id: number, patch: SubAccountPatch): void {
   const existing = getSubAccount(db, id)
-  const name = (patch.name ?? '').trim()
+  const name = (patch.name ?? existing.name).trim()
   if (!name) throw new Error('補助科目名は必須です')
   validateRefs(db, existing.accountId, patch.defaultTaxCategoryId, patch.counterpartyId)
   if (patch.counterpartyId != null) {
     const dupId = findCounterpartySubAccount(db, existing.accountId, patch.counterpartyId)
     if (dupId != null && dupId !== id) throw new Error('この勘定科目には同じ取引先の補助科目が既にあります')
   }
-  const linkedAccountRef = (patch.linkedAccountRef ?? '').trim() || null
   db.update(subAccounts)
     .set({
       name,
-      defaultTaxCategoryId: patch.defaultTaxCategoryId ?? null,
-      counterpartyId: patch.counterpartyId ?? null,
-      linkedAccountRef,
+      defaultTaxCategoryId: patch.defaultTaxCategoryId,
+      counterpartyId: patch.counterpartyId,
       updatedAt: new Date().toISOString(),
     })
     .where(eq(subAccounts.id, id))
@@ -139,83 +150,7 @@ export function setSubAccountActive(db: DataDb, id: number, isActive: boolean): 
 
 // --- 口座マスタ（取込口座 = linked_account_ref を持つ補助科目）F-IMP-8 ---------
 
-/** 口座マスタ一覧 = linked_account_ref を持つ補助科目（親勘定名を結合）。取込フォームの選択肢。 */
-export function listImportAccounts(db: DataDb): ImportAccount[] {
-  const rows = db
-    .select({
-      subAccountId: subAccounts.id,
-      name: subAccounts.name,
-      accountRef: subAccounts.linkedAccountRef,
-      accountId: subAccounts.accountId,
-      accountName: accounts.name,
-      sourceType: subAccounts.importSourceType,
-      isActive: subAccounts.isActive,
-    })
-    .from(subAccounts)
-    .innerJoin(accounts, eq(subAccounts.accountId, accounts.id))
-    // 有効な取込口座のみ（無効化＝アーカイブ済みは選択肢に出さない。listSubAccounts の既定と整合）。
-    .where(and(isNotNull(subAccounts.linkedAccountRef), eq(subAccounts.isActive, true)))
-    .orderBy(asc(subAccounts.accountId), asc(subAccounts.sortOrder), asc(subAccounts.id))
-    .all()
-  return rows.map((r) => ({ ...r, accountRef: r.accountRef as string }))
-}
-
-export interface CreateImportAccountInput {
-  sourceType: string
-  accountRef: string
-  /** 親勘定科目 id（例: 普通預金 / 未払金）。 */
-  accountId: number
-  name?: string | null
-}
-
-/**
- * 口座マスタへ取込口座を新規登録する（補助科目として作成し linked_account_ref と import_source_type を設定）。
- * account_ref は一意（取込時の口座解決が一意になるよう重複を拒否）。
- */
-export function createImportAccount(db: DataDb, input: CreateImportAccountInput): number {
-  const accountRef = (input.accountRef ?? '').trim()
-  if (!accountRef) throw new Error('口座識別子（account_ref）は必須です')
-  // 取込形式は組込3形式、またはユーザー定義フォーマット（`format:{id}` で id が実在）のいずれか。
-  const fid = customFormatId(input.sourceType)
-  if (fid != null) {
-    const fmt = db.select({ id: importFormats.id }).from(importFormats).where(eq(importFormats.id, fid)).all()[0]
-    if (!fmt) throw new Error(`取込フォーマット ${fid} が見つかりません`)
-  } else if (!SOURCE_TYPES.includes(input.sourceType as SourceType)) {
-    throw new Error(`未対応の取込形式: ${input.sourceType}`)
-  }
-  const acc = db.select({ id: accounts.id }).from(accounts).where(eq(accounts.id, input.accountId)).all()[0]
-  if (!acc) throw new Error(`勘定科目 ${input.accountId} が見つかりません`)
-  const dup = db.select({ id: subAccounts.id }).from(subAccounts).where(eq(subAccounts.linkedAccountRef, accountRef)).all()[0]
-  if (dup) throw new Error(`口座識別子 "${accountRef}" は既に登録されています`)
-
-  const name = (input.name ?? '').trim() || accountRef
-  const [{ next }] = db
-    .select({ next: sql<number>`coalesce(max(${subAccounts.sortOrder}), -1) + 1` })
-    .from(subAccounts)
-    .where(eq(subAccounts.accountId, input.accountId))
-    .all()
-  const now = new Date().toISOString()
-  return db
-    .insert(subAccounts)
-    .values({
-      accountId: input.accountId,
-      name,
-      linkedAccountRef: accountRef,
-      importSourceType: input.sourceType,
-      isActive: true,
-      sortOrder: next,
-      createdAt: now,
-      updatedAt: now,
-    })
-    .returning()
-    .all()[0].id
-}
-
-/**
- * account_ref に紐づく補助科目が無ければ、指定勘定科目の下に作成して紐付ける（口座マスタ自動登録）。
- * http/routes/imports.ts から移動（issue #124 = B12）。createImportAccount への統合は
- * sortOrder と重複時の挙動が変わるため、ここでは行わない（統合するなら意識的に別判断）。
- */
+/** account_ref に紐づく補助科目が無ければ、指定勘定科目の下に作成して紐付ける（口座マスタ自動登録）。 */
 export function ensureLinkedSubAccount(db: DataDb, accountRef: string, accountName: string, sourceType: string) {
   const existing = db.select().from(subAccounts).where(eq(subAccounts.linkedAccountRef, accountRef)).all()[0]
   if (existing) return existing

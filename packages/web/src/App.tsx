@@ -1,30 +1,42 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { SCREEN_LABELS } from '@kanean/shared'
 import { api, setCurrentBookId, type AppMode, type BookInfo, type FiscalYearView } from './api.js'
+import { EntryDrawer } from './components/EntryDrawer.js'
+import { YearBar } from './components/YearBar.js'
+import { clearQueryCache } from './lib/query.js'
+import { inDesktop } from './lib/shell.js'
+import { topDialog } from './lib/unsaved.js'
+import { WorkspaceContext, type Workspace } from './lib/workspace.js'
+import { CommandPalette } from './nav/CommandPalette.js'
+import { navigate, replaceRoute, useHashRoute, type Route } from './nav/route.js'
 import { Sidebar } from './nav/Sidebar.js'
-import { type TabKey } from './nav/nav.js'
-import { replaceRoute, useHashRoute } from './nav/route.js'
+import { useCutText } from './ui/cutText.js'
+import { useFocusKeeper } from './ui/focusKeeper.js'
+import { dropToastActions, OverlayHost } from './ui/overlay.js'
+import { PaperHost, printCurrent } from './ui/print.js'
+import { Welcome } from './ui/Welcome.js'
 import { FiscalYearSetup } from './pages/FiscalYearSetup.js'
 import { ModeSetup } from './pages/ModeSetup.js'
 import { BookPicker } from './pages/BookPicker.js'
 import { PersonalBookRepair } from './pages/PersonalBookRepair.js'
 import { HomeTab } from './pages/HomeTab.js'
-import { ServicesTab } from './pages/ServicesTab.js'
+import { ReviewTab } from './pages/ReviewTab.js'
 import { RawTransactionsTab } from './pages/RawTransactionsTab.js'
 import { ReconcileTab } from './pages/ReconcileTab.js'
-import { SettlementTab } from './pages/SettlementTab.js'
-import { ManualEntryTab } from './pages/ManualEntryTab.js'
+import { EntryTab } from './pages/EntryTab.js'
 import { JournalTab } from './pages/JournalTab.js'
 import { TrialBalanceTab } from './pages/TrialBalanceTab.js'
 import { PlTab } from './pages/PlTab.js'
 import { BsTab } from './pages/BsTab.js'
 import { TrendTab } from './pages/TrendTab.js'
 import { DepartmentReportTab } from './pages/DepartmentReportTab.js'
-import { TaxSalesTab } from './pages/TaxSalesTab.js'
+import { ConsumptionTaxTab } from './pages/ConsumptionTaxTab.js'
 import { IncomeTaxTab } from './pages/IncomeTaxTab.js'
 import { FilingTab } from './pages/FilingTab.js'
 import { FixedAssetsTab } from './pages/FixedAssetsTab.js'
 import { InvoicesTab } from './pages/InvoicesTab.js'
 import { ProrationTab } from './pages/ProrationTab.js'
+import { StatementTab } from './pages/StatementTab.js'
 import { ClosingTab } from './pages/ClosingTab.js'
 import { SettingsTab } from './pages/SettingsTab.js'
 import { LedgerView } from './pages/LedgerView.js'
@@ -48,6 +60,17 @@ const BOOK_STORAGE_KEY = 'kanean.bookId'
  * アクティブな帳簿は必ず1冊以上ある。取得失敗＝サーバ未起動などの異常。
  */
 export function App() {
+  useCutText()
+  useFocusKeeper()
+  return (
+    <>
+      <Startup />
+      <OverlayHost />
+    </>
+  )
+}
+
+function Startup() {
   const [mode, setMode] = useState<AppMode | null | 'loading' | 'error'>('loading')
   const [books, setBooks] = useState<BookInfo[] | null>(null)
   const [bookId, setBookId] = useState<string | null>(null)
@@ -66,7 +89,8 @@ export function App() {
 
   const openBook = (id: string) => {
     localStorage.setItem(BOOK_STORAGE_KEY, id)
-    setCurrentBookId(id) // ← 以降の API 呼び出しが X-BookInfo-Id を載せる
+    setCurrentBookId(id) // ← 以降の API 呼び出しが X-Book-Id を載せる
+    clearQueryCache()
     setBookId(id)
   }
 
@@ -78,8 +102,8 @@ export function App() {
     else if (bookId !== null && !books.some((b) => b.id === bookId)) setBookId(null)
   }, [mode, books, bookId])
 
-  if (mode === 'loading' || (mode !== 'error' && books === null)) return <CenterShell>…</CenterShell>
-  if (mode === 'error') return <CenterShell>サーバに接続できません。起動しているか確認してください。</CenterShell>
+  if (mode === 'loading' || (mode !== 'error' && books === null)) return null
+  if (mode === 'error') return <Welcome title="接続できません">Kanean のサーバに接続できませんでした。アプリを起動し直してください。</Welcome>
 
   // モード未設定＝初回起動。何より先に選ばせる（既定へ倒さない）。
   if (mode === null) {
@@ -94,7 +118,7 @@ export function App() {
   }
 
   const active = books ?? []
-  if (active.length === 0) return <CenterShell>開ける帳簿がありません。サーバを再起動してください。</CenterShell>
+  if (active.length === 0) return <Welcome title="開ける帳簿がありません">アプリを起動し直してください。</Welcome>
 
   const lastOpened = localStorage.getItem(BOOK_STORAGE_KEY)
 
@@ -128,138 +152,162 @@ export function App() {
   }
 
   const book = bookId === null ? undefined : active.find((b) => b.id === bookId)
-  if (!book) return <CenterShell>…</CenterShell> // personal の直行待ち・帳簿が消えた直後
+  if (!book) return null // personal の直行待ち・帳簿が消えた直後
 
-  // key に bookId を渡し、帳簿の切替で Workbench を作り直す＝選択年度・開いている元帳・
-  // 絞り込みなどの画面状態を前の帳簿から持ち越さない（design Open Questions: 全リセット）。
+  // key に bookId を渡し、帳簿の切替で画面をすべて作り直す（絞り込みなどを前の帳簿から持ち越さない）。
   return (
     <Workbench
       key={bookId}
       mode={mode}
       book={book}
-      // 閉じたら経路も初期化する。前の帳簿の画面状態（元帳の科目 id 等）を hash 経由で
-      // 次の帳簿へ持ち越さない（design Open Questions: 帳簿切替は全リセット）。
-      onCloseBook={
+      // 閉じたら経路も戻す。前の帳簿の科目 id や年度を、URL 経由で次の帳簿へ持ち越さない。
+      closeBook={
         mode === 'office'
           ? () => {
               setBookId(null)
-              replaceRoute({ tab: 'home' })
+              replaceRoute({ tab: 'home', year: null })
             }
           : undefined
       }
-      onBooksChanged={(list) => setBooks(list)}
+      onBooksChanged={setBooks}
       onModeChanged={setMode}
+      chooseMode={() => setMode(null)}
     />
-  )
-}
-
-/** 起動時・エラー時の中央寄せ枠。 */
-function CenterShell({ children }: { children: React.ReactNode }) {
-  return (
-    <main style={{ padding: 32, maxWidth: 960, margin: '0 auto' }}>
-      <h1>Kanean</h1>
-      {children}
-    </main>
   )
 }
 
 function Workbench({
   mode,
   book,
-  onCloseBook,
+  closeBook,
   onBooksChanged,
   onModeChanged,
-}: {
-  mode: AppMode
-  book: BookInfo
-  /** 事務所モードのみ。帳簿選択画面へ戻る（＝帳簿の切替もこの経路を通る）。 */
-  onCloseBook?: () => void
-  onBooksChanged: (books: BookInfo[]) => void
-  onModeChanged: (mode: AppMode) => void
-}) {
-  // 会計年度の一覧を1回取得。初回ゲート（未設定なら選択画面）と、サイドバーの会計年度表示に使う。
-  // null=読込中 / 'error'=取得失敗（ロックアウトを避けゲートしない）。
-  const [years, setYears] = useState<FiscalYearView[] | 'error' | null>(null)
-  const loadYears = () => api.fiscalYears().then(setYears).catch(() => setYears('error'))
+  chooseMode,
+}: Pick<Workspace, 'mode' | 'book' | 'closeBook' | 'onBooksChanged' | 'onModeChanged'> & { chooseMode: () => void }) {
+  const [years, setYears] = useState<FiscalYearView[] | null>(null)
+  const [error, setError] = useState('')
+  const [searching, setSearching] = useState(false)
+  /** 検索で見つけて開いた仕訳。どの画面の上にも出す。 */
+  const [entry, setEntry] = useState<{ id: number; ids: readonly number[] } | null>(null)
+  const route = useHashRoute()
+
+  const reloadYears = useCallback(() => api.fiscalYears().then(setYears, (e: Error) => setError(e.message)), [])
   useEffect(() => {
-    loadYears()
+    void reloadYears()
+  }, [reloadYears])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return
+      const key = e.key.toLowerCase()
+      const dialog = topDialog()
+      if (key === 'w' && dialog && inDesktop) {
+        // 窓を閉じる（＝終了する）前に、開いているダイアログを閉じる
+        e.preventDefault()
+        dialog.requestClose()
+        return
+      }
+      // デスクトップ版にはブラウザの「ページ内検索」が無いので、画面の検索欄へ移る。欄が無ければ、全体の検索を開く。
+      const find = key === 'f' && inDesktop
+      if (key !== 'k' && !find && !(key === 'p' && inDesktop)) return
+      e.preventDefault()
+      if (key === 'p') return printCurrent()
+      const box = find && document.querySelector<HTMLInputElement>(':is(dialog[open], .main) .search input')
+      if (box) box.select()
+      else setSearching((open) => !open)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  // タブ・元帳オーバーレイ・設定セクションまで URL（hash）が単一の真実源（#129/#136）。
-  // リロード・ブラウザバックで復帰し、遷移元ごとの状態受け渡しプロップは持たない。
-  const route = useHashRoute()
-  // 元帳は試算表/各表の科目リンク（AccountLink の実アンカー）で開く（タブ内容に重ねて表示）。
+  // URL の年度がこの帳簿に無ければ（手で書き換えた・別の帳簿のリンク）、既定の年度で開く。
+  const base = years?.find((y) => y.isDefault) ?? years?.at(-1)
+  const year = years?.find((y) => y.year === route.year) ?? base
+  const unknownYear = year != null && route.year != null && year.year !== route.year
+  useEffect(() => {
+    if (unknownYear) replaceRoute({ ...route, year: null })
+  }, [unknownYear, route])
 
-  if (years === null) return <CenterShell>…</CenterShell>
-  if (years !== 'error' && years.length === 0) return <FiscalYearSetup onDone={loadYears} />
-  const openFy = years === 'error' ? null : years.find((y) => y.status === 'open') ?? null
+  useEffect(() => dropToastActions, [year?.id])
+
+  // 窓の名前。ウインドウの一覧に出るほか、印刷を PDF で保存するときのファイル名にもなる。
+  const title = `${SCREEN_LABELS[route.ledgerAccountId == null ? route.tab : 'ledger']}${year ? ` ${year.year}年度` : ''} — ${book.name}`
+  useEffect(() => {
+    document.title = title
+  }, [title])
+
+  const workspace = useMemo<Workspace | null>(
+    () => {
+      if (!year || !years) return null
+      return {
+        mode,
+        book,
+        years,
+        year,
+        readOnly: year.status !== 'open',
+        selectYear: (y) => navigate({ ...route, year: y === base?.year ? null : y }),
+        reloadYears,
+        closeBook,
+        onBooksChanged,
+        onModeChanged,
+      }
+    },
+    [mode, book, years, year, base, route, reloadYears, closeBook, onBooksChanged, onModeChanged],
+  )
+
+  if (error) return <Welcome title="帳簿を開けません">{error}</Welcome>
+  if (years?.length === 0) {
+    return (
+      <FiscalYearSetup
+        mode={mode}
+        onDone={reloadYears}
+        onMovedIn={async (movedId) => {
+          // まだ何も入れていないこの帳簿は、取り込んだ帳簿と入れ替える。
+          if (movedId !== book.id) await api.archiveBook(book.id)
+          onBooksChanged(await api.books())
+          await reloadYears()
+        }}
+        back={closeBook ? { label: '帳簿の一覧に戻る', go: closeBook } : { label: '使い方を選び直す', go: chooseMode }}
+      />
+    )
+  }
+  if (!workspace || !year || unknownYear) return null
 
   return (
-    <div style={{ display: 'flex', minHeight: '100vh' }}>
-      <Sidebar tab={route.tab} mode={mode} book={book} onCloseBook={onCloseBook} fiscalYear={openFy} />
-      {/*
-        maxWidth は帳票の行長を抑えるためのもので、一覧の折り返しとは無関係。
-        既定ウィンドウ 1280（desktop/src/main.ts）では main の実幅が 1060 でこの上限に届かず**発動しない**ので、
-        効くのはウィンドウを広げて使う場合だけ。一覧が既定サイズで収まることをこの値に依存させてはいけない。
-      */}
-      <main style={{ flex: 1, minWidth: 0, padding: '24px 32px', maxWidth: 1440 }}>
-        {route.ledgerAccountId != null ? (
-          <LedgerView accountId={route.ledgerAccountId} subId={route.ledgerSubId} />
-        ) : (
-          <TabView
-            tab={route.tab}
-            settingsSection={route.settingsSection}
-            serviceSubId={route.serviceSubId}
-            assetScheduleId={route.assetScheduleId}
-            mode={mode}
-            fiscalYear={openFy}
-            onBooksChanged={onBooksChanged}
-            onModeChanged={onModeChanged}
-          />
-        )}
-      </main>
-    </div>
+    <WorkspaceContext value={workspace}>
+      <div className="shell">
+        <Sidebar tab={route.tab} onSearch={() => setSearching(true)} />
+        <main className="main">
+          {base && <YearBar route={route} base={base} />}
+          {/* 年度を替えたら画面を作り直す。前の年度の絞り込みや入力途中の値を残さない。 */}
+          <Screen key={year.id} route={route} />
+        </main>
+      </div>
+      {searching && <CommandPalette onOpenEntry={(id, ids) => setEntry({ id, ids })} onClose={() => setSearching(false)} />}
+      {entry && <EntryDrawer id={entry.id} ids={entry.ids} onMove={(id) => setEntry({ ...entry, id })} onClose={() => setEntry(null)} />}
+      <PaperHost />
+    </WorkspaceContext>
   )
 }
 
-function TabView({
-  tab,
-  settingsSection,
-  serviceSubId,
-  assetScheduleId,
-  mode,
-  fiscalYear,
-  onBooksChanged,
-  onModeChanged,
-}: {
-  tab: TabKey
-  /** 設定タブのセクション（URL 由来・未検証。キーの検証は SettingsTab）。 */
-  settingsSection: string | undefined
-  /** 連携サービスの選択（URL 由来。実在の検証は ServicesTab）。 */
-  serviceSubId: number | undefined
-  /** 固定資産の償却スケジュール表示（URL 由来）。 */
-  assetScheduleId: number | undefined
-  mode: AppMode
-  /** 開いている会計年度。一覧行の日付から年を省けるかの判定に使う（未取得なら年を省かない）。 */
-  fiscalYear: FiscalYearView | null
-  onBooksChanged: (books: BookInfo[]) => void
-  onModeChanged: (mode: AppMode) => void
-}) {
-  switch (tab) {
+/** 同じ仕事の画面を行き来するタブ（ナビの項目が複数の画面を持つとき）。 */
+function Screen({ route }: { route: Route }) {
+  if (route.ledgerAccountId != null) return <LedgerView accountId={route.ledgerAccountId} subId={route.ledgerSubId} />
+  switch (route.tab) {
     case 'home':
       return <HomeTab />
     case 'services':
-      return <ServicesTab fiscalYear={fiscalYear} selectedSubId={serviceSubId} />
+      return <ReviewTab serviceId={route.serviceSubId} />
     case 'raw':
-      return <RawTransactionsTab fiscalYear={fiscalYear} />
+      return <RawTransactionsTab />
     case 'reconcile':
       return <ReconcileTab />
-    case 'settle':
-      return <SettlementTab />
     case 'entry':
-      return <ManualEntryTab />
+      return <EntryTab />
     case 'journal':
       return <JournalTab />
+    case 'ledger':
+      return <LedgerView />
     case 'trial':
       return <TrialBalanceTab />
     case 'pl':
@@ -271,22 +319,22 @@ function TabView({
     case 'dept':
       return <DepartmentReportTab />
     case 'tax':
-      return <TaxSalesTab />
+      return <ConsumptionTaxTab />
     case 'incometax':
       return <IncomeTaxTab />
     case 'filing':
       return <FilingTab />
     case 'assets':
-      return <FixedAssetsTab scheduleId={assetScheduleId} />
+      return <FixedAssetsTab scheduleId={route.assetScheduleId} />
     case 'invoices':
-      return <InvoicesTab />
+      return <InvoicesTab route={route} />
     case 'proration':
       return <ProrationTab />
     case 'closing':
       return <ClosingTab />
+    case 'statement':
+      return <StatementTab />
     case 'settings':
-      return (
-        <SettingsTab mode={mode} section={settingsSection} onBooksChanged={onBooksChanged} onModeChanged={onModeChanged} />
-      )
+      return <SettingsTab section={route.settingsSection} />
   }
 }

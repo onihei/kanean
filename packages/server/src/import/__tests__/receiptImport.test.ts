@@ -14,7 +14,10 @@ import {
   journalLines,
   rawTransactions,
 } from '../../db/data/schema.js'
+import { listAttachments } from '../../attachments/service.js'
 import { createTwoLineDraftEntry } from '../../journal/draftEntry.js'
+import { deleteEntry } from '../../journal/entries.js'
+import { ignoreRawTransaction, restoreRawTransaction } from '../rawStatus.js'
 import { resolveLineTax } from '../../journal/lineTax.js'
 import {
   buildReceiptDescription,
@@ -134,6 +137,40 @@ describe('現金レシートの draft 投入', () => {
     expect(db.select().from(attachments).all()).toHaveLength(1)
   })
 
+  it('消した仕訳は、明細から作り直せて、証憑も付いてくる', () => {
+    const { db, router } = setup()
+    const first = receiptImport(router, BOOK, args())
+    if (first.outcome !== 'registered') throw new Error('registered を期待')
+    deleteEntry(db, first.entryId)
+    expect(listAttachments(db, first.entryId)).toEqual([])
+
+    const { id } = db.select().from(rawTransactions).all()[0]
+    restoreRawTransaction(db, id)
+    const again = db.select().from(journalEntries).all()
+    expect(again).toMatchObject([{ status: 'draft', entryDate: args().transactionDate }])
+    const lines = db.select().from(journalLines).where(eq(journalLines.entryId, again[0].id)).orderBy(journalLines.lineNo).all()
+    expect(lines.map((l) => [l.side, l.accountId, l.amount])).toEqual([
+      ['credit', accId(db, '現金'), 1200],
+      ['debit', accId(db, '消耗品費'), 1200],
+    ])
+    expect(listAttachments(db, again[0].id)).toMatchObject([{ id: first.attachmentId }])
+  })
+
+  it('仕訳を消したレシートは、送り直すとその内容で作り直す。帳簿に載せないことにしたものは作らない', () => {
+    const { db, router } = setup()
+    const first = receiptImport(router, BOOK, args())
+    if (first.outcome !== 'registered') throw new Error('registered を期待')
+    deleteEntry(db, first.entryId)
+    const second = receiptImport(router, BOOK, args({ totalAmount: 1980, proposedAccount: '会議費' }))
+    expect(second).toMatchObject({ outcome: 'registered', attachmentId: first.attachmentId, totalAmount: 1980 })
+    expect(db.select().from(rawTransactions).all()).toMatchObject([{ status: 'journalized', amount: 1980 }])
+    expect(db.select().from(attachments).all()).toHaveLength(1)
+
+    ignoreRawTransaction(db, db.select().from(rawTransactions).all()[0].id)
+    expect(receiptImport(router, BOOK, args())).toMatchObject({ outcome: 'skipped', reason: 'duplicate', detail: expect.stringContaining('帳簿に載せない') })
+    expect(db.select().from(journalEntries).all()).toEqual([])
+  })
+
   it('日付か金額が欠けていれば起票せず不足項目を返す', () => {
     const { db, router } = setup()
     const r = receiptImport(router, BOOK, args({ transactionDate: undefined, totalAmount: undefined }))
@@ -228,13 +265,13 @@ describe('カード払いの突合候補', () => {
       {
         side: 'debit',
         accountId: expense,
-        tax: resolveLineTax(db, { accountId: expense, subAccountId: null, amount }),
+        tax: resolveLineTax(db, { accountId: expense, amount, date: over.date ?? '2026-05-10' }),
         amount,
       },
       {
         side: 'credit',
         accountId: payable,
-        tax: resolveLineTax(db, { accountId: payable, subAccountId: null, amount }),
+        tax: resolveLineTax(db, { accountId: payable, amount, date: over.date ?? '2026-05-10' }),
         amount,
       },
     )

@@ -82,6 +82,8 @@ export interface RequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
   /** 対象帳簿。1冊なら省略でよい（解決は本体の規約に従う）。 */
   bookId?: string
+  /** 対象の会計年度（西暦）。省略時は本体の既定の年度。 */
+  fiscalYear?: number
   body?: unknown
   /** 生バイナリ送信（証憑アップロード等）。body と排他。content-type はここで指定する。 */
   rawBody?: { bytes: Buffer; contentType: string }
@@ -98,7 +100,7 @@ export function requestApp<T>(
   urlPath: string,
   options: RequestOptions = {},
 ): Promise<T> {
-  const { method = 'GET', bookId, body, rawBody, timeoutMs = 30_000 } = options
+  const { method = 'GET', bookId, fiscalYear, body, rawBody, timeoutMs = 30_000 } = options
 
   // ソケット経路は「ファイルが無い＝アプリが起動していない」が即座に判る。
   if (target.kind === 'socket' && !fs.existsSync(target.socketPath)) {
@@ -115,6 +117,7 @@ export function requestApp<T>(
   // 「版を名乗らないクライアント」として拒否される（mcp-server spec）。
   const headers: Record<string, string> = { accept: 'application/json', ...clientHeaders() }
   if (bookId) headers['x-book-id'] = bookId
+  if (fiscalYear) headers['x-fiscal-year'] = String(fiscalYear)
   if (payload) {
     headers['content-type'] = rawBody?.contentType ?? 'application/json'
     headers['content-length'] = String(payload.byteLength)

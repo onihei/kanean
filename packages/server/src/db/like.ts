@@ -1,12 +1,8 @@
+import { foldText } from '@kanean/shared'
 import { sql, type AnyColumn, type SQL } from 'drizzle-orm'
 
 /**
- * 「素の substring 一致」の LIKE 条件（issue #143）。メタ文字（% _ \）をエスケープし
- * ESCAPE 指定で literal 一致にする。listDrafts と listEntries が別実装（片方は素通し）だと、
- * `?q=A_B` が draft では literal 一致・仕訳一覧では `_` ワイルドカード、という利用者に
- * 説明できない差になるため、両方をこの1本に寄せる（挙動はエスケープ側＝安全側）。
+ * 文字の部分一致。全角と半角、大文字と小文字、ひらがなとカタカナの違いは無視する（通帳の「ﾔﾁﾝ」も「やちん」で見つかる）。
+ * fold は openSqlite が SQL から呼べるようにしている foldText。LIKE と違い、% や _ もそのままの文字として探す。
  */
-export function containsEscaped(col: AnyColumn, q: string): SQL {
-  const escaped = q.replace(/[\\%_]/g, (ch) => `\\${ch}`)
-  return sql`${col} LIKE ${`%${escaped}%`} ESCAPE '\\'`
-}
+export const containsText = (col: AnyColumn, q: string): SQL => sql`instr(fold(${col}), ${foldText(q)}) > 0`

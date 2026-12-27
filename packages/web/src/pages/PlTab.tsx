@@ -1,211 +1,145 @@
-import { useState } from 'react'
-import { COLORS, WARN_BANNER } from '../lib/styles.js'
-import { yen } from '../lib/format.js'
-import { useReport } from '../lib/hooks.js'
-import { AccountLink, NoYear, CsvButton, SegTabs } from '../components/common.js'
-import { useCompare, CompareCells, COMPARE_TH, NoPriorNote } from '../components/compare.js'
-import { api } from '../api.js'
-import type {
-  ProfitAndLoss,
-  TaxExcludedProfitAndLoss,
-  ComparativeProfitAndLoss,
-} from '../api.js'
+import { api, qsOf, type ProfitAndLoss } from '../api.js'
+import { NoEntries } from '../components/NoEntries.js'
+import { compareColumns, CompareNote, ReportPage, StatementTable, useCompare, usePeriodControls, type StatementColumn } from '../components/report.js'
+import { useReportPeriod } from '../lib/period.js'
+import { useKept, useQuery } from '../lib/query.js'
+import { comparePlLines, plLines, taxExcludedPlLines } from '../lib/statement.js'
+import { useWorkspace } from '../lib/workspace.js'
+import { formatHash, useHashRoute } from '../nav/route.js'
+import { Empty, Loaded, Panel, Seg } from '../ui/layout.js'
+import { Money } from '../ui/Money.js'
 
+type Tax = 'included' | 'excluded'
+
+/** 損益計算書。 */
 export function PlTab() {
-  const [mode, setMode] = useState<'included' | 'excluded' | 'compare'>('included')
+  const { period, setPeriod, range, label } = useReportPeriod()
+  const [tax, setTax] = useKept<Tax>('pl/tax', 'included')
+  const [compare, compareCheck] = useCompare()
+  const excluded = tax === 'excluded'
+  const path = compare ? 'comparison/pl' : excluded ? 'tax-excluded-pl' : 'pl'
   return (
-    <>
-      <h2>
-        損益計算書{mode === 'excluded' && '（税抜）'}{mode === 'compare' && '（前期比較）'}
-        {mode === 'included' && <CsvButton path="/api/reports/pl.csv" filename="損益計算書.csv" />}
-        {mode === 'excluded' && <CsvButton path="/api/reports/tax-excluded-pl.csv" filename="税抜損益計算書.csv" />}
-      </h2>
-      <SegTabs
-        value={mode}
-        onChange={setMode}
-        options={[
-          { value: 'included', label: '税込経理' },
-          { value: 'excluded', label: '税抜表示' },
-          { value: 'compare', label: '前期比較' },
-        ]}
-      />
-      {mode === 'included' ? (
-        <PlIncludedView />
-      ) : mode === 'excluded' ? (
-        <PlExcludedView />
-      ) : (
-        <PlCompareView />
-      )}
-    </>
-  )
-}
-
-function PlCompareView() {
-  const { data, err, loading, picker, csvQs } = useCompare<ComparativeProfitAndLoss>(api.comparePl)
-
-  const Section = ({ title, sec }: { title: string; sec: ComparativeProfitAndLoss['sales'] }) => (
-    <>
-      <tr style={{ background: COLORS.bgSubtle, fontWeight: 600 }}>
-        <td>{title}</td>
-        <CompareCells c={sec.total} />
-      </tr>
-      {sec.rows.map((r) => (
-        <tr key={r.accountId}>
-          <td style={{ paddingLeft: 28 }}><AccountLink id={r.accountId} name={r.accountName} /></td>
-          <CompareCells c={r} />
-        </tr>
-      ))}
-    </>
-  )
-
-  return (
-    <>
-      <section style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-        {picker}
-        <CsvButton path={`/api/reports/comparison/pl.csv${csvQs()}`} filename="損益計算書_前期比較.csv" />
-      </section>
-      {loading ? (
-        <p>…</p>
-      ) : err ? (
-        <p style={{ color: COLORS.error }}>{err}</p>
-      ) : !data ? (
-        <NoYear />
-      ) : (
+    <ReportPage
+      title="損益計算書"
+      period={`${label}${excluded ? '　税抜' : ''}`}
+      csv={{
+        path: `/api/reports/${path}.csv${qsOf({ ...range, tax: compare && excluded ? 'excluded' : undefined })}`,
+        filename: ['損益計算書', excluded && '税抜', compare && '前年比較', label].filter(Boolean).join('_') + '.csv',
+      }}
+      views={
         <>
-          {!data.hasPrior && <NoPriorNote />}
-          <table className="tbl" style={{ width: '100%', maxWidth: 760 }}>
-            <thead>
-              <tr>
-                <th>区分 / 科目</th>
-                {COMPARE_TH}
-              </tr>
-            </thead>
-            <tbody>
-              <Section title="売上（収入）金額" sec={data.sales} />
-              {data.costOfSales.rows.length > 0 && <Section title="売上原価" sec={data.costOfSales} />}
-              <tr style={{ fontWeight: 600 }}>
-                <td>売上総利益</td>
-                <CompareCells c={data.grossProfit} />
-              </tr>
-              <Section title="経費" sec={data.expenses} />
-              {data.otherIncome.rows.length > 0 && <Section title="その他（繰戻額等）" sec={data.otherIncome} />}
-              <tr style={{ fontWeight: 700, borderTop: `2px solid ${COLORS.border}` }}>
-                <td style={{ color: COLORS.ok }}>当期所得（控除前所得金額）</td>
-                <CompareCells c={data.netIncome} />
-              </tr>
-            </tbody>
-          </table>
+          <Seg
+            label="消費税"
+            value={tax}
+            onChange={setTax}
+            options={[
+              { value: 'included', label: '税込' },
+              { value: 'excluded', label: '税抜' },
+            ]}
+          />
+          {compareCheck}
         </>
-      )}
-    </>
+      }
+      controls={usePeriodControls(period, setPeriod)}
+    >
+      {excluded && <p className="note">仕訳の税区分から消費税を抜いた額です。申告書は税込で記帳した額から作ります。</p>}
+      {compare ? <Compare tax={tax} /> : excluded ? <TaxExcluded /> : <Standard />}
+    </ReportPage>
   )
 }
 
-function PlIncludedView() {
-  const { data, err, loading } = useReport<ProfitAndLoss>(api.pl)
-  if (loading) return <p>…</p>
-  if (err) return <p style={{ color: COLORS.error }}>{err}</p>
-  if (!data) return <NoYear />
-
-  const Section = ({ title, total, rows }: { title: string; total: number; rows: ProfitAndLoss['sales']['rows'] }) => (
-    <>
-      <tr style={{ background: COLORS.bgSubtle, fontWeight: 600 }}>
-        <td>{title}</td>
-        <td className="num">{yen(total)}</td>
-      </tr>
-      {rows.map((r) => (
-        <tr key={r.accountId}>
-          <td style={{ paddingLeft: 28 }}><AccountLink id={r.accountId} name={r.accountName} /></td>
-          <td className="num">{yen(r.balance)}</td>
-        </tr>
-      ))}
-    </>
-  )
-
-  return (
-    <table className="tbl" style={{ width: '100%', maxWidth: 560 }}>
-      <tbody>
-        <Section title="売上（収入）金額" total={data.sales.total} rows={data.sales.rows} />
-        {data.costOfSales.rows.length > 0 && <Section title="売上原価" total={data.costOfSales.total} rows={data.costOfSales.rows} />}
-        <tr style={{ fontWeight: 600 }}>
-          <td>売上総利益</td>
-          <td className="num">{yen(data.grossProfit)}</td>
-        </tr>
-        <Section title="経費" total={data.expenses.total} rows={data.expenses.rows} />
-        {data.otherIncome.rows.length > 0 && (
-          <Section title="その他（繰戻額等）" total={data.otherIncome.total} rows={data.otherIncome.rows} />
-        )}
-        <tr style={{ fontWeight: 700, borderTop: `2px solid ${COLORS.border}` }}>
-          <td style={{ color: COLORS.ok }}>当期所得（控除前所得金額）</td>
-          <td className="num" style={{ color: COLORS.ok }}>{yen(data.netIncome)}</td>
-        </tr>
-      </tbody>
-    </table>
-  )
+/** この期間に動いた科目が無いとき。帳簿に仕訳が無いのか、選んだ月に無いだけなのかを分ける。 */
+function Nothing() {
+  const { period } = useReportPeriod()
+  if (period.month) return <Empty icon="pl" title="この期間の売上と経費はありません" />
+  return <NoEntries icon="pl">売上と経費を、科目ごとに集計して出します。</NoEntries>
 }
+const isEmpty = ({ sales, costOfSales, expenses, otherIncome }: Record<'sales' | 'costOfSales' | 'expenses' | 'otherIncome', { rows: readonly unknown[] }>): boolean =>
+  [sales, costOfSales, expenses, otherIncome].every((s) => s.rows.length === 0)
 
-function PlExcludedView() {
-  const { data, err, loading } = useReport<TaxExcludedProfitAndLoss>(api.taxExcludedPl)
-  if (loading) return <p>…</p>
-  if (err) return <p style={{ color: COLORS.error }}>{err}</p>
-  if (!data) return <NoYear />
-  const cell = (n: number) => (n ? yen(n) : '')
-
-  const Section = ({ title, sec }: { title: string; sec: TaxExcludedProfitAndLoss['sales'] }) => (
-    <>
-      <tr style={{ background: COLORS.bgSubtle, fontWeight: 600 }}>
-        <td>{title}</td>
-        <td className="num">{yen(sec.gross)}</td>
-        <td className="num">{yen(sec.tax)}</td>
-        <td className="num">{yen(sec.net)}</td>
-      </tr>
-      {sec.rows.map((r) => (
-        <tr key={r.accountId}>
-          <td style={{ paddingLeft: 28 }}><AccountLink id={r.accountId} name={r.accountName} /></td>
-          <td className="num">{yen(r.gross)}</td>
-          <td className="num" style={{ color: COLORS.muted }}>{cell(r.tax)}</td>
-          <td className="num">{yen(r.net)}</td>
-        </tr>
-      ))}
-    </>
-  )
-
+const STANDARD: StatementColumn[] = [
+  { label: '金額', kind: 'money', width: 116 },
+  { label: '売上比', kind: 'ratio', width: 78 },
+]
+function Standard() {
+  const { range } = useReportPeriod()
+  const query = useQuery('pl', range, () => api.pl(range))
   return (
-    <>
-      <p style={WARN_BANNER}>
-        {data.accountingMethod === 'tax_included' ? (
-          <>⚠ 税込経理（既定）の記帳から行単位の内税を控除した<strong>本体（税抜）表示</strong>です。消費税申告の入力源であり、納付税額の算定・申告書作成は税理士の確認を経て行います。</>
+    <Loaded query={query}>
+      {(pl) =>
+        pl &&
+        (isEmpty(pl) ? (
+          <Nothing />
         ) : (
-          <>⚠ 本表は<strong>税込経理を前提</strong>に内税を控除した本体（税抜）表示です。現在の経理方式は「{data.accountingMethod}」のため、税抜経理では別途の集計が必要です。納付税額の算定・申告書作成は税理士の確認を経て行います。</>
-        )}
-      </p>
-      <table className="tbl" style={{ width: '100%', maxWidth: 680 }}>
-        <thead>
-          <tr>
-            <th>区分 / 科目</th>
-            <th className="num">税込</th>
-            <th className="num">内税</th>
-            <th className="num">税抜</th>
-          </tr>
-        </thead>
-        <tbody>
-          <Section title="売上（収入）金額" sec={data.sales} />
-          {data.costOfSales.rows.length > 0 && <Section title="売上原価" sec={data.costOfSales} />}
-          <tr style={{ fontWeight: 600 }}>
-            <td>売上総利益</td>
-            <td className="num">{yen(data.grossProfitGross)}</td>
-            <td className="num"></td>
-            <td className="num">{yen(data.grossProfitNet)}</td>
-          </tr>
-          <Section title="経費" sec={data.expenses} />
-          <tr style={{ fontWeight: 700, borderTop: `2px solid ${COLORS.border}` }}>
-            <td style={{ color: COLORS.ok }}>当期所得（控除前所得金額）</td>
-            <td className="num">{yen(data.netIncomeGross)}</td>
-            <td className="num"></td>
-            <td className="num" style={{ color: COLORS.ok }}>{yen(data.netIncomeNet)}</td>
-          </tr>
-        </tbody>
-      </table>
-    </>
+          <div className="report-with-side even">
+            <StatementTable columns={STANDARD} lines={plLines(pl)} />
+            <ExpenseRanking pl={pl} />
+          </div>
+        ))
+      }
+    </Loaded>
+  )
+}
+
+const RANKED = 10
+
+/** 経費の多い順。表は科目の順に並ぶので、どこに使ったかはこちらで見る。 */
+function ExpenseRanking({ pl }: { pl: ProfitAndLoss }) {
+  const { tab } = useHashRoute()
+  const total = pl.costOfSales.total + pl.expenses.total
+  const ranked = [...pl.costOfSales.rows, ...pl.expenses.rows].filter((r) => r.amount > 0).sort((a, b) => b.amount - a.amount)
+  if (ranked.length < 2) return null
+  const rest = ranked.slice(RANKED).reduce((s, r) => s + r.amount, 0)
+  const bars = [...ranked.slice(0, RANKED).map((r) => ({ id: r.accountId, label: r.accountName, amount: r.amount })), ...(rest > 0 ? [{ id: null, label: 'ほかの科目', amount: rest }] : [])]
+  const max = Math.max(...bars.map((b) => b.amount))
+  return (
+    <Panel title="経費の多い順" note={pl.costOfSales.total > 0 ? '売上原価を含む' : undefined}>
+      <ol className="ranking">
+        {bars.map((b) => (
+          <li key={b.label}>
+            <span className="row">
+              <span className="grow">{b.id === null ? b.label : <a className="plain" href={formatHash({ tab, ledgerAccountId: b.id })}>{b.label}</a>}</span>
+              <Money v={b.amount} />
+              <span className="num sub small share">{Math.round((b.amount / total) * 100)}%</span>
+            </span>
+            <span className="bar">
+              <i style={{ width: `${(b.amount / max) * 100}%` }} />
+            </span>
+          </li>
+        ))}
+      </ol>
+    </Panel>
+  )
+}
+
+const TAX_EXCLUDED: StatementColumn[] = [
+  { label: '税込', kind: 'money', width: 130 },
+  { label: 'うち消費税', kind: 'money', width: 120 },
+  { label: '税抜', kind: 'money', width: 130 },
+]
+function TaxExcluded() {
+  const { range } = useReportPeriod()
+  const query = useQuery('plTaxExcluded', range, () => api.taxExcludedPl(range))
+  return <Loaded query={query}>{(pl) => pl && (isEmpty(pl) ? <Nothing /> : <StatementTable columns={TAX_EXCLUDED} lines={taxExcludedPlLines(pl)} />)}</Loaded>
+}
+
+function Compare({ tax }: { tax: Tax }) {
+  const { year } = useWorkspace()
+  const { period, range } = useReportPeriod()
+  const query = useQuery('plCompare', { ...range, tax }, () => api.comparePl({ ...range, tax: tax === 'excluded' ? tax : undefined }))
+  return (
+    <Loaded query={query}>
+      {(pl) =>
+        pl &&
+        (isEmpty(pl) ? (
+          <Nothing />
+        ) : (
+          <>
+            <CompareNote hasPrior={pl.hasPrior} period={period} />
+            <StatementTable columns={compareColumns(`${year.year}年`, `${year.year - 1}年`)} lines={comparePlLines(pl)} />
+          </>
+        ))
+      }
+    </Loaded>
   )
 }

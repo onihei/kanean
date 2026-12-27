@@ -24,9 +24,17 @@ function getDepartment(db: DataDb, id: number): DepartmentRow {
   return getByIdOrThrow(db, departments, id, '部門')
 }
 
-export function createDepartment(db: DataDb, name: string): number {
+/** 部門の名前。同じ名前が2つあると、仕訳でも帳票でも見分けられないので断る。 */
+function requireName(db: DataDb, name: string, exceptId?: number): string {
   const n = (name ?? '').trim()
   if (!n) throw new Error('部門名は必須です')
+  const same = db.select().from(departments).where(eq(departments.name, n)).all().find((d) => d.id !== exceptId)
+  if (same) throw new Error(`部門「${n}」は既にあります${same.isActive ? '' : '（使わないことにした部門です。また使うように戻せます）'}`)
+  return n
+}
+
+export function createDepartment(db: DataDb, name: string): number {
+  const n = requireName(db, name)
   const [{ next }] = db
     .select({ next: sql<number>`coalesce(max(${departments.sortOrder}), -1) + 1` })
     .from(departments)
@@ -36,8 +44,7 @@ export function createDepartment(db: DataDb, name: string): number {
 
 export function updateDepartment(db: DataDb, id: number, name: string): void {
   getDepartment(db, id)
-  const n = (name ?? '').trim()
-  if (!n) throw new Error('部門名は必須です')
+  const n = requireName(db, name, id)
   db.update(departments).set({ name: n }).where(eq(departments.id, id)).run()
 }
 

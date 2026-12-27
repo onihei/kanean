@@ -6,6 +6,7 @@ import { withBook, type BookVariables } from '../books/middleware.js'
 import { PreconditionError } from '../import/precondition.js'
 import { receiptImport, receiptMatch } from '../import/receiptImport.js'
 import { validationError } from './errors.js'
+import { isoDate, yenAmount } from './fields.js'
 
 /**
  * レシート取込スキル用 API（skill-import spec「現金レシートの draft 投入」「カード払いレシートの
@@ -15,16 +16,12 @@ import { validationError } from './errors.js'
  * 「仕訳と証憑を離ればなれにしない」（receipt-inbox spec）ための割り切り。
  */
 
-const YEN_MAX = 999_999_999_999
 /** 添付1ファイルの上限（20MB）＋ base64 の膨張（4/3）＋メタの余白。 */
 const MAX_BODY_BYTES = 28 * 1024 * 1024
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024
 
-const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'YYYY-MM-DD 形式')
-const yenAmount = z.number().int().nonnegative().max(YEN_MAX)
-
 const imageSchema = z.object({
-  fileName: z.string().min(1).max(255),
+  fileName: z.string().trim().min(1).max(255),
   contentType: z.enum(['image/heic', 'image/heif', 'image/jpeg', 'image/png']),
   sha256: z.string().regex(/^[0-9a-f]{64}$/, 'SHA-256 は小文字16進64文字'),
   /** 画像本体（base64）。 */

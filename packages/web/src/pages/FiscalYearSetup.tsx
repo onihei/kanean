@@ -1,83 +1,77 @@
-/** 初回セットアップ: 対象の会計年度を明示的に選んでもらう全画面ゲート。
- *  年度がまだ無いユーザーにだけ表示し、確定するまで本体に入れない。 */
-import { COLORS } from '../lib/styles.js'
 import { useEffect, useState } from 'react'
-import { api } from '../api.js'
+import { api, type AppMode } from '../api.js'
+import { BookDrop } from '../components/BookDrop.js'
+import { JournalDrop } from '../components/journalImport/JournalDrop.js'
+import { Icon } from '../ui/Icon.js'
+import { Field } from '../ui/layout.js'
+import { attempt } from '../ui/overlay.js'
+import { Welcome } from '../ui/Welcome.js'
 
-const SHELL: React.CSSProperties = { padding: 32, maxWidth: 640, margin: '0 auto' }
-const CARD: React.CSSProperties = { border: `1px solid ${COLORS.border}`, borderRadius: 8, padding: '20px 22px' }
-const HINT: React.CSSProperties = { background: COLORS.bgSubtle, border: `1px solid ${COLORS.border}`, borderRadius: 8, padding: '10px 12px', color: COLORS.sub, fontSize: 13, margin: '0 0 16px' }
-const NOTE: React.CSSProperties = { color: COLORS.muted, fontSize: 13, margin: '14px 0 0' }
-const PRIMARY: React.CSSProperties = { border: `1px solid ${COLORS.ok}`, borderRadius: 'var(--rad-m)', background: COLORS.ok, color: '#fff', padding: '8px 16px', cursor: 'pointer', fontSize: 13 }
-const SELECT: React.CSSProperties = { padding: '6px 8px', fontSize: 13, marginLeft: 8 }
-
-export function FiscalYearSetup({ onDone }: { onDone: () => void }) {
+/** 最初の会計年度を決める。年度が無いうちは帳簿に何も入れられないので、決めるまで先へ進めない。 */
+export function FiscalYearSetup({
+  mode,
+  onDone,
+  onMovedIn,
+  back,
+}: {
+  mode: AppMode
+  onDone: () => Promise<void>
+  /** 書き出した帳簿を取り込んだ。代わりにそちらを使う。 */
+  onMovedIn: (bookId: string) => Promise<void>
+  back: { label: string; go: () => void }
+}) {
   const [year, setYear] = useState<number | null>(null)
+  const [suggested, setSuggested] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState<string | null>(null)
 
   useEffect(() => {
-    api.suggestedFiscalYear()
-      .then(setYear)
-      .catch(() => setYear(new Date().getFullYear()))
+    api
+      .suggestedFiscalYear()
+      .catch(() => new Date().getFullYear())
+      .then((y) => {
+        setSuggested(y)
+        setYear(y)
+      })
   }, [])
 
-  const submit = async () => {
+  const start = async () => {
     if (year == null) return
     setBusy(true)
-    setErr(null)
-    try {
-      await api.createInitialFiscalYear(year)
-      onDone()
-    } catch (e) {
-      setErr((e as Error).message)
-      setBusy(false)
-    }
+    if (await attempt(() => api.createInitialFiscalYear(year))) await onDone()
+    setBusy(false)
   }
 
-  // 推奨年を中心に前後を選べるように（早めに当年から始めたい人向けに +1 も用意）。
-  const choices = year == null ? [] : [year + 1, year, year - 1, year - 2, year - 3]
-
   return (
-    <main style={SHELL}>
-      <h1>Kanean</h1>
-      <section style={CARD}>
-        <h2 style={{ margin: '0 0 10px' }}>会計年度の設定</h2>
-        <p style={{ margin: '0 0 12px' }}>
-          最初に処理する <b>対象年度</b> を選んでください。個人事業の会計は暦年（1/1〜12/31）です。
-        </p>
-        <p style={HINT}>
-          確定申告は前年分を翌年（2〜3月）に提出します。たとえば <b>2026年の申告期</b> に始めるなら、対象年度は <b>2025年</b> です。
-        </p>
-
-        <label style={{ display: 'block', margin: '0 0 4px' }}>
-          対象年度：
-          <select
-            value={year ?? ''}
-            onChange={(e) => setYear(Number(e.target.value))}
-            disabled={year == null || busy}
-            style={SELECT}
-          >
-            {choices.map((y) => (
-              <option key={y} value={y}>
-                {y}年（{y}/1/1〜{y}/12/31）
-              </option>
-            ))}
+    <Welcome title="どの年の帳簿から始めますか？" lead="個人事業の会計年度は、1月1日から12月31日までです。次の年度は、いつでも続けて始められます。">
+      <section className="stack">
+        <Field label="最初の会計年度" hint={year == null ? undefined : `${year}年分の確定申告（${year + 1}年の2〜3月に提出）に使う帳簿です`} style={{ maxWidth: 380 }}>
+          <select value={year ?? ''} disabled={suggested == null} onChange={(e) => setYear(Number(e.target.value))}>
+            {suggested != null &&
+              [1, 0, -1, -2, -3].map((d) => (
+                <option key={d} value={suggested + d}>
+                  {suggested + d}年（1月1日〜12月31日）
+                </option>
+              ))}
           </select>
-        </label>
-
-        {err && <p style={{ color: COLORS.error, fontSize: 13 }}>⚠ {err}</p>}
-
-        <div style={{ marginTop: 16 }}>
-          <button onClick={submit} disabled={year == null || busy} style={PRIMARY}>
-            {busy ? '設定中…' : 'この年度で始める'}
-          </button>
-        </div>
-
-        <p style={NOTE}>
-          ※ 翌年度への通常の繰越は「決算・繰越」から行えます。別の年度に変えてやり直したい場合は、ユーザーデータを初期化します。
-        </p>
+        </Field>
+        <button type="button" className="btn btn-primary" style={{ alignSelf: 'flex-start' }} disabled={year == null || busy} onClick={start}>
+          この年度で始める
+        </button>
       </section>
-    </main>
+      <section className="stack from-other">
+        <h2>ほかの会計ソフトから移るとき</h2>
+        <p className="sub">前のソフトで書き出した仕訳帳（CSV）を取り込むと、その年の帳簿ができます。何年分でも、まとめて取り込めます。</p>
+        <JournalDrop onImported={() => void onDone()} />
+      </section>
+      <section className="stack from-other">
+        <h2>別のパソコンの Kanean から移るとき</h2>
+        <p className="sub">前のパソコンで、設定の「データの保管」にある「すべて書き出す」を押すと、zip ができます。取り込むと、仕訳も証憑もそのまま、続きから使えます。</p>
+        <BookDrop mode={mode} onImported={(r) => onMovedIn(r.bookId)} />
+      </section>
+      <button type="button" className="back" onClick={back.go}>
+        <Icon name="left" size={13} />
+        {back.label}
+      </button>
+    </Welcome>
   )
 }
