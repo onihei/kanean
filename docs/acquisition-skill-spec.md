@@ -110,7 +110,7 @@ packages/acquisition/
 呼んでいたが、それだと DMG から入れた人に `brew install poppler` を強いることになり、配布形態と
 噛み合わなかった。pdf.js が返すのは座標付き断片なので、`layoutFromItems`（純関数）で行を組み直す。
 
-サイトスクリプトが使ってよい API は `src/core/page.mjs` の `BROWSER_API`（page 11 種・locator 13 種・
+サイトスクリプトが使ってよい API は `src/core/page.mjs` の `BROWSER_API`（page 12 種・locator 13 種・
 context 5 種）に固定してある。契約の外へ手を伸ばしていないことはテストで機械的に確かめる
 （偽ブラウザが契約外のプロパティ参照で落ちる）。**殻を増やしても巡回手順は書き直さない**、が成立の条件。
 
@@ -120,6 +120,7 @@ context 5 種）に固定してある。契約の外へ手を伸ばしていな�
 | `evaluate` | そのまま | `webContents.executeJavaScript` |
 | `screenshot` | 全ページ | **表示領域のみ**（`capturePage` の制約。人に見えていた範囲で足りる） |
 | `locator` / `getByRole` / `getByText` | そのまま | ページ内の解決器 + ポーリングで**自動待機の意味論を再現** |
+| `fetchBinary`（請求書 PDF） | 文脈の `request` | **リンクのある画面の中から `fetch`**（画面の外から取ると、Amazon は HTTP 200 のエラー画面を返した） |
 | クリック | 実マウス入力 | `sendInputEvent`（当たり判定が取れなければページ内 `click()`） |
 | 文字入力 | `fill` / `pressSequentially` | native setter + `input`/`change` ／ 実キー入力 |
 

@@ -11,10 +11,12 @@ const args = { since: '2026-01-01', until: '2026-06-30', loginTimeout: '1' }
 
 // ログイン済みに見えるページテキスト（各サイトの isLoggedIn を満たす最小の集合）
 const LOGGED_IN_TEXT = 'ログアウト 購入履歴 注文履歴'
+/** ページ内の評価の答え。何も並んでいない一覧（どのサイトの問い合わせにも「0件」と読める形）。 */
+const emptyList = () => Object.assign([], { isList: true, orderId: null, cards: [], count: null })
 
 describe.each(Object.entries(SITES))('%s', (source, site) => {
   it('契約外の API を使わない', async () => {
-    const { context, seen } = makeFakeBrowser({ innerText: LOGGED_IN_TEXT })
+    const { context, seen } = makeFakeBrowser({ innerText: LOGGED_IN_TEXT, evaluate: emptyList })
     let thrown = null
     try {
       await runScrape({
@@ -39,7 +41,7 @@ describe.each(Object.entries(SITES))('%s', (source, site) => {
   })
 
   it('取得結果に、どの較正で取ったかが載る', async () => {
-    const { context } = makeFakeBrowser({ innerText: LOGGED_IN_TEXT })
+    const { context } = makeFakeBrowser({ innerText: LOGGED_IN_TEXT, evaluate: emptyList })
     const promise = runScrape({
       site,
       context,

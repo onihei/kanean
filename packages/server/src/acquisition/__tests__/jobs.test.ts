@@ -168,8 +168,8 @@ function scrapeResult(over: Partial<ScrapeResult> = {}): ScrapeResult {
 /** 巡回の代わり。`hold` を解くまで終わらないので、進行中の状態を観察できる。 */
 function fakeCrawler(
   opts: { result?: ScrapeResult; fail?: Error; hold?: Promise<void>; waitingMessage?: string } = {},
-): Crawler & { seen: { isAborted: () => boolean } | null } {
-  const holder = { seen: null as { isAborted: () => boolean } | null }
+): Crawler & { seen: Parameters<Crawler['run']>[0] | null } {
+  const holder = { seen: null as Parameters<Crawler['run']>[0] | null }
   return Object.assign(holder, {
     available: true,
     async run(args: Parameters<Crawler['run']>[0]) {
@@ -210,15 +210,16 @@ describe('進行', () => {
   it('何を待っているか（ログイン）が分かる', async () => {
     const { router } = setup()
     let release!: () => void
-    setCrawler(
-      fakeCrawler({
-        hold: new Promise<void>((r) => (release = r)),
-        waitingMessage: '三菱UFJダイレクトにログインしてください',
-      }),
-    )
+    const crawler = fakeCrawler({
+      hold: new Promise<void>((r) => (release = r)),
+      waitingMessage: '三菱UFJダイレクトにログインしてください',
+    })
+    setCrawler(crawler)
     const view = startJob(router, BOOK, 'bank_ufj')
     await waitForState(view.jobId, 'awaiting_login')
     expect(getJob(view.jobId).waitingFor).toContain('ログイン')
+    crawler.seen!.onWaiting(null) // 人が終えたら、読み取りに戻ったと分かる
+    expect(getJob(view.jobId)).toMatchObject({ state: 'fetching', waitingFor: null })
     release()
     await waitForState(view.jobId, 'done')
   })
@@ -337,6 +338,26 @@ describe('取込は分類を待たない', () => {
     const { items } = listUnclassified(db, [fyId])
     expect(items.map((i) => i.text)).toEqual(['マルヤマシヨウテン']) // 同じ摘要はまとまる
     expect(items[0].count).toBe(2)
+  })
+
+  it('取込済みの注文番号を渡し、もう一度は開かせない。取り消した注文は、また取りに行く', async () => {
+    const { db, router } = setupEc()
+    const crawler = fakeCrawler({ result: ecScrapeResult() })
+    const asked: (readonly string[])[] = []
+    setCrawler({
+      ...crawler,
+      run: (o) => {
+        asked.push([...o.skipOrders].sort())
+        return crawler.run(o)
+      },
+    })
+    const take = () => waitForState(startJob(router, BOOK, 'amazon').jobId, 'done')
+    await take()
+    await take()
+    expect(asked).toEqual([[], ['250-0000001-0000001', '250-0000002-0000002']])
+    for (const run of listImportRuns(db, EC_REF)) undoImport(db, BOOK, run.id)
+    await take()
+    expect(asked[2]).toEqual([])
   })
 
   it('同じ明細を2回取り込んでも二重計上しない（冪等は既存 importer が持つ）', async () => {

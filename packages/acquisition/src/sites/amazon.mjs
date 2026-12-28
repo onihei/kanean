@@ -3,9 +3,19 @@
 // 金額は 2ソース併用（SKILL.md）: 商品別純額=適格請求書PDF（同梱 pdf.js で抽出）/ ポイント・送料・請求額=注文詳細HTML。
 // 突合NGの注文は failedOrders に落として PARTIAL。スキル/MCP がその注文だけ補完する。
 import { failedOrder, finishEcResult, reconcileOrder, withLineNumbers } from '../core/ecOrder.mjs'
+import { ScrapeError } from '../core/errors.mjs'
 import { yen, isoDate } from '../core/normalize.mjs'
-import { clickThrough, settle, waitFor } from '../core/page.mjs'
-import { compileSel, firstPage, openAndSettle, waitLoginStep, throwIfAborted, saveShot } from '../core/steps.mjs'
+import { clickThrough, waitFor } from '../core/page.mjs'
+import {
+  compileSel,
+  firstPage,
+  freshOrders,
+  openAndSettle,
+  pageOpener,
+  readOrders,
+  saveShot,
+  waitLoginStep,
+} from '../core/steps.mjs'
 
 export const SOURCE = 'amazon'
 export const KIND = 'ec'
@@ -15,7 +25,10 @@ export const EVIDENCE_KEY = 'amazon'
 // v4: PDF 抽出を同梱 pdf.js へ（poppler 依存を外す）・値引行を商品へ反映・領収書ポップオーバーを明示的待機へ
 // v5: 突合・結果組み立てを core/ecOrder へ抽出（挙動は同一・単体テスト対象化）
 // v6: 巡回骨格を core/steps へ抽出・領収書リトライの回数/待ちを SEL 化（既定値は従来と同一）
-export const SCRIPT = 'amazon@v6'
+// v7: PDF の代わりにエラー画面が返ったら見分ける・1注文の失敗で巡回全体を止めない・途中の確認画面は人が通すのを待つ・
+//     頼んだ番号の注文が表示されているかを毎回確かめる・取込済みの注文は開かない・デジタル注文（番号が D で始まる）も読む・
+//     一覧の件数や合計と照らして、黙って減ったり違ったりしていたら知らせる
+export const SCRIPT = 'amazon@v7'
 
 /**
  * 失敗の粒度（acquisition spec「部分成功を成功と見分けられるようにする」・issue #171）。
@@ -34,7 +47,16 @@ export const DEFAULT_SEL = {
     'https://www.amazon.co.jp/your-orders/orders?timeFilter=year-{year}&startIndex={startIndex}',
   detailUrlTemplate: 'https://www.amazon.co.jp/your-orders/order-details?orderID={orderId}',
   orderCard: '.order-card, .order, .js-order-card', // 注文一覧のカード
-  orderIdRe: '(\\d{3}-\\d{7}-\\d{7})',
+  orderIdRe: '((?:\\d{3}|D\\d{2})-\\d{7}-\\d{7})', // D で始まるのはデジタル注文（Kindle など）
+  orderTitle: '.yohtmlc-product-title', // カードの商品名（商品が1つの注文にだけある）
+  orderCardTotalRe: '合計\\s*[￥¥]\\s*([\\d,，]+)', // カードの合計（詳細の「ご請求額」と同じ額）
+  orderCount: '.time-filter__label', // 一覧の上の「12件」
+  detailOrderId: '[data-component="orderId"]', // 詳細ページにある注文番号
+  // サインインのやり直しや「人間ですか」の確認。サイトの帯は確認画面にも出るので、帯の有無では見分けられない
+  checkRe: '私は人間です|人間であること|ロボットでは|文字を入力してください|本人確認',
+  checkSel:
+    '[id*="captcha" i], [class*="captcha" i], iframe[src*="captcha" i], form[action*="captcha" i], input[type="password"]',
+  pageWaitMs: 6000, // 欲しい画面が出るまで待つ上限
   receiptLink: '領収書等|領収書/購入明細書', // 詳細ページのポップオーバー
   invoicePdfHref: '/documents/download/[^"\']+\\.pdf', // 適格請求書PDF（大小文字無視で照合）
   // 注文詳細の金額ブロック（innerText 正規表現）
@@ -43,13 +65,13 @@ export const DEFAULT_SEL = {
   pointsRe: 'ポイント[:：]?\\s*[-−－]\\s*[￥¥]?\\s*([\\d,，]+)',
   pageSize: 10, // 一覧の1ページ件数（startIndex の増分）
   maxStartIndex: 1000,
-  // 領収書ポップオーバーのリトライ（tasks 10.4a）。既定は実測で最も良かった組み合わせ
-  // （3回 × 出現待ち5s ＋ リンク待ち3s）。⚠ 根拠のない微調整はしないこと — 振るなら
-  // update_site_calibration（実機計測）で。Electron 殻の 14/22 問題の一次調整点。
+  // 領収書ポップオーバーのリトライ。既定は実測で最も良かった組み合わせ（3回 × 出現待ち5s ＋ リンク待ち3s）。
+  // ⚠ 根拠のない微調整はしないこと — 振るなら update_site_calibration（実機計測）で。
   receiptRetries: 3,
   receiptWaitMs: 5000,
   pdfLinksWaitMs: 3000,
 }
+
 
 /** テンプレートの `{key}` を値で埋める。较正がデータであることを保つための素朴な置換。 */
 export function fillTemplate(template, values) {
@@ -108,6 +130,25 @@ export function parseInvoiceItems(text) {
   return items
 }
 
+/**
+ * デジタル注文（Kindle など）。適格請求書の PDF が無いので、一覧のカードの商品名と合計から作る。
+ * 商品がいくつもあって分けられないときと、0円（記帳する額が無い）のときは null。
+ */
+export function digitalOrder({ orderId, orderDate, total, titles }, evidenceRef) {
+  if (!total || titles.length !== 1) return null
+  return {
+    orderId,
+    orderDate,
+    orderTotal: total,
+    shipping: 0,
+    pointsUsed: 0,
+    lines: withLineNumbers([{ itemName: titles[0], quantity: 1, lineAmount: total }], evidenceRef),
+  }
+}
+
+/** PDF の中身か（先頭の `%PDF-`）。 */
+export const isPdf = (body) => Buffer.from(body).subarray(0, 5).toString('latin1') === '%PDF-'
+
 /** 配送料・手数料として扱う明細行。 */
 const SHIPPING_LINE = /^(配送料|送料|手数料)/
 
@@ -161,52 +202,115 @@ export async function scrape({
     isAborted,
   })
 
+  const { open, look } = pageOpener({
+    page,
+    site: 'Amazon ',
+    waitMs: sel.pageWaitMs,
+    see: () =>
+      page.evaluate(
+        ({ idSel, idRe, cardSel, checkRe, checkSel }) => {
+          const text = document.body?.innerText ?? ''
+          const orderId = new RegExp(idRe).exec(document.querySelector(idSel)?.innerText ?? '')?.[1] ?? null
+          const cards = document.querySelectorAll(cardSel).length
+          return {
+            orderId,
+            isOrder: orderId !== null || cards > 0,
+            isList: cards > 0 || /注文履歴/.test(text),
+            isCheck: new RegExp(checkRe).test(text) || document.querySelector(checkSel) !== null,
+            title: document.title,
+          }
+        },
+        {
+          idSel: sel.detailOrderId,
+          idRe: sel.orderIdRe,
+          cardSel: sel.orderCard,
+          checkRe: sel.checkRe,
+          checkSel: sel.checkSel,
+        }
+      ),
+    args,
+    log,
+    onWaiting,
+    isAborted,
+  })
+
   // 一覧から期間内の orderId を収集（年フィルタ × ページ送り）
   const orderHeads = await run.step('list-orders', async () => {
-    const heads = new Map() // orderId → {orderId, orderDate}
+    const heads = new Map() // orderId → {orderId, orderDate, total, titles}
     const y0 = parseInt(args.since.slice(0, 4), 10)
     const y1 = parseInt(args.until.slice(0, 4), 10)
     for (let year = y0; year <= y1; year++) {
+      let shown = null // 一覧の上に書いてある、その年の件数
+      const found = new Set()
       for (let startIndex = 0; startIndex < sel.maxStartIndex; startIndex += sel.pageSize) {
-        await page.goto(fillTemplate(sel.ordersUrlTemplate, { year, startIndex }), {
-          waitUntil: 'domcontentloaded',
-        })
-        await settle(page)
-        const cards = await page.evaluate(
-          ({ cardSel, idRe }) => {
+        await open(fillTemplate(sel.ordersUrlTemplate, { year, startIndex }), (s) => s.isList)
+        const { cards, count } = await page.evaluate(
+          ({ cardSel, idRe, titleSel, totalRe, countSel }) => {
             const re = new RegExp(idRe)
-            return Array.from(document.querySelectorAll(cardSel)).map((el) => {
-              const txt = el.innerText || ''
-              const id = re.exec(txt + ' ' + (el.querySelector('a[href*="orderID="]')?.href ?? ''))
-              const d = /(20\d\d)年(\d{1,2})月(\d{1,2})日/.exec(txt)
-              return { orderId: id?.[1] ?? null, dateRaw: d ? `${d[1]}-${d[2]}-${d[3]}` : null }
-            })
+            const label = document.querySelector(countSel)
+            return {
+              count: /(\d+)\s*件/.exec(label?.innerText ?? '')?.[1] ?? null,
+              cards: Array.from(document.querySelectorAll(cardSel)).map((el) => {
+                const txt = el.innerText || ''
+                const id = re.exec(txt + ' ' + (el.querySelector('a[href*="orderID="]')?.href ?? ''))
+                const d = /(20\d\d)年(\d{1,2})月(\d{1,2})日/.exec(txt)
+                return {
+                  orderId: id?.[1] ?? null,
+                  dateRaw: d ? `${d[1]}-${d[2]}-${d[3]}` : null,
+                  totalRaw: new RegExp(totalRe).exec(txt)?.[1] ?? null,
+                  titles: Array.from(el.querySelectorAll(titleSel))
+                    .map((t) => (t.innerText || '').replace(/\s+/g, ' ').trim())
+                    .filter(Boolean),
+                }
+              }),
+            }
           },
-          { cardSel: sel.orderCard, idRe: sel.orderIdRe }
+          {
+            cardSel: sel.orderCard,
+            idRe: sel.orderIdRe,
+            titleSel: sel.orderTitle,
+            totalRe: sel.orderCardTotalRe,
+            countSel: sel.orderCount,
+          }
         )
+        shown ??= count === null ? null : Number(count)
         if (!cards.length) break
-        for (const c of cards) {
-          const orderDate = isoDate(c.dateRaw?.replace(/-/g, '/'))
-          if (c.orderId && orderDate) heads.set(c.orderId, { orderId: c.orderId, orderDate })
+        for (const { orderId, dateRaw, totalRaw, titles } of cards) {
+          const orderDate = isoDate(dateRaw?.replace(/-/g, '/'))
+          if (!orderId || !orderDate) continue
+          found.add(orderId)
+          heads.set(orderId, { orderId, orderDate, total: yen(totalRaw), titles })
         }
       }
+      // 画面の作りが変わると、読めないカードは黙って抜ける。一覧に書いてある件数と照らして気づけるようにする
+      if (shown !== null && shown !== found.size)
+        warnings.push(
+          `${year}年の注文は一覧に${shown}件とありますが、${found.size}件しか読めていません。Amazon の注文履歴と見比べてください`
+        )
     }
     const list = [...heads.values()]
       .filter((h) => h.orderDate >= args.since && h.orderDate <= args.until)
       .sort((a, b) => a.orderDate.localeCompare(b.orderDate)) // 古い順（watermark 規約）
     if (!list.length) warnings.push('期間内の注文0件（注文が無いのが正なら問題なし）')
-    log(`  期間内 ${list.length} 件`)
-    return list
+    return freshOrders(list, args, log)
   })
 
   // 各注文: 詳細HTML（請求額/送料/ポイント）＋ 適格請求書PDF（商品別純額）→ 突合
   const orders = []
   const failedOrders = []
-  for (const head of orderHeads) {
-    throwIfAborted(isAborted, 'order-detail')
-    await run.step(`order-${head.orderId}`, async () => {
-      await page.goto(detailUrl(head.orderId), { waitUntil: 'domcontentloaded' })
-      await settle(page)
+  const digital = orderHeads.filter((h) => h.orderId.startsWith('D'))
+  for (const head of digital) {
+    const order = digitalOrder(head, detailUrl(head.orderId))
+    if (order) orders.push(order)
+    else if (head.total !== 0)
+      failedOrders.push(failedOrder(head, 'デジタル注文の商品名と金額を、一覧から読めない'))
+  }
+  await readOrders(orderHeads.filter((h) => !digital.includes(h)), {
+    run,
+    isAborted,
+    failedOrders,
+    read: async (head) => {
+      await open(detailUrl(head.orderId), (s) => s.orderId === head.orderId)
       const body = await page.locator('body').innerText()
       const orderTotal = yen(totalRe.exec(body)?.[1])
       const shipping = yen(shippingRe.exec(body)?.[1]) ?? 0
@@ -238,11 +342,6 @@ export async function scrape({
       const receipt = page.getByText(receiptLink).first()
       let pdfUrls = []
       let receiptSeen = false
-      // ⚠ Electron 殻ではここが**安定しない**（tasks 10.4a）。Playwright 殻は 22/22 通るが、
-      //   Electron 殻は同じ手順で 14/22 までしか行けていない。押す回数・待ち時間を振っても
-      //   単調に良くならず（3回×3秒=14 / 2回×8秒=5 / 5回×2.5秒=1）、原因は未特定。
-      //   下の値は実測で最も良かった組み合わせ。**根拠のない微調整はしないこと**（実サイトを
-      //   叩くほど結果が悪化する傾向があり、計測自体が汚れる）。
       for (let attempt = 0; attempt < sel.receiptRetries && !pdfUrls.length; attempt++) {
         receiptSeen = await waitFor(page, () => receipt.isVisible().catch(() => false), {
           timeout: sel.receiptWaitMs,
@@ -262,11 +361,26 @@ export async function scrape({
         )
         return
       }
+      // ここまでに読んだものが、全部この注文の画面のものか（読む途中で移されていないか）
+      if ((await look()).orderId !== head.orderId)
+        throw new ScrapeError('order-page', '読み取りの途中で、別の画面に変わった')
+      if (head.total !== null && head.total !== orderTotal)
+        warnings.push(
+          `注文 ${head.orderId}: 一覧の合計 ${head.total}円と、詳細の請求額 ${orderTotal}円が違います。Amazon の注文履歴と見比べてください`
+        )
       const lines = []
       for (let i = 0; i < pdfUrls.length; i++) {
         const res = await context.fetchBinary(pdfUrls[i]) // cookie 認証で取得
-        if (!res.ok) {
-          failedOrders.push(failedOrder(head, `PDF取得失敗 HTTP ${res.status}`))
+        if (!res.ok || !isPdf(res.body)) {
+          // Amazon は断るときも HTTP 200 でエラー画面を返すので、中身で見分ける
+          failedOrders.push(
+            failedOrder(
+              head,
+              res.ok
+                ? '適格請求書PDFの代わりに別の画面が返った（ログイン切れ・取得の拒否？）'
+                : `PDF取得失敗 HTTP ${res.status}`
+            )
+          )
           return
         }
         if (evidence.enabled) await evidence.save(`${head.orderId}/inv${i + 1}.pdf`, res.body)
@@ -298,8 +412,9 @@ export async function scrape({
         lines: withLineNumbers(productLines, evidenceRef),
       })
       log(`  ${head.orderId} (${head.orderDate}): ${productLines.length}行 突合OK`)
-    })
-  }
+    },
+  })
+  orders.sort((a, b) => a.orderDate.localeCompare(b.orderDate))
 
   // orders は突合OKのみ（lines は税込純額）/ failedOrders はスキルが MCP で個別補完する対象
   return finishEcResult(orders, failedOrders, warnings, log)

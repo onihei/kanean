@@ -61,7 +61,9 @@ export declare function isoDate(s: unknown, yearHint?: number | string): string 
 /** 古い順の {amount, direction, balance} で残高チェーンを検証（銀行トラックの生命線）。 */
 export declare function verifyBalanceChain(
   txns: ScrapedTxn[],
-): { ok: true } | { ok: false; index: number; expected: number; actual: number | undefined; row: ScrapedTxn }
+):
+  | { ok: true }
+  | { ok: false; index: number; expected: number; actual: number | undefined; row: ScrapedTxn }
 
 /** サイトスクリプトが使ってよいブラウザ API の全量（殻の実装チェック用データ）。 */
 export declare const BROWSER_API: { context: string[]; page: string[]; locator: string[] }
@@ -103,7 +105,13 @@ export interface ScrapedOrder {
   orderTotal: number
   shipping: number
   pointsUsed: number
-  lines: { lineNo: number; itemName: string; quantity: number; lineAmount: number; evidenceRef: string }[]
+  lines: {
+    lineNo: number
+    itemName: string
+    quantity: number
+    lineAmount: number
+    evidenceRef: string
+  }[]
 }
 
 export interface ScrapeResult {
@@ -168,10 +176,16 @@ export declare function writeOverride(
   candidate: unknown,
   navigableKeys?: string[],
 ): { file: string; overridden: string[] }
-export declare function clearOverride(dataDir: string, source: string): { file: string; existed: boolean }
+export declare function clearOverride(
+  dataDir: string,
+  source: string,
+): { file: string; existed: boolean }
 
 export declare function diagnosticsDir(dataDir: string, source: string): string
-export declare function dataDirDiagnosticsSink(dataDir: string, source: string): DiagnosticsSink & { dir: string }
+export declare function dataDirDiagnosticsSink(
+  dataDir: string,
+  source: string,
+): DiagnosticsSink & { dir: string }
 export declare function readDiagnostic(
   dataDir: string,
   source: string,
@@ -207,14 +221,21 @@ export interface ScrapeContext {
 export interface RunScrapeOptions {
   site: SiteModule
   context: ScrapeContext
-  args: { since: string; until: string; loginTimeout?: string }
+  args: {
+    since: string
+    until: string
+    loginTimeout?: string
+    /** 取込済みの注文番号（EC）。もう一度は開かない。 */
+    skipOrders?: readonly string[]
+  }
   /** `$DATA_DIR` 側の上書き較正（無ければ同梱を使う）。 */
   selectorsOverride?: Sel | null
   evidence?: EvidenceStore
   sink?: DiagnosticsSink | null
   tools?: { pdfToText?(buffer: Buffer | Uint8Array): Promise<string> }
   log?: (msg: string) => void
-  onWaiting?: (message: string) => void | Promise<void>
+  /** 人の操作を待ち始めたら、その案内。待ち終わったら null。 */
+  onWaiting?: (message: string | null) => void | Promise<void>
   isAborted?: () => boolean
 }
 
@@ -222,7 +243,11 @@ export declare function runScrape(p: RunScrapeOptions): Promise<ScrapeResult>
 export declare const NO_EVIDENCE: EvidenceStore
 
 export declare function evidenceDir(dataDir: string, key: string): string
-export declare function dataDirEvidenceStore(dataDir: string, key: string, enabled: boolean): EvidenceStore
+export declare function dataDirEvidenceStore(
+  dataDir: string,
+  key: string,
+  enabled: boolean,
+): EvidenceStore
 
 /** PDF をテキストへ（同梱の pdf.js。外部コマンドに依存しない）。**非同期**。 */
 export declare function pdfToText(buffer: Buffer | Uint8Array): Promise<string>

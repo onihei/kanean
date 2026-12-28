@@ -31,7 +31,17 @@ const openWindows = new Set<BrowserWindow>()
 export function electronCrawler(): Crawler {
   return {
     available: true,
-    async run({ source, since, until, evidence, dataDir, log, onWaiting, isAborted }): Promise<ScrapeResult> {
+    async run({
+      source,
+      since,
+      until,
+      skipOrders,
+      evidence,
+      dataDir,
+      log,
+      onWaiting,
+      isAborted,
+    }): Promise<ScrapeResult> {
       const site = getSite(source)
       if (!site) throw new Error(`巡回手順を持っていない連携サービスです: ${source}`)
 
@@ -47,7 +57,7 @@ export function electronCrawler(): Crawler {
         return await runScrape({
           site,
           context,
-          args: { since, until },
+          args: { since, until, skipOrders },
           selectorsOverride: readOverride(dataDir, source),
           evidence: dataDirEvidenceStore(dataDir, site.EVIDENCE_KEY, evidence),
           sink: dataDirDiagnosticsSink(dataDir, source),

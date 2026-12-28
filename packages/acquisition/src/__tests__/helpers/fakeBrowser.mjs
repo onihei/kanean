@@ -69,6 +69,7 @@ export function makeFakeBrowser(opts = {}) {
       waitForLoadState: async () => {},
       url: () => opts.url ?? 'https://example.test/',
       content: async () => opts.html ?? '<html></html>',
+      bringToFront: async () => {},
       context: () => context,
     },
     seen

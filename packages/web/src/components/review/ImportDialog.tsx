@@ -149,7 +149,7 @@ function Progress({ job, onAbort }: { job: AcquisitionJob; onAbort: () => void }
         <>
           <b>{job.waitingFor ?? 'ログインを待っています'}</b>
           <br />
-          開いた窓に ID・パスワード・確認コードを入力してください。
+          開いた窓で進めてください。終わると、続きはアプリが読み取ります。
         </>
       ) : (
         <b className="working">

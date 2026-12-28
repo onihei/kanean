@@ -3,7 +3,7 @@ import type { ScrapeResult } from '@kanean/acquisition'
 import type { DbRouter } from '../db/router.js'
 import { dataDir } from '../config.js'
 import { bankImport } from '../import/bankImport.js'
-import { ecImport } from '../import/ecImport.js'
+import { ecImport, importedOrderIds } from '../import/ecImport.js'
 import { CrawlerUnavailableError, getCrawler } from './crawler.js'
 import { dumpIfRequested } from './dump.js'
 import { findTarget, resolveRange } from './range.js'
@@ -148,10 +148,13 @@ async function crawl(
       source: job.source,
       since: job.range.since,
       until: job.range.until,
+      skipOrders:
+        job.kind === 'ec' ? importedOrderIds(router.bookDb(job.bookId), job.accountRef) : [],
       evidence,
       dataDir: dir,
       log: () => {},
-      onWaiting: (message) => update({ state: 'awaiting_login', waitingFor: message }),
+      onWaiting: (message) =>
+        update({ state: message === null ? 'fetching' : 'awaiting_login', waitingFor: message }),
       isAborted: () => handle.aborted,
     })
 

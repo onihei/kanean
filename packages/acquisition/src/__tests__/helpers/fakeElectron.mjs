@@ -44,6 +44,10 @@ export class FakeBrowserWindow {
   static created = []
   /** URL → HTML の対応（結合テスト用）。{ pattern: string|RegExp, html: string } の先勝ち。 */
   static routes = []
+  /** 画面の中からの取得（`fetch`）への応え。URL → { status, text }。無ければ PDF を返す。 */
+  static respond = () => ({ status: 200, text: '%PDF-1.4' })
+  /** 画面の中から取得した記録（どの画面から・何を）。 */
+  static fetched = []
   constructor(options) {
     this.options = options
     this._destroyed = false
@@ -97,6 +101,13 @@ export class FakeBrowserWindow {
   isDestroyed() {
     return this._destroyed
   }
+  isMinimized() {
+    return false
+  }
+  show() {}
+  focus() {
+    this.focused = true
+  }
   destroy() {
     this._destroyed = true
     for (const fn of this._closeListeners) fn()
@@ -141,11 +152,19 @@ function patchLayout(window) {
     ;(window.__scrollIntoViewCalls ??= []).push(options ?? null)
   }
   window.document.elementFromPoint = () => null // 実入力の当たり判定は実ブラウザでしか出せない
+  // jsdom は fetch を持たない。画面の中から取ったことを、画面の URL と一緒に残す
+  window.fetch = async (url, init) => {
+    FakeBrowserWindow.fetched.push({ from: window.location.href, url, init })
+    const { status, text } = FakeBrowserWindow.respond(url)
+    return { ok: status < 400, status, arrayBuffer: async () => new TextEncoder().encode(text).buffer }
+  }
 }
 
 export function makeFakeElectron() {
   FakeBrowserWindow.created = []
   FakeBrowserWindow.routes = []
+  FakeBrowserWindow.fetched = []
+  FakeBrowserWindow.respond = () => ({ status: 200, text: '%PDF-1.4' })
   const sessions = new Map()
   const session = {
     fromPartition(partition) {

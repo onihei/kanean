@@ -262,7 +262,24 @@ describe('別タブ遷移', () => {
 })
 
 describe('cookie 認証つきの取得', () => {
-  it('巡回と同じ区画で引く', async () => {
+  it('リンクのある画面の中から取る（外から取ると Amazon はエラー画面へ転送する）', async () => {
+    const context = createElectronContext({ electron })
+    const page = await context.newPage()
+    page.win._url = 'https://amazon.example/your-orders/order-details'
+    page.win.setHtml('<a href="/documents/download/a/invoice.pdf">明細書</a>')
+    const r = await context.fetchBinary('https://amazon.example/documents/download/a/invoice.pdf')
+    expect(r).toMatchObject({ ok: true, status: 200 })
+    expect(r.body.toString()).toBe('%PDF-1.4')
+    expect(electron.BrowserWindow.fetched).toEqual([
+      {
+        from: 'https://amazon.example/your-orders/order-details',
+        url: 'https://amazon.example/documents/download/a/invoice.pdf',
+        init: { credentials: 'include' },
+      },
+    ])
+  })
+
+  it('同じサイトの画面が無ければ、巡回と同じ区画で引く', async () => {
     const context = createElectronContext({ electron })
     const r = await context.fetchBinary('https://amazon.example/invoice.pdf')
     expect(r.ok).toBe(true)

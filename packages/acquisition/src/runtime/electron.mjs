@@ -257,6 +257,14 @@ class ElectronLocator {
   }
 }
 
+function sameOrigin(a, b) {
+  try {
+    return new URL(a).origin === new URL(b).origin
+  } catch {
+    return false
+  }
+}
+
 function serializeMatcher(m) {
   if (m == null) return null
   if (m instanceof RegExp) return { source: m.source, flags: m.flags }
@@ -348,6 +356,18 @@ class ElectronPage {
     return image.toPNG()
   }
 
+  /** この画面から取得する。バイト列は base64 で受け渡す（executeJavaScript は構造化データしか返せない）。 */
+  async _fetchBinary(url) {
+    const r = await this.evaluate(async (u) => {
+      const res = await window.fetch(u, { credentials: 'include' })
+      const bytes = new Uint8Array(await res.arrayBuffer())
+      let s = ''
+      for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192))
+      return { ok: res.ok, status: res.status, base64: window.btoa(s) }
+    }, url)
+    return { ok: r.ok, status: r.status, body: Buffer.from(r.base64, 'base64') }
+  }
+
   async waitForTimeout(ms) {
     await new Promise((r) => setTimeout(r, ms))
   }
@@ -362,6 +382,12 @@ class ElectronPage {
       }
       wc.on('did-stop-loading', done)
     })
+  }
+
+  async bringToFront() {
+    if (this.win.isMinimized()) this.win.restore()
+    this.win.show()
+    this.win.focus()
   }
 
   url() {
@@ -474,8 +500,14 @@ export function createElectronContext({
       for (const p of pages.slice()) if (!p.win.isDestroyed()) p.win.destroy()
       pages.length = 0
     },
-    /** cookie 認証つきの取得（Amazon の適格請求書 PDF）。巡回と同じ区画で引く。 */
+    /**
+     * cookie 認証つきの取得（Amazon の適格請求書 PDF）。**リンクのある画面の中から**取る＝人が押したときと同じ要求になる。
+     * 画面の外（`ses.fetch`）から取ると要求にヘッダが付かず、Amazon は PDF の代わりにエラー画面へ転送した
+     * （2026-12-28・Electron 45。HTTP 200 で HTML が返るので、ok だけでは気づけない）。
+     */
     async fetchBinary(url) {
+      const page = pages.findLast((p) => sameOrigin(p.url(), url))
+      if (page) return await page._fetchBinary(url)
       const res = await ses.fetch(url)
       return { ok: res.ok, status: res.status, body: Buffer.from(await res.arrayBuffer()) }
     },

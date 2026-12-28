@@ -5,7 +5,7 @@ import {
   requireSuspenseAccount,
   SAMPLE_LIMIT,
 } from './precondition.js'
-import { eq } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import type { DbRouter, DataDb } from '../db/router.js'
 import { importBatches, rawTransactions } from '../db/data/schema.js'
 import { findAccountIdByName as accountIdByName, requireOpenYearOn } from '../db/lookups.js'
@@ -122,6 +122,22 @@ function parseProposal(rawPayload: string | null): {
   } catch {
     return {}
   }
+}
+
+/** その口座に取込済みの注文番号。1つの注文は全部の行をまとめて入れるので、番号だけで済んだと分かる。 */
+export function importedOrderIds(db: DataDb, accountRef: string): string[] {
+  const orderId = sql<string | null>`json_extract(${rawTransactions.rawPayload}, '$.orderId')`
+  return db
+    .selectDistinct({ orderId })
+    .from(rawTransactions)
+    .where(
+      and(
+        eq(rawTransactions.accountRef, accountRef),
+        sql`json_valid(${rawTransactions.rawPayload})`,
+      ),
+    )
+    .all()
+    .flatMap((r) => (r.orderId ? [r.orderId] : []))
 }
 
 /**

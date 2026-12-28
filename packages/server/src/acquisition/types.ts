@@ -21,7 +21,6 @@ export function isTerminal(state: JobState): boolean {
   return TERMINAL_STATES.includes(state)
 }
 
-
 export interface JobView extends AcquisitionJob {
   /** 較正の詳細（@kanean/acquisition の型を参照するため shared には置けない）。 */
   calibration: Calibration | null
@@ -34,10 +33,13 @@ export interface Crawler {
     source: string
     since: string
     until: string
+    /** 取込済みの注文番号（EC だけ）。もう一度は開かない。 */
+    skipOrders: readonly string[]
     evidence: boolean
     dataDir: string
     log: (msg: string) => void
-    onWaiting: (message: string) => void
+    /** 人の操作を待ち始めたら、その案内。待ち終わったら null。 */
+    onWaiting: (message: string | null) => void
     isAborted: () => boolean
   }): Promise<ScrapeResult>
 }

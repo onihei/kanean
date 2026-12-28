@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { createElectronContext } from '../runtime/electron.mjs'
 import { makeRunner } from '../core/runner.mjs'
+import { saveShot } from '../core/steps.mjs'
 import { makeFakeElectron } from './helpers/fakeElectron.mjs'
 import { nullEvidence } from './helpers/fakeBrowser.mjs'
 import * as mufg from '../sites/mufg.mjs'
@@ -50,18 +51,18 @@ function fastContext(context) {
 }
 
 /** サイト scrape を run.mjs 相当の道具立てで駆動する（分類・POST・watermark は関与しない）。 */
-function drive(site, { args, tools } = {}) {
+function drive(site, { args, tools, onWaiting = async () => {} } = {}) {
   const run = makeRunner(site.SOURCE, { log: () => {} })
   const context = fastContext(createElectronContext({ electron }))
   return site.scrape({
     context,
-    sel: site.DEFAULT_SEL,
+    sel: { ...site.DEFAULT_SEL, ...(site.DEFAULT_SEL.pageWaitMs && { pageWaitMs: 300 }) },
     args: { loginTimeout: '5', ...args },
     run,
     log: () => {},
     evidence: nullEvidence,
     tools,
-    onWaiting: async () => {},
+    onWaiting,
     isAborted: () => false,
   })
 }
@@ -219,8 +220,11 @@ describe('ufjvisa × Electron 殻', () => {
 // ---------------------------------------------------------------------------
 // amazon（EC・注文一覧→詳細→PDF突合。突合NGは注文単位で failedOrders へ＝取り違えない）
 
-const AMAZON_ORDERS = `<html><body>
+const NAV = '<header id="navbar">Amazon</header>' // ふつうの画面には必ずある帯
+
+const AMAZON_ORDERS = `<html><body>${NAV}
 <h1>注文履歴</h1>
+<label class="time-filter__label"><b>2件</b></label>
 <div class="order-card">
   2026年4月10日
   <a href="https://www.amazon.co.jp/your-orders/order-details?orderID=249-1234567-1234567">注文の詳細</a>
@@ -231,10 +235,11 @@ const AMAZON_ORDERS = `<html><body>
 </div>
 </body></html>`
 
-const AMAZON_ORDERS_EMPTY = `<html><body><h1>注文履歴</h1><p>該当する注文はありません</p></body></html>`
+const AMAZON_ORDERS_EMPTY = `<html><body>${NAV}<h1>注文履歴</h1><p>該当する注文はありません</p></body></html>`
 
-const amazonDetail = (total) => `<html><body>
-<h1>注文内容</h1>
+const amazonDetail = (total, orderId) => `<html><head><title>注文の詳細</title></head><body>${NAV}
+<h1>注文の詳細</h1>
+<div data-component="orderId">${orderId}</div>
 <div>ご請求額： ￥${total}</div>
 <div>配送料・手数料： ￥410</div>
 <div>ポイント： −￥100</div>
@@ -250,8 +255,8 @@ const AMAZON_INVOICE_TEXT = [
 
 describe('amazon × Electron 殻', () => {
   it('一覧→詳細→PDF の 2 注文を処理し、突合OKは orders・NGは failedOrders に分かれる', { timeout: 30_000 }, async () => {
-    electron.route('orderID=249-1234567-1234567', amazonDetail('1,700')) // 1390+410−100=1700 → 突合OK
-    electron.route('orderID=249-7654321-7654321', amazonDetail('9,999')) // → 突合NG
+    electron.route('orderID=249-1234567-1234567', amazonDetail('1,700', '249-1234567-1234567')) // 1390+410−100=1700 → 突合OK
+    electron.route('orderID=249-7654321-7654321', amazonDetail('9,999', '249-7654321-7654321')) // → 突合NG
     electron.route('startIndex=0', AMAZON_ORDERS)
     electron.route('your-orders/orders', AMAZON_ORDERS_EMPTY) // 2ページ目以降は空＝打ち切り
     const r = await drive(amazon, {
@@ -279,6 +284,173 @@ describe('amazon × Electron 殻', () => {
     expect(r.failedOrders[0].orderId).toBe('249-7654321-7654321')
     expect(r.failedOrders[0].reason).toMatch(/突合NG/)
   })
+
+  const card = (id, day, extra = '') =>
+    `<div class="order-card">2026年4月${day}日 ${extra}<a href="/x?orderID=${id}">注文の詳細</a></div>`
+  const orderList = (count, ...cards) =>
+    `<html><body>${NAV}<h1>注文履歴</h1><label class="time-filter__label"><b>${count}件</b></label>${cards.join('')}</body></html>`
+
+  /** 確認画面。Amazon の帯（ヘッダ）は、確認画面にも出る。 */
+  const CHECK = `<html><head><title>Amazon</title></head><body>${NAV}<p>私は人間です</p></body></html>`
+  /** 注文が並んだ一覧と、それぞれの詳細を用意する。html を渡せば、その注文の画面を差し替える。 */
+  const orders = (entries) => {
+    electron.route('startIndex=0', orderList(entries.length, ...entries.map(([id], i) => card(id, i + 1))))
+    electron.route('your-orders/orders', AMAZON_ORDERS_EMPTY)
+    for (const [id, html] of entries)
+      electron.BrowserWindow.routes.push({
+        pattern: `orderID=${id}`,
+        get html() {
+          return (typeof html === 'function' ? html() : html) ?? amazonDetail('1,700', id)
+        },
+      })
+  }
+  const [A, B, C] = ['249-1111111-1111111', '249-2222222-2222222', '249-3333333-3333333']
+  const read = (over = {}) =>
+    drive(amazon, {
+      args: { since: '2026-04-01', until: '2026-04-30', ...over.args },
+      tools: { pdfToText: async () => AMAZON_INVOICE_TEXT },
+      onWaiting: over.onWaiting,
+    })
+  const idsOf = (list) => list.map((o) => o.orderId)
+
+  it('途中で確認画面が出たら、人が通すのを待って、同じ注文から続ける', { timeout: 30_000 }, async () => {
+    let checking = true
+    orders([[A], [B, () => (checking ? CHECK : null)], [C]])
+    const waiting = []
+    const r = await read({
+      onWaiting: async (message) => {
+        waiting.push(message)
+        if (message === null) return
+        setTimeout(() => {
+          checking = false
+          electron.BrowserWindow.created[0].setHtml(amazonDetail('1,700', B)) // 人が通すと、元の注文へ戻る
+        }, 50)
+      },
+    })
+    expect(waiting).toEqual([expect.stringContaining('確認画面'), null])
+    expect(electron.BrowserWindow.created[0].focused).toBe(true)
+    expect(idsOf(r.orders)).toEqual([A, B, C])
+    expect(r.failedOrders).toEqual([])
+  })
+
+  it('確認を通した直後に別の注文の画面が出ていても、頼んだ注文として読まない', { timeout: 30_000 }, async () => {
+    // B を開いたのに、A の画面が出続ける（検算は A の画面の中で合うので、番号を見ないと気づけない）
+    orders([[A], [B, amazonDetail('1,700', A)], [C]])
+    const r = await read()
+    expect(idsOf(r.orders)).toEqual([A, C])
+    expect(r.failedOrders).toEqual([{ orderId: B, orderDate: '2026-04-02', reason: expect.stringContaining('注文の詳細') }])
+  })
+
+  it('確認と分からない画面でも、続けて開けなければ、人に見てもらう', { timeout: 30_000 }, async () => {
+    let broken = true
+    const odd = `<html><head><title>見慣れない画面</title></head><body>${NAV}</body></html>`
+    orders([[A, odd], [B, () => (broken ? odd : null)], [C]])
+    const waiting = []
+    const r = await read({
+      onWaiting: async (message) => {
+        waiting.push(message)
+        broken = false
+        if (message !== null) setTimeout(() => electron.BrowserWindow.created[0].setHtml(amazonDetail('1,700', B)), 50)
+      },
+    })
+    expect(waiting).toHaveLength(2)
+    expect(idsOf(r.orders)).toEqual([B, C])
+    expect(r.failedOrders).toEqual([{ orderId: A, orderDate: '2026-04-01', reason: expect.stringContaining('見慣れない画面') }])
+  })
+
+  it('確認を通せないまま時間切れなら、読めた分を残して止まり、残りは開きにいかない', { timeout: 30_000 }, async () => {
+    orders([[A], [B, CHECK], [C]])
+    const r = await read({ args: { loginTimeout: '0' } })
+    expect(idsOf(r.orders)).toEqual([A])
+    expect(r.failedOrders.map((o) => [o.orderId, o.reason])).toEqual([
+      [B, expect.stringContaining('時間切れ')],
+      [C, expect.stringContaining('時間切れ')],
+    ])
+    expect(electron.BrowserWindow.created[0]._url).toContain(B)
+  })
+
+  it('証跡の画像が撮れなくても、読めた注文は活かす', async () => {
+    const saved = []
+    const evidence = { enabled: true, save: async (name) => saved.push(name) }
+    await saveShot(evidence, { screenshot: async () => Promise.reject(new Error('UnknownVizError')) }, 'a.png')
+    await saveShot(evidence, { screenshot: async () => Buffer.from('png') }, 'b.png')
+    expect(saved).toEqual(['b.png'])
+  })
+
+  it('取込済みの注文は開かない', { timeout: 30_000 }, async () => {
+    orders([[A, CHECK], [B]])
+    const r = await read({ args: { skipOrders: [A] } })
+    expect(idsOf(r.orders)).toEqual([B])
+    expect(r.failedOrders).toEqual([])
+  })
+
+  it('一覧の合計と詳細の請求額が違えば知らせる', { timeout: 30_000 }, async () => {
+    electron.route('startIndex=0', orderList(1, card(A, 1, '合計 ￥1,234 ')))
+    electron.route('your-orders/orders', AMAZON_ORDERS_EMPTY)
+    electron.route(`orderID=${A}`, amazonDetail('1,700', A))
+    const r = await read()
+    expect(r.warnings).toEqual([expect.stringContaining('一覧の合計 1234円と、詳細の請求額 1700円が違います')])
+  })
+
+  it('デジタル注文は一覧の商品名と合計から読む。0円は数えず、分けられないものは失敗にする', { timeout: 30_000 }, async () => {
+    const title = (t) => `<span class="yohtmlc-product-title">${t}</span>`
+    electron.route('startIndex=0', orderList(3, card('D01-1111111-1111111', 3, `合計 ￥800 ${title('小説 上巻 Kindle版')}`), card('D01-2222222-2222222', 2, '合計 ￥0'), card('D01-3333333-3333333', 1, '合計 ￥1,100')))
+    electron.route('your-orders/orders', AMAZON_ORDERS_EMPTY)
+    const r = await drive(amazon, { args: { since: '2026-04-01', until: '2026-04-30' } })
+    expect(r.orders).toEqual([
+      {
+        orderId: 'D01-1111111-1111111',
+        orderDate: '2026-04-03',
+        orderTotal: 800,
+        shipping: 0,
+        pointsUsed: 0,
+        lines: [
+          {
+            lineNo: 1,
+            itemName: '小説 上巻 Kindle版',
+            quantity: 1,
+            lineAmount: 800,
+            evidenceRef: 'https://www.amazon.co.jp/your-orders/order-details?orderID=D01-1111111-1111111',
+          },
+        ],
+      },
+    ])
+    expect(r.failedOrders.map((o) => o.orderId)).toEqual(['D01-3333333-3333333'])
+    expect(r.warnings).toEqual([])
+  })
+
+  it('一覧に書いてある件数より少なければ、黙って済ませずに知らせる', { timeout: 30_000 }, async () => {
+    electron.route('startIndex=0', orderList(5, card('D01-1111111-1111111', 3, '合計 ￥0')))
+    electron.route('your-orders/orders', AMAZON_ORDERS_EMPTY)
+    const r = await drive(amazon, { args: { since: '2026-04-01', until: '2026-04-30' } })
+    expect(r.warnings).toEqual([expect.stringContaining('一覧に5件とありますが、1件しか')])
+  })
+
+  it('PDF の代わりにエラー画面が返った注文と、読み取りで落ちた注文だけを失敗にして、残りを取る', { timeout: 30_000 }, async () => {
+    const third = orderList(3, card('249-1111111-1111111', 20))
+    electron.route('orderID=249-1234567-1234567', amazonDetail('1,700', '249-1234567-1234567').replace('abc123', 'refused'))
+    electron.route('orderID=249-7654321-7654321', amazonDetail('1,700', '249-7654321-7654321').replace('abc123', 'broken'))
+    electron.route('orderID=249-1111111-1111111', amazonDetail('1,700', '249-1111111-1111111'))
+    electron.route('startIndex=0', AMAZON_ORDERS)
+    electron.route('startIndex=10', third)
+    electron.route('your-orders/orders', AMAZON_ORDERS_EMPTY)
+    // Amazon は断るときも HTTP 200 で HTML を返す
+    electron.BrowserWindow.respond = (url) => ({ status: 200, text: url.includes('refused') ? '<html>400</html>' : url.includes('broken') ? '%PDF-broken' : '%PDF-1.4' })
+    const r = await drive(amazon, {
+      args: { since: '2026-04-01', until: '2026-04-30' },
+      tools: {
+        pdfToText: async (body) => {
+          if (body.toString().includes('broken')) throw new Error('Invalid PDF structure.')
+          return AMAZON_INVOICE_TEXT
+        },
+      },
+    })
+    expect(r.orders.map((o) => o.orderId)).toEqual(['249-1111111-1111111'])
+    expect(r.failedOrders.map((o) => [o.orderId, o.reason])).toEqual([
+      ['249-1234567-1234567', expect.stringContaining('別の画面が返った')],
+      ['249-7654321-7654321', 'Invalid PDF structure.'],
+    ])
+  })
 })
 
 // ---------------------------------------------------------------------------
@@ -294,6 +466,7 @@ const RAKUTEN_LIST = `<html><body>
 
 const RAKUTEN_DETAIL = `<html><body>
 <h1>注文詳細</h1>
+<p>注文番号 123456-20260410-00000001</p>
 <div>支払い金額 2,000円</div>
 <div>送料無料</div>
 <div>ポイント利用 100</div>
@@ -316,6 +489,7 @@ const RAKUTEN_LIST_QTY2 = `<html><body>
 
 const RAKUTEN_DETAIL_QTY2 = `<html><body>
 <h1>注文詳細</h1>
+<p>注文番号 400028-20260829-00000002</p>
 <div>支払い金額 30,000円</div>
 <div>送料無料</div>
 <div class="item-block">
@@ -326,6 +500,61 @@ const RAKUTEN_DETAIL_QTY2 = `<html><body>
 </body></html>`
 
 describe('rakuten × Electron 殻', () => {
+  const no = (n) => `123456-2026041${n}-0000000${n}`
+  const detailUrl = (id) => `https://order.my.rakuten.co.jp/purchase/detail?order_number=${id}`
+  const detailOf = (id) => RAKUTEN_DETAIL.replace('123456-20260410-00000001', id)
+  const orders = (...ids) => {
+    for (const id of ids) electron.route(`order_number=${id}`, detailOf(id))
+    electron.route(rakuten.DEFAULT_SEL.historyUrl, `<html><body><h1>購入履歴</h1><span>${count ?? ids.length}件</span>${ids.map((id) => `<li>${id} <a href="${detailUrl(id)}">注文詳細を見る</a></li>`).join('')}</body></html>`)
+  }
+  let count = null // 一覧に書いてある件数（既定は、並べた数と同じ）
+  beforeEach(() => (count = null))
+  const range = { since: '2026-04-01', until: '2026-04-30' }
+
+  it('クーポンは、商品が1つならその値引きとして引く。注記の番号を金額と読まない', { timeout: 30_000 }, async () => {
+    const html = `<html><body><h1>注文詳細</h1><p>注文番号 ${no(1)}</p>
+<div>小計 2,000円</div><div>送料 送料無料</div><div>クーポン利用</div><div>※</div><div>1</div><div>-200円</div><div>ポイント利用 -1,800円</div><div>支払い金額 0円</div>
+<div><a href="https://item.rakuten.co.jp/shop/a/">技術書</a><div class="number-display">2,000円</div></div></body></html>`
+    electron.route(`order_number=${no(1)}`, html)
+    orders(no(1))
+    const r = await drive(rakuten, { args: range })
+    expect(r.failedOrders).toEqual([])
+    expect(r.orders[0]).toMatchObject({ orderTotal: 0, pointsUsed: 1800, lines: [{ itemName: '技術書', lineAmount: 1800 }] })
+  })
+
+  it('一覧に書いてある件数より少なければ知らせる', { timeout: 30_000 }, async () => {
+    count = 3
+    orders(no(1))
+    const r = await drive(rakuten, { args: range })
+    expect(r.warnings).toEqual([expect.stringContaining('一覧に3件とありますが、1件しか')])
+  })
+
+  it('途中でログインをやり直すことになったら、人を待って、同じ注文から続ける', { timeout: 30_000 }, async () => {
+    let out = true
+    const detail = detailOf(no(1))
+    electron.BrowserWindow.routes.push({ pattern: `order_number=${no(1)}`, get html() { return out ? '<html><body>楽天ID <input type="password"></body></html>' : detail } })
+    orders(no(1), no(2))
+    const waiting = []
+    const r = await drive(rakuten, {
+      args: range,
+      onWaiting: async (message) => {
+        waiting.push(message)
+        if (message !== null) setTimeout(() => { out = false; electron.BrowserWindow.created[0].setHtml(detail) }, 50)
+      },
+    })
+    expect(waiting).toEqual([expect.stringContaining('楽天の確認画面'), null])
+    expect(r.orders.map((o) => o.orderId)).toEqual([no(1), no(2)])
+    expect(r.failedOrders).toEqual([])
+  })
+
+  it('別の注文の番号が出ている画面を、頼んだ注文として読まない。取込済みの注文は開かない', { timeout: 30_000 }, async () => {
+    electron.route(`order_number=${no(2)}`, detailOf(no(1)))
+    orders(no(1), no(2), no(3))
+    const r = await drive(rakuten, { args: { ...range, skipOrders: [no(1)] } })
+    expect(r.orders.map((o) => o.orderId)).toEqual([no(3)])
+    expect(r.failedOrders.map((o) => o.orderId)).toEqual([no(2)])
+  })
+
   it('一覧→詳細で 1 注文を抽出し、送料無料=0・ポイント利用込みで突合が通る', { timeout: 30_000 }, async () => {
     electron.route('order_number=123456-20260410-00000001', RAKUTEN_DETAIL) // 先勝ち
     electron.route(rakuten.DEFAULT_SEL.historyUrl, RAKUTEN_LIST)

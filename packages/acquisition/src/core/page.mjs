@@ -21,6 +21,7 @@ export const BROWSER_API = {
     'url',
     'content',
     'context',
+    'bringToFront',
   ],
   locator: [
     'first',
@@ -125,12 +126,15 @@ export async function waitForHumanLogin(
   if (await isLoggedIn(page).catch(() => false)) return
   log(`⏸ ${message}（完了すると自動で続行します。最大 ${timeoutSec} 秒待ちます）`)
   await onWaiting?.(message)
+  // ほかの窓の後ろに隠れていると、待っていることに気づけない
+  await page.bringToFront().catch(() => {})
   const deadline = Date.now() + timeoutSec * 1000
   while (Date.now() < deadline) {
     await page.waitForTimeout(3000)
     if (isAborted?.()) throw new ScrapeError('login', '人の操作で中断された')
     if (await isLoggedIn(page).catch(() => false)) {
       log('✔ ログインを確認。続行します')
+      await onWaiting?.(null) // 待ち終わり
       return
     }
   }

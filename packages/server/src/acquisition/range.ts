@@ -1,4 +1,5 @@
 import type { AcquisitionTarget } from '@kanean/shared'
+import { localToday } from '../db/lookups.js'
 import type { DataDb } from '../db/router.js'
 import { listLinkedServices } from '../import/ecServices.js'
 import { getWatermark, nextDay } from './watermark.js'
@@ -27,7 +28,11 @@ export class UnknownSourceError extends Error {
 }
 
 /** 登録済みの連携サービスを1つの形に揃えて列挙する。 */
-export function listTargets(db: DataDb): { openFiscalYear: { startDate: string; endDate: string } | null; evidenceCapture: boolean; targets: AcquisitionTargetBase[] } {
+export function listTargets(db: DataDb): {
+  openFiscalYear: { startDate: string; endDate: string } | null
+  evidenceCapture: boolean
+  targets: AcquisitionTargetBase[]
+} {
   const linked = listLinkedServices(db)
   const targets: AcquisitionTargetBase[] = [
     ...linked.services.map((s) => ({ ...s, kind: 'ec' as const })),
@@ -66,7 +71,7 @@ export function resolveRange(
   bookId: string,
   source: string,
   requested: { since?: string; until?: string } = {},
-  today = new Date().toISOString().slice(0, 10),
+  today = localToday(),
 ): { since: string; until: string; rangeLimited: boolean } {
   const { openFiscalYear } = listTargets(db)
   if (!openFiscalYear) throw new NoOpenFiscalYearError()
