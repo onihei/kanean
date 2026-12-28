@@ -23,9 +23,8 @@ class PluginReceiptScanner implements ReceiptScanner {
   @override
   Future<String?> scanOne() async {
     // 1枚ずつ。まとめ撮りは月末バッチ（Issue #112 の Tier ③）でやる話で、v1 では持たない。
-    final paths = await CunningDocumentScanner.getPictures(noOfPages: 1);
-    if (paths == null || paths.isEmpty) return null;
-    return paths.first;
+    final scan = await CunningDocumentScanner.scanDocuments(noOfPages: 1);
+    return scan?.images.firstOrNull;
   }
 }
 

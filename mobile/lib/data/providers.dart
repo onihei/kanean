@@ -60,6 +60,10 @@ final pendingQueueProvider = FutureProvider<List<Capture>>(
 typedef HistoryRow = ({Capture capture, ReceiptStatus? status, CaptureState state});
 
 /// 読み取り履歴（新しい順）。
+///
+/// Riverpod 3 は失敗した provider を既定で自動再試行し、その間は「読み込み中」に見せる
+/// （諦めるまで約40秒）。端末内の DB は待っても直らないので、再試行せずすぐ理由を出す。
 final historyProvider = FutureProvider<List<HistoryRow>>(
   (ref) => ref.watch(databaseProvider).history(),
+  retry: (_, _) => null,
 );

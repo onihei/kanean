@@ -1741,52 +1741,50 @@ abstract class _$KaneanDatabase extends GeneratedDatabase {
   ];
 }
 
-typedef $$CapturesTableCreateCompanionBuilder =
-    CapturesCompanion Function({
-      required String id,
-      required String capturedAt,
-      required String imagePath,
-      required String imageFileName,
-      required String imageContentType,
-      required int imageSizeBytes,
-      required String imageSha256,
-      required String paymentMethod,
-      Value<String?> usage,
-      Value<int?> mealPartySize,
-      Value<String?> mealParticipants,
-      Value<String?> memo,
-      Value<String?> ocrDate,
-      Value<int?> ocrTotalAmount,
-      Value<String?> qualityFlags,
-      Value<String> deliveryState,
-      Value<int> attempts,
-      Value<String?> lastError,
-      Value<String?> lastTriedAt,
-      Value<int> rowid,
-    });
-typedef $$CapturesTableUpdateCompanionBuilder =
-    CapturesCompanion Function({
-      Value<String> id,
-      Value<String> capturedAt,
-      Value<String> imagePath,
-      Value<String> imageFileName,
-      Value<String> imageContentType,
-      Value<int> imageSizeBytes,
-      Value<String> imageSha256,
-      Value<String> paymentMethod,
-      Value<String?> usage,
-      Value<int?> mealPartySize,
-      Value<String?> mealParticipants,
-      Value<String?> memo,
-      Value<String?> ocrDate,
-      Value<int?> ocrTotalAmount,
-      Value<String?> qualityFlags,
-      Value<String> deliveryState,
-      Value<int> attempts,
-      Value<String?> lastError,
-      Value<String?> lastTriedAt,
-      Value<int> rowid,
-    });
+typedef $$CapturesTableCreateCompanionBuilder = CapturesCompanion Function({
+  required String id,
+  required String capturedAt,
+  required String imagePath,
+  required String imageFileName,
+  required String imageContentType,
+  required int imageSizeBytes,
+  required String imageSha256,
+  required String paymentMethod,
+  Value<String?> usage,
+  Value<int?> mealPartySize,
+  Value<String?> mealParticipants,
+  Value<String?> memo,
+  Value<String?> ocrDate,
+  Value<int?> ocrTotalAmount,
+  Value<String?> qualityFlags,
+  Value<String> deliveryState,
+  Value<int> attempts,
+  Value<String?> lastError,
+  Value<String?> lastTriedAt,
+  Value<int> rowid,
+});
+typedef $$CapturesTableUpdateCompanionBuilder = CapturesCompanion Function({
+  Value<String> id,
+  Value<String> capturedAt,
+  Value<String> imagePath,
+  Value<String> imageFileName,
+  Value<String> imageContentType,
+  Value<int> imageSizeBytes,
+  Value<String> imageSha256,
+  Value<String> paymentMethod,
+  Value<String?> usage,
+  Value<int?> mealPartySize,
+  Value<String?> mealParticipants,
+  Value<String?> memo,
+  Value<String?> ocrDate,
+  Value<int?> ocrTotalAmount,
+  Value<String?> qualityFlags,
+  Value<String> deliveryState,
+  Value<int> attempts,
+  Value<String?> lastError,
+  Value<String?> lastTriedAt,
+  Value<int> rowid,
+});
 
 class $$CapturesTableFilterComposer
     extends Composer<_$KaneanDatabase, $CapturesTable> {
@@ -2204,7 +2202,16 @@ class $$CapturesTableTableManager
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<$CapturesTable, Capture>(table),
+                  BaseReferences<_$KaneanDatabase, $CapturesTable, Capture>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),
@@ -2495,7 +2502,16 @@ class $$ReceiptStatusesTableTableManager
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<$ReceiptStatusesTable, ReceiptStatuse>(table),
+                  BaseReferences<
+                    _$KaneanDatabase,
+                    $ReceiptStatusesTable,
+                    ReceiptStatuse
+                  >(db, table, e),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),

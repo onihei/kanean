@@ -1,6 +1,5 @@
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kanean/capture/capture_service.dart';
@@ -10,6 +9,7 @@ import 'package:kanean/data/database.dart';
 import 'package:kanean/data/providers.dart';
 import 'package:kanean/main.dart';
 import 'package:kanean/ui/confirm_screen.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// 画面まわりで守りたいこと（receipt-capture spec）。
 /// **支払手段を選ばないと送れない**ことと、**「送信済み」を「登録済み」と書かない**こと。
@@ -46,6 +46,19 @@ void main() {
       );
 
   group('履歴', () {
+    testWidgets('読み込めないときは、待たせずに理由を出す', (tester) async {
+      await db.customStatement('DROP TABLE captures');
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [databaseProvider.overrideWithValue(db)],
+          child: const KaneanApp(),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(find.textContaining('読み込めません'), findsOneWidget);
+    });
+
     testWidgets('撮っていなければ、何が起きるかを添えて空を出す', (tester) async {
       await pumpApp(tester);
       expect(find.text('まだ撮っていません'), findsOneWidget);

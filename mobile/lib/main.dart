@@ -1,6 +1,5 @@
-import 'package:flutter/material.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'ui/history_screen.dart';
 
@@ -23,11 +22,9 @@ class KaneanApp extends StatelessWidget {
       // OS 提供の画面（VisionKit のスキャナ）は Info.plist の CFBundleLocalizations が効く。
       locale: const Locale('ja'),
       supportedLocales: const [Locale('ja'), Locale('en')],
-      localizationsDelegates: const [
-        GlobalMaterialLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
-      ],
+      // material_ui 側の delegates を使う。flutter_localizations の同名クラスは型が別で、
+      // 渡すと「No MaterialLocalizations found」で画面が出ない。
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF1F6F5C)),
       ),

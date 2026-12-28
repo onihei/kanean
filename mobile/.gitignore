@@ -33,6 +33,9 @@ migrate_working_dir/
 /build/
 /coverage/
 
+# FVM のローカルリンク（版そのものは .fvmrc で管理する）
+.fvm/
+
 # Symbolication related
 app.*.symbols
 
@@ -43,3 +46,6 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Widget Preview related
+.widget_preview/
