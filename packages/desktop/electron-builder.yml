@@ -42,8 +42,13 @@ asarUnpack:
 
 mac:
   category: public.app-category.finance
-  # アプリアイコン。build/icon.png（1024x1024）を `sips` で各サイズに起こし
-  # `iconutil -c icns` で畳んだものが build/icon.icns。差し替えは png を入れ替えて icns を作り直す。
+  # アプリアイコン（がま口）。原画は mobile/assets/icon/app_icon.svg（角丸なしの正方形）。
+  # build/icon.icns は各サイズを原画から個別に書き出して畳んだもので、build/icon.png は
+  # その 1024x1024 版（控え。ビルドでは使わない）。差し替えは両方を入れ替える。
+  #
+  # icon.png を `sips` で縮小して icns を作り直さないこと。macOS 27.3 の実レンダリングで、
+  # 縮小版は縁が痩せて 64px の色が薄くなり、等倍の 16/32px を入れると灰色の台座に載せられた。
+  # 等倍の 16/32px が入っていないのはそのため（OS が大きいサイズから起こす）。
   #
   # icon.png は Apple のアイコングリッドに合わせてある: 1024 のカンバスに本体 824（余白 100）、
   # 角丸半径 185.4（本体の 22.5%・連続曲率なので超楕円で近似）。macOS は他プラットフォームと違い

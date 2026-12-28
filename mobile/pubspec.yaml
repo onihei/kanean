@@ -60,7 +60,12 @@ dev_dependencies:
   json_schema: ^5.2.3
   flutter_launcher_icons: ^0.14.4
 
-# アプリアイコン。原画は assets/icon/app_icon.png（1024x1024・アルファ無し）。
+# アプリアイコン（がま口）。原画は assets/icon/ の app_icon.svg と、背景を抜いた
+# app_icon_foreground.svg（デスクトップの icns も同じ原画から）。生成に使うのは PNG の3枚
+# （どれも 1024x1024。単色版だけ SVG が無い）。
+#   app_icon.png            全面ベタ。iOS の全サイズと、adaptive icon の無い Android 7 で使う
+#   app_icon_foreground.png 背景を抜いた絵だけ。Android の adaptive icon の前景
+#   app_icon_monochrome.png 単色のシルエット。Android 13 以降のテーマアイコン（色は端末が付ける）
 # 差し替えたら `dart run flutter_launcher_icons` で各プラットフォームの成果物を再生成する。
 # 注意: 再生成すると flutter_launcher_icons が project.pbxproj の ASSETCATALOG を含む行を
 # 手当たり次第に書き換え、boolean の ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS
@@ -69,14 +74,17 @@ dev_dependencies:
 flutter_launcher_icons:
   image_path: assets/icon/app_icon.png
   ios: true
-  # iOS はアイコンにアルファを許さない（App Store 提出で弾かれる）。原画は不透明だが保険で落とす。
+  # iOS はアイコンにアルファを許さない（App Store 提出で弾かれる）。app_icon.png は
+  # 不透明だがアルファチャンネル自体は持っているので、ここで必ず落とす。
   remove_alpha_ios: true
+  background_color_ios: '#DFF3E7'
   android: ic_launcher
   # Android は adaptive icon。前景はマスクで外周が削られるので既定の inset で安全域に収め、
-  # 背景は原画の地色に合わせた緑（削られた外周が別色で覗かないように）。
+  # 背景は原画の地色に合わせる（iOS と同じ見た目にするため）。
   min_sdk_android: 21
-  adaptive_icon_background: '#2C7361'
-  adaptive_icon_foreground: assets/icon/app_icon.png
+  adaptive_icon_background: '#DFF3E7'
+  adaptive_icon_foreground: assets/icon/app_icon_foreground.png
+  adaptive_icon_monochrome: assets/icon/app_icon_monochrome.png
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
